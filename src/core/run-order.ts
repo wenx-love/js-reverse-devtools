@@ -65,9 +65,9 @@ export interface SingleWrite {
 
 /**
  * 只写过一次的局部变量（var / let / const，有初值或者后来赋值一次），写的地方和声明在同一个函数里、一定会执行到。
- * 脚本顶层的不算（是页面的全局变量，别的脚本可能改）；所在函数里有能改到它的 eval、with 的不算
+ * 脚本顶层的不算（是页面的全局变量，别的脚本可能改）；所在函数里有能改到它的 eval、with 的不算（mayWrite，解包时那个 eval 就是正在解的，另外判断）
  */
-export function singleWrite(b: Binding | undefined): SingleWrite | null {
+export function singleWrite(b: Binding | undefined, mayWrite: typeof evalMayWrite = evalMayWrite): SingleWrite | null {
   const d = b?.path.node;
   if (!b || !['var', 'let', 'const'].includes(b.kind) || t.isProgram(b.scope.block) || !t.isVariableDeclarator(d) || !t.isIdentifier(d.id)) return null;
   const decl = b.path.parentPath;
@@ -85,7 +85,7 @@ export function singleWrite(b: Binding | undefined): SingleWrite | null {
     value = sub(w, 'right');
   }
   const fn = at.getFunctionParent();
-  if (!fn || fn.node !== b.scope.getFunctionParent()?.path.node || !alwaysRuns(at, fn) || evalMayWrite(b.scope.block, b.identifier.name)) return null;
+  if (!fn || fn.node !== b.scope.getFunctionParent()?.path.node || !alwaysRuns(at, fn) || mayWrite(b.scope.block, b.identifier.name)) return null;
   return { at, value: value as NodePath<t.Expression>, fn: fn as NodePath<t.Function> };
 }
 
@@ -158,7 +158,7 @@ function topFunction(p: NodePath, fn: NodePath): NodePath<t.Function> | null | u
  * 立即调用一次的函数表达式 (function (a, b) {…})(x, y)、!function (a) {…}(x)、(function (a) {…}).call(this, x)：形参 b 收到的实参。
  * 函数自己有名字又被用到（可能再调用一次）、用到 arguments（能从旁边改形参）、前面的实参里有展开的，都不算
  */
-export function iifeArgument(b: Binding | undefined): NodePath<t.Expression> | null {
+export function iifeArgument(b: Binding | undefined, mayWrite: typeof evalMayWrite = evalMayWrite): NodePath<t.Expression> | null {
   if (!b || b.kind !== 'param' || b.constantViolations.length) return null;
   const fn = b.scope.path, n = fn.node, name = b.identifier.name;
   if (!(t.isFunctionExpression(n) || t.isArrowFunctionExpression(n)) || n.generator || n.async || n.params.some((p) => !t.isIdentifier(p))) return null;
@@ -170,7 +170,7 @@ export function iifeArgument(b: Binding | undefined): NodePath<t.Expression> | n
   if (t.isMemberExpression(m) && m.object === callee.node && !m.computed && t.isIdentifier(m.property, { name: 'call' })) { callee = callee.parentPath!; shift = 1; }
   if (!callee.parentPath || !t.isCallExpression(callee.parent) || callee.parent.callee !== callee.node) return null;
   const args = subs(callee.parentPath, 'arguments'), at = index + shift;
-  if (!args[at] || args.slice(0, at + 1).some((x) => !t.isExpression(x.node)) || evalMayWrite(n, name) || usesArguments(fn)) return null;
+  if (!args[at] || args.slice(0, at + 1).some((x) => !t.isExpression(x.node)) || mayWrite(n, name) || usesArguments(fn)) return null;
   return args[at] as NodePath<t.Expression>;
 }
 

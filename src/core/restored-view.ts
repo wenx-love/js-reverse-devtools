@@ -67,6 +67,7 @@ import { valueSourceOf, generatedName, looksLikeTime, type ValueSource } from '.
 /** 面板跨页面加载比较的结果：stable = 至少两次加载读到同一个值；differs = 读到过不同的值；unconfirmed = 还只在一次加载里读到 */
 export type LoadStability = 'stable' | 'differs' | 'unconfirmed';
 import { getScriptAst } from './capture-validation.js';
+import { unpackScript } from './unpack.js';
 
 export type RestoredViewRule =
   | 'verified-call'
@@ -93,6 +94,7 @@ export type RestoredViewRule =
   | 'observed-constant'
   | 'constant-fold'
   | 'dead-decoder'
+  | 'unpacked'
   | 'implicit-global'
   | 'crypto-algorithm'
   | 'jsvmp-interpreter';
@@ -123,6 +125,10 @@ export interface RestoredView {
   dispatchRejections: DispatchUnflattenRejection[];
   /** 证明不了只读、因而没有替换的对象（原文坐标） */
   objectRejections: ObjectRejection[];
+  /** 2026-12-26：没有解开的打包代码（eval(算出来的字符串)、JSFuck……）卡在哪（原文坐标，行从 1 开始） */
+  unpackRejections: { line: number; column: number; reason: string }[];
+  /** 2026-12-26：没有化简时的原因（两三千项连加的代码，化简时会用完栈）；正常为空。这时 code 只换了值、解了包，其余和原文一样 */
+  plainReason: string;
   /** 证明为只读、做了替换的对象（原文坐标）与证明所依赖的前提 */
   provenObjects: { object: string; line: number; column: number; assumptions: string[] }[];
   /**
@@ -241,7 +247,23 @@ interface RawChange {
   replaced: string;
 }
 
-export async function buildRestoredView(script: ValidationScript, dry: DryRunResult | null, opts: { evalEvidence?: EvalArgEvidence[]; semanticPlan?: SemanticPlanItem[]; fixedValues?: { declStart: number; value: string; kind: 'string' | 'number' | 'boolean'; loads?: LoadStability }[]; fixedGlobals?: { name: string; value: string; kind: GlobalValueKind; truncated?: boolean; loads?: LoadStability; changed?: boolean; from?: 'script' }[]; readableNames?: boolean; observedFields?: ObservedField[]; cryptoVectors?: CryptoVectorResult[]; aliasPairs?: string[] } = {}): Promise<RestoredView> {
+type ViewOptions = { evalEvidence?: EvalArgEvidence[]; semanticPlan?: SemanticPlanItem[]; fixedValues?: { declStart: number; value: string; kind: 'string' | 'number' | 'boolean'; loads?: LoadStability }[]; fixedGlobals?: { name: string; value: string; kind: GlobalValueKind; truncated?: boolean; loads?: LoadStability; changed?: boolean; from?: 'script' }[]; readableNames?: boolean; observedFields?: ObservedField[]; cryptoVectors?: CryptoVectorResult[]; aliasPairs?: string[] };
+
+/** 有两三千项连加的代码（一层套一层），Babel 遍历时用完栈 */
+const outOfStack = (e: unknown): boolean => e instanceof RangeError && /call stack/i.test(e.message);
+
+/**
+ * 还原视图。化简时用完栈的（2026-12-26：JSFuck 长样本解开以后，里面是一条两千多项的加法），改为只换值、解包，不再化简，并写明原因：
+ * 看得到解开的代码，比整份报错有用
+ */
+export async function buildRestoredView(script: ValidationScript, dry: DryRunResult | null, opts: ViewOptions = {}): Promise<RestoredView> {
+  try { return await buildView(script, dry, opts, false); } catch (e) {
+    if (!outOfStack(e)) throw e;
+    return buildView(script, dry, opts, true);
+  }
+}
+
+async function buildView(script: ValidationScript, dry: DryRunResult | null, opts: ViewOptions, plain: boolean): Promise<RestoredView> {
   const source = script.source;
   const sourceHash = await computeScriptHash(source);
 
@@ -250,24 +272,28 @@ export async function buildRestoredView(script: ValidationScript, dry: DryRunRes
     ? { ...dry, candidates: dry.candidates.filter((c) => c.scriptId === script.scriptId) }
     : { candidates: [], rejections: [], summary: { candidates: 0, rejections: 0, byReason: {} } };
   const runtime = await applyVerifiedReplacements(own, script);
-  const derived = runtime.code;
+  let derived = runtime.code;
 
   const origLines = lineStarts(source);
-  const splices = [...runtime.applied].sort((a, b) => a.start - b.start);
+  /** 换进派生源码的几段（原文范围 → 换上去的文字）；unpacked：解包得到的代码，不是一个字面量 */
+  let splices: { start: number; end: number; replaced: string; unpacked?: boolean }[] = [...runtime.applied].sort((a, b) => a.start - b.start);
   const changes: RestoredViewChange[] = [];
-  for (const a of splices) {
+  for (const a of runtime.applied.slice().sort((x, y) => x.start - y.start)) {
     const pos = toLineCol(origLines, a.start);
     changes.push({ kind: 'runtime', rule: 'verified-call', line: pos.line, column: pos.column, exact: true, original: a.original, replaced: a.replaced });
   }
 
   // 派生源码偏移 → 原文偏移。起点落在生成的字面量内部时取该调用的起点（不精确）；终点落在内部时取调用的终点
   // 2026-11-30 nhsa：6 万处替换时原来每次换算都从头扫一遍全部替换（平方级）。改为预先算好每处替换在派生源码里的起点与之后的累计偏移，二分查找，结果相同
-  const dStarts = new Array<number>(splices.length);
-  const deltaAfter = new Array<number>(splices.length);
-  {
+  let dStarts: number[] = [];
+  let deltaAfter: number[] = [];
+  const measure = (): void => {
+    dStarts = new Array<number>(splices.length);
+    deltaAfter = new Array<number>(splices.length);
     let delta = 0;
     splices.forEach((a, i) => { dStarts[i] = a.start + delta; delta += a.replaced.length - (a.end - a.start); deltaAfter[i] = delta; });
-  }
+  };
+  measure();
   /** 派生起点 <= d（strict 为 false）或 < d（strict 为 true）的最后一处替换；没有时为 -1 */
   const lastSpliceBefore = (d: number, strict: boolean): number => {
     let lo = 0, hi = splices.length - 1, ans = -1;
@@ -303,11 +329,44 @@ export async function buildRestoredView(script: ValidationScript, dry: DryRunRes
   };
 
   // 2. 可证明的静态变换（在派生源码的 AST 上；节点的 start/end 是派生源码偏移）
-  const ast = parseCode(derived);
+  // 2026-12-26 功能缺口第 2 步：打包、编码过的代码（eval(算出来的字符串)、JSFuck……）先解开，后面几步看到的就是里面的代码（unpack.ts）。
+  // 几千项连加的（AAEncode）Babel 解析不了，解包有自己的办法；它也解不开的照旧报解析错误
+  let parsed: t.File | null = null, parseError: unknown = null;
+  try { parsed = parseCode(derived) as t.File; } catch (e) { parseError = e; }
+  const unpacked = parsed || /call stack/i.test(String((parseError as Error)?.message))
+    ? unpackScript(derived, parsed, new Set(splices.map((a, i) => dStarts[i] + ':' + (dStarts[i] + a.replaced.length)))) : null;
+  const unpackRejections = (unpacked?.rejected ?? []).map((r) => { const p = toLineCol(origLines, mapStart(r.start).offset); return { line: p.line, column: p.column, reason: r.reason }; });
+  if (unpacked?.splices.length) {
+    for (const s of unpacked.sites) {
+      const start = mapStart(s.start).offset, end = mapEnd(s.end), pos = toLineCol(origLines, start), cut = (x: string): string => (x.length > 200 ? x.slice(0, 200) + '…' : x);
+      changes.push({ kind: 'static', rule: 'unpacked', line: pos.line, column: pos.column, exact: true, original: source.slice(start, Math.min(end, start + 200)), replaced: '解包（' + s.kind + '，' + s.layers + ' 层' + (s.inlined ? '' : '，写在注释里：' + s.why) + '）：' + cut(s.code) });
+    }
+    const more = unpacked.splices.map((s) => ({ start: mapStart(s.start).offset, end: mapEnd(s.end), replaced: s.replaced, unpacked: true }));
+    splices = [...splices.filter((a) => !more.some((m) => a.start >= m.start && a.end <= m.end)), ...more].sort((a, b) => a.start - b.start || a.end - b.end);
+    let code = '', at = 0;
+    for (const a of splices) { code += source.slice(at, a.start) + a.replaced; at = a.end; }
+    derived = code + source.slice(at);
+    measure();
+    parsed = null;
+  } else if (!parsed && !plain) throw parseError;
+  if (plain) {
+    const starts = lineStarts(derived), pos: number[] = [];
+    // 除了换掉的几段，其余文字和原文逐字相同：每个词的起点都能对回去
+    for (const m of derived.matchAll(/[\w$]+/g)) { const o = mapStart(m.index!); if (o.exact) pos.push(m.index!, o.offset); }
+    changes.sort((a, b) => a.line - b.line || a.column - b.column);
+    return {
+      code: derived, sourceHash, scriptId: script.scriptId, runtime, changes, unpackRejections,
+      plainReason: '代码里有一层套一层的长表达式（多半是几千项连加），化简会用完栈；只换了值、解了包，没有再化简',
+      lineOrigins: Array.from(starts, (d) => mapStart(d).offset), posMap: Int32Array.from(pos), posExtend: new Int32Array(0), removed: new Int32Array(0),
+      dispatchRejections: [], objectRejections: [], provenObjects: [], excludedRules: EXCLUDED_RULES, passes: 0, semanticRenames: [], conditionTexts: {},
+      cryptoConstants: [], fixedBindings: [], hashCandidates: [], aliasPairs: [], interpreters: [],
+    };
+  }
+  const ast = parsed ?? (parseCode(derived) as t.File);
   const scopes = trackScopes(ast);
   // 运行时替换写进派生源码的字面量（区间正好是一处替换）：初值是它的局部变量，读取处也能换成值（decoded-locals.ts）
   const verifiedSpans = new Set<string>();
-  splices.forEach((a, i) => verifiedSpans.add(dStarts[i] + ':' + (dStarts[i] + a.replaced.length)));
+  splices.forEach((a, i) => { if (!a.unpacked) verifiedSpans.add(dStarts[i] + ':' + (dStarts[i] + a.replaced.length)); });
   const isVerifiedLiteral = (n: t.Node): boolean => typeof n.start === 'number' && typeof n.end === 'number' && verifiedSpans.has(n.start + ':' + n.end);
   const raws: RawChange[] = [];
   /** 去掉了 (0, …) 的：换上去的节点，代入断点读到的值以后再写进报告 */
@@ -1047,6 +1106,8 @@ export async function buildRestoredView(script: ValidationScript, dry: DryRunRes
     scriptId: script.scriptId,
     runtime,
     changes,
+    unpackRejections,
+    plainReason: '',
     dispatchRejections: dispatchRejections.map((r) => ({ ...r, ...originalLoop(r.loop) })),
     provenObjects: [...provenObjects.values()].map((p) => ({
       object: p.object,

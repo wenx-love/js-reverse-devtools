@@ -49,7 +49,7 @@ const BUILTINS = new Set(['String', 'Array', 'Number', 'parseInt', 'undefined', 
 const MAX_STEPS = 200_000;
 
 /** 这一处对写死的数组的引用只是读：X[i]、X.length、X.join(…)；不是赋值的左边、delete、被调用的 X[i](…) */
-function readsOnly(ref: NodePath): boolean {
+export function readsOnly(ref: NodePath): boolean {
   const m = ref.parent, p = ref.parentPath?.parent;
   if (!t.isMemberExpression(m) || m.object !== ref.node || !p) return false;
   if ((t.isCallExpression(p) || t.isNewExpression(p) || t.isOptionalCallExpression(p)) && p.callee === m) {

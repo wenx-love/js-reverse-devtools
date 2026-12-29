@@ -121,6 +121,8 @@ export function evalMayWrite(block: t.Node, name: string): boolean {
         'AssignmentExpression|UpdateExpression'(q: any) {
           const target = q.isAssignmentExpression() ? q.node.left : q.node.argument;
           for (const k of Object.keys(t.getBindingIdentifiers(target))) { const ib = q.scope.getBinding(k); if (!ib || ib.scope.path.isProgram()) res.written.add(k); }
+          // window.b = …：最外层的 b 也变了
+          if (t.isMemberExpression(target) && t.isIdentifier(target.object) && /^(?:window|self|globalThis|top|parent|frames|this)$/.test(target.object.name)) { const p = target.property; if (!target.computed && t.isIdentifier(p)) res.written.add(p.name); else if (t.isStringLiteral(p)) res.written.add(p.value); else res.unknown = true; }
         },
       } as any);
     });
