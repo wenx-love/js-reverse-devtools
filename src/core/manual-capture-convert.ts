@@ -95,7 +95,7 @@ export interface ManualPlan {
    * 自替换包装时也可以是另一层）才组装记录。reason 写进记录，验证与预检据此对这个位置放行同一条 eval。
    * 2026-12-25：经典脚本顶层的 var / let 别名（别的脚本能改写）也这样核对。names 是要核对的名字，每一个都要通过
    */
-  runtimeIdentity?: { reason: string; starts: number[]; names: string[] };
+  runtimeIdentity?: { reason: string; kind: 'eval' | 'alias'; starts: number[]; names: string[] };
 }
 
 export interface ManualEvalOutcome {
@@ -252,7 +252,7 @@ export function planManualCapture(
   let via: ManualPlan['via'] = 'direct';
   let evalName = functionName;
   let runtimeIdentity: ManualPlan['runtimeIdentity'];
-  const toCheck = (id: CalleeIdentity): void => { if (id.ok && id.runtimeIdentity) runtimeIdentity = { reason: id.runtimeIdentity, starts: identityStarts(fn), names: id.runtimeNames ?? [] }; };
+  const toCheck = (id: CalleeIdentity): void => { if (id.ok && id.runtimeIdentity) runtimeIdentity = { reason: id.runtimeIdentity, kind: id.runtimeKind ?? 'eval', starts: identityStarts(fn), names: id.runtimeNames ?? [] }; };
   /** 调用直接或经别名进入 fn（不是自替换）：fn 读不到的实参位置按 undefined 算 */
   let argsFn: NodePath<t.Function> | undefined;
   if (call.callee.name === functionName) {

@@ -144,7 +144,8 @@ function refsOf(stmt: NodePath, programScope: any): StmtRefs {
     },
     WithStatement() { out.evalOrWith = true; },
     CallExpression(p: NodePath<t.CallExpression>) {
-      if (t.isIdentifier(p.node.callee, { name: 'eval' })) out.evalOrWith = true;
+      // 2026-12-26：import(…) 也算（命令行的沙箱里，它报的错误对象是外面的，顺着能拿到 Node 的 process）
+      if (t.isIdentifier(p.node.callee, { name: 'eval' }) || t.isImport(p.node.callee)) out.evalOrWith = true;
     },
   } as any);
   // 「取全局对象」写法里的 Function、window 不算页面环境（见 globalIdiomRefs）；其余的照旧。
@@ -264,7 +265,11 @@ function locateDecoder(source: string, rootName: string, at?: number): DecoderCo
   };
   const ownerOf = (body: NodePath<t.Statement>[]) => { const m = new Map<string, number>(); body.forEach((s, i) => { for (const n of declaredNames(s.node)) if (!m.has(n)) m.set(n, i); }); return m; };
   let owner = ownerOf(container.body);
-  if (!owner.has(rootName) && typeof at === 'number') {
+  // 2026-12-26：顶层有同名的、但位置 at 不在它里面（内层函数里另有一个同名的解码函数把它遮住了）：也去函数体里找。
+  // 原来只看名字，切出来的是外层那个，算出的值是别的函数的（面板靠运行时值核对拦下，命令行没有页面可以核对）
+  const topDecl = owner.get(rootName);
+  const holds = (n: t.Node): boolean => n.start != null && n.end != null && (at as number) >= n.start && (at as number) <= n.end;
+  if (typeof at === 'number' && (topDecl === undefined || !holds(container.body[topDecl].node))) {
     let found: NodePath | null = null;
     traverse(ast, {
       FunctionDeclaration(p: NodePath<t.FunctionDeclaration>) {

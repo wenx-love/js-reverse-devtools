@@ -52,6 +52,8 @@ export type CalleeIdentity =
     ok: true; via: 'direct' | 'alias' | 'self-replacing' | 'alias+self-replacing'; chain: string[];
     /** 只靠静态证明不了、要在断点处核对绑定此刻指向的函数：原因（内容无法读取的 eval 可能给绑定重新赋值） */
     runtimeIdentity?: string;
+    /** 为什么要核对：eval 是内容读不出来的 eval 可能给根名字重新赋值；alias 是经典脚本顶层的别名，只有别的脚本能改写 */
+    runtimeKind?: 'eval' | 'alias';
     /** 要核对的名字（有 runtimeIdentity 时）：内容无法读取的 eval 时是根名字，经典脚本顶层的 var / let 别名时是那几个别名 */
     runtimeNames?: string[];
   }
@@ -615,8 +617,8 @@ export function resolveCalleeIdentity(
     if (m && typeof m === 'object') return { ok: false, ...m };
     if (m) {
       const via = chain.length === 1 ? m : m === 'direct' ? 'alias' : 'alias+self-replacing';
-      if (runtime) return { ok: true, via, chain, runtimeIdentity: runtime, runtimeNames: [name] };
-      if (globals.length) return { ok: true, via, chain, runtimeIdentity: `${globals.join('、')} 是经典脚本顶层的别名，其他脚本可以改写它`, runtimeNames: globals };
+      if (runtime) return { ok: true, via, chain, runtimeIdentity: runtime, runtimeKind: 'eval', runtimeNames: [name] };
+      if (globals.length) return { ok: true, via, chain, runtimeIdentity: `${globals.join('、')} 是经典脚本顶层的别名，其他脚本可以改写它`, runtimeKind: 'alias', runtimeNames: globals };
       return { ok: true, via, chain };
     }
     // 调用点的名字是别名：eval 可能改写的是它，断点处按根名字核对看不到
