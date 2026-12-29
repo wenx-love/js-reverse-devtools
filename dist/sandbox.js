@@ -1,4 +1,5 @@
-import { _ as _traverse, l as libExports, a as analyzeCallDeterminism, i as isStaticValue, t as traverse$3, r as rec, g as generate, b as traverseWhere, s as someNode, d as detectCryptoConstants, p as parseCode, f as freshScopes, w as walk$1, c as rotationTarget, e as generateCode, h as computeScriptHash, j as getScriptAst, k as findCallPathsAt, m as replacementParentProblem, n as literalTextOf, o as libExports$1, q as evalStringInfo, u as reflectiveIn, v as arrayTableReads, x as itemMayYield, y as memberName, z as isDirectEvalCall, A as trackScopes, B as annotateEvalStrings, C as attachEvalAnnotations, D as writtenGlobals, E as readsFreeGlobal, F as detectInterpreters, G as applySemanticNames, H as fieldValueText, I as addLineNote, J as findingNote, K as interpreterNote, L as handlerNote, M as handlerKindText, N as kindCounts, O as hashCandidates, S as STANDARD_VECTORS, P as generateCodeWithLineOrigins, Q as moveNotesToLineEndMapped, R as aliasPairKey, T as chunkStates } from "./chunks/__vite-browser-external-B9hfLzPR.js";
+import { _ as _traverse, l as libExports, a as analyzeCallDeterminism, i as isStaticValue, t as traverse$3, r as rec, g as generate, b as traverseWhere, s as someNode, d as detectCryptoConstants, p as parseCode, f as freshScopes, w as walk$1, c as rotationTarget, e as generateCode, h as computeScriptHash, j as getScriptAst, k as findCallPathsAt, m as replacementParentProblem, n as literalTextOf, o as libExports$1, q as evalStringInfo, u as reflectiveIn, v as arrayTableReads, x as itemMayYield, y as memberName, z as isDirectEvalCall, A as trackScopes, B as annotateEvalStrings, C as attachEvalAnnotations, D as writtenGlobals, E as readsFreeGlobal, F as detectInterpreters, G as applySemanticNames, H as fieldValueText, I as addLineNote, J as findingNote, K as interpreterNote, L as handlerNote, M as handlerKindText, N as kindCounts, O as hashCandidates, S as STANDARD_VECTORS, P as generateCodeWithLineOrigins, Q as moveNotesToLineEndMapped, R as aliasPairKey, T as chunkStates } from "./chunks/hash-utils-DLcWt2_6.js";
+import "./chunks/__vite-browser-external-BfNxeoo2.js";
 const traverse$2 = typeof _traverse === "function" ? _traverse : _traverse.default;
 function detectDecoders(ast, code) {
   const decoders = [];
@@ -81,7 +82,7 @@ function detectDecoders(ast, code) {
 async function buildDecoderMappings(decoder, ast, code, options) {
   const mappings = {};
   if (!options.sandboxEval) return mappings;
-  const calls = /* @__PURE__ */ new Map();
+  const calls2 = /* @__PURE__ */ new Map();
   traverse$2(ast, {
     CallExpression(path) {
       const callee = path.node.callee;
@@ -103,11 +104,11 @@ async function buildDecoderMappings(decoder, ast, code, options) {
       }
       if (!allStatic || staticArgs.length === 0) return;
       const callText = code.slice(path.node.start, path.node.end);
-      calls.set(callText, { args: staticArgs });
+      calls2.set(callText, { args: staticArgs });
     }
   });
-  if (calls.size === 0) return mappings;
-  const entries = [...calls.entries()];
+  if (calls2.size === 0) return mappings;
+  const entries = [...calls2.entries()];
   const batchSize = 200;
   for (let i = 0; i < entries.length; i += batchSize) {
     const batch = entries.slice(i, i + batchSize);
@@ -886,7 +887,7 @@ function nameDigestFunctions(ast, all, tools) {
     const fn = call.getFunctionParent();
     let inner = null, callback = false, built = !!d.hmac;
     for (const a of call.get("arguments")) {
-      const look = (q) => {
+      const look2 = (q) => {
         const n = q.node;
         if (libExports.isFunction(n)) return;
         if (libExports.isCallExpression(n) || libExports.isOptionalCallExpression(n)) {
@@ -895,9 +896,9 @@ function nameDigestFunctions(ast, all, tools) {
           if (cb?.kind === "param" && cb.scope === fn.scope) callback = true;
           else if (!name || !tools.converts(name)) built = true;
         } else if (libExports.isBinaryExpression(n, { operator: "+" }) || libExports.isTemplateLiteral(n) && n.expressions.length > 0 || libExports.isObjectExpression(n) || libExports.isArrayExpression(n)) built = true;
-        for (const k of libExports.VISITOR_KEYS[n.type] ?? []) for (const c of [q.get(k)].flat()) if (c.node) look(c);
+        for (const k of libExports.VISITOR_KEYS[n.type] ?? []) for (const c of [q.get(k)].flat()) if (c.node) look2(c);
       };
-      look(a);
+      look2(a);
     }
     const from = inner;
     learn(w, { base: d.base, text: d.text, hmac: d.hmac });
@@ -1000,6 +1001,12 @@ function evalMayWrite(block, name) {
           for (const k of Object.keys(libExports.getBindingIdentifiers(target))) {
             const ib = q.scope.getBinding(k);
             if (!ib || ib.scope.path.isProgram()) res.written.add(k);
+          }
+          if (libExports.isMemberExpression(target) && libExports.isIdentifier(target.object) && /^(?:window|self|globalThis|top|parent|frames|this)$/.test(target.object.name)) {
+            const p = target.property;
+            if (!target.computed && libExports.isIdentifier(p)) res.written.add(p.name);
+            else if (libExports.isStringLiteral(p)) res.written.add(p.value);
+            else res.unknown = true;
           }
         }
       });
@@ -1677,7 +1684,7 @@ function alwaysRuns(p, fn) {
   }
   return false;
 }
-function singleWrite(b) {
+function singleWrite(b, mayWrite = evalMayWrite) {
   const d = b?.path.node;
   if (!b || !["var", "let", "const"].includes(b.kind) || libExports.isProgram(b.scope.block) || !libExports.isVariableDeclarator(d) || !libExports.isIdentifier(d.id)) return null;
   const decl = b.path.parentPath;
@@ -1694,7 +1701,7 @@ function singleWrite(b) {
     value = sub(w, "right");
   }
   const fn = at2.getFunctionParent();
-  if (!fn || fn.node !== b.scope.getFunctionParent()?.path.node || !alwaysRuns(at2, fn) || evalMayWrite(b.scope.block, b.identifier.name)) return null;
+  if (!fn || fn.node !== b.scope.getFunctionParent()?.path.node || !alwaysRuns(at2, fn) || mayWrite(b.scope.block, b.identifier.name)) return null;
   return { at: at2, value, fn };
 }
 class RunOrder {
@@ -1757,7 +1764,7 @@ function topFunction(p, fn) {
   }
   return void 0;
 }
-function iifeArgument(b) {
+function iifeArgument(b, mayWrite = evalMayWrite) {
   if (!b || b.kind !== "param" || b.constantViolations.length) return null;
   const fn = b.scope.path, n = fn.node, name = b.identifier.name;
   if (!(libExports.isFunctionExpression(n) || libExports.isArrowFunctionExpression(n)) || n.generator || n.async || n.params.some((p) => !libExports.isIdentifier(p))) return null;
@@ -1772,7 +1779,7 @@ function iifeArgument(b) {
   }
   if (!callee.parentPath || !libExports.isCallExpression(callee.parent) || callee.parent.callee !== callee.node) return null;
   const args = subs(callee.parentPath, "arguments"), at2 = index + shift;
-  if (!args[at2] || args.slice(0, at2 + 1).some((x) => !libExports.isExpression(x.node)) || evalMayWrite(n, name) || usesArguments(fn)) return null;
+  if (!args[at2] || args.slice(0, at2 + 1).some((x) => !libExports.isExpression(x.node)) || mayWrite(n, name) || usesArguments(fn)) return null;
   return args[at2];
 }
 function calledByName(fn) {
@@ -3177,9 +3184,9 @@ async function recover(code, options = {}) {
       allTransforms.push(...objReplace.transforms);
       passCount += objReplace.count;
     }
-    const member = transformComputedToStatic(ast);
-    allTransforms.push(...member.transforms);
-    passCount += member.count;
+    const member2 = transformComputedToStatic(ast);
+    allTransforms.push(...member2.transforms);
+    passCount += member2.count;
     passes++;
     if (passCount === 0) break;
   }
@@ -3905,11 +3912,11 @@ function inlineNamespaceAlias(ast, globals, holds = () => false) {
     if (!pending.length) continue;
     const readsBy = /* @__PURE__ */ new Map();
     for (const { memberCand, path, target, check } of pending) {
-      const member = path.node;
-      const node = libExports.inherits(libExports.identifier(target), member);
+      const member2 = path.node;
+      const node = libExports.inherits(libExports.identifier(target), member2);
       path.replaceWith(node);
       const list = readsBy.get(memberCand) ?? [];
-      list.push({ member, node, ...check ? { check } : {} });
+      list.push({ member: member2, node, ...check ? { check } : {} });
       readsBy.set(memberCand, list);
     }
     for (const [memberCand, reads] of readsBy) {
@@ -3926,17 +3933,17 @@ function inlineNamespaceAlias(ast, globals, holds = () => false) {
 const ENCODERS = /* @__PURE__ */ new Set(["Utf8", "Latin1", "Utf16", "Utf16LE", "Hex", "Base64", "Base64url"]);
 const CIPHERS = /* @__PURE__ */ new Set(["AES", "DES", "TripleDES", "RC4", "RC4Drop", "Rabbit", "RabbitLegacy", "Blowfish", "SM4", "sm4"]);
 const DIGEST = /^(?:Hmac)?(?:MD5|SHA1|SHA224|SHA256|SHA384|SHA512|SHA3|RIPEMD160|SM3)$/;
-const isMember = (n) => libExports.isMemberExpression(n);
+const isMember$1 = (n) => libExports.isMemberExpression(n);
 function calleeTail(callee) {
   if (libExports.isIdentifier(callee)) return [null, callee.name];
-  return isMember(callee) ? [isMember(callee.object) ? keyOf$2(callee.object) : libExports.isIdentifier(callee.object) ? callee.object.name : null, keyOf$2(callee)] : [null, null];
+  return isMember$1(callee) ? [isMember$1(callee.object) ? keyOf$2(callee.object) : libExports.isIdentifier(callee.object) ? callee.object.name : null, keyOf$2(callee)] : [null, null];
 }
 function encoded(n) {
-  if (!libExports.isCallExpression(n) || n.arguments.length !== 1 || !isMember(n.callee) || keyOf$2(n.callee) !== "parse" || !isMember(n.callee.object)) return null;
+  if (!libExports.isCallExpression(n) || n.arguments.length !== 1 || !isMember$1(n.callee) || keyOf$2(n.callee) !== "parse" || !isMember$1(n.callee.object)) return null;
   const enc = keyOf$2(n.callee.object), holder = n.callee.object.object;
-  if (!enc || !ENCODERS.has(enc) || !isMember(holder) || keyOf$2(holder) !== "enc") return null;
+  if (!enc || !ENCODERS.has(enc) || !isMember$1(holder) || keyOf$2(holder) !== "enc") return null;
   const ns = holder.object;
-  const root = libExports.isCallExpression(ns) && !ns.arguments.length ? ns.callee : isMember(ns) && ["a", "default"].includes(keyOf$2(ns) ?? "") ? ns.object : ns;
+  const root = libExports.isCallExpression(ns) && !ns.arguments.length ? ns.callee : isMember$1(ns) && ["a", "default"].includes(keyOf$2(ns) ?? "") ? ns.object : ns;
   return libExports.isIdentifier(root) ? { root, plain: root === ns, enc, arg: n.arguments[0] } : null;
 }
 function materialArg(call, i) {
@@ -4007,7 +4014,7 @@ function inlineFixedMaterial(ast, globals, holds = () => false) {
     }
     const id2 = libExports.isVariableDeclarator(n) ? n.id : libExports.isAssignmentExpression(n, { operator: "=" }) ? n.left : null;
     const value = libExports.isVariableDeclarator(n) ? n.init : libExports.isAssignmentExpression(n) ? n.right : null;
-    if (isMember(id2) && keyOf$2(id2) === "parse" && isMember(id2.object) && ENCODERS.has(keyOf$2(id2.object) ?? "")) patched = true;
+    if (isMember$1(id2) && keyOf$2(id2) === "parse" && isMember$1(id2.object) && ENCODERS.has(keyOf$2(id2.object) ?? "")) patched = true;
     if (!libExports.isIdentifier(id2)) return;
     const e = encoded(value);
     if (e) {
@@ -4236,15 +4243,15 @@ function inlineDecodedLocals(ast, isDecoded) {
   }
   return out;
 }
-class Bail extends Error {
-}
-const bail = () => {
-  throw new Bail();
+let Bail$1 = class Bail extends Error {
 };
-const isFn = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const prim = (v) => typeof v === "object" && v !== null ? bail() : v;
+const bail$1 = () => {
+  throw new Bail$1();
+};
+const isFn$1 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const prim = (v) => typeof v === "object" && v !== null ? bail$1() : v;
 const truthy = (v) => typeof v === "object" && v !== null ? true : !!v;
-class Env {
+let Env$1 = class Env {
   constructor(outer, args) {
     this.outer = outer;
     this.args = args;
@@ -4263,7 +4270,7 @@ class Env {
   argsOf() {
     return this.args ?? this.outer?.argsOf() ?? null;
   }
-}
+};
 const STRING_METHODS = /* @__PURE__ */ new Set(["charAt", "charCodeAt", "codePointAt", "indexOf", "lastIndexOf", "slice", "substring", "substr", "split", "concat", "toLowerCase", "toUpperCase", "trim"]);
 const ARRAY_READS = /* @__PURE__ */ new Set(["join", "slice", "concat", "indexOf", "map"]);
 const ARRAY_WRITES = /* @__PURE__ */ new Set(["push", "pop", "shift", "unshift", "reverse"]);
@@ -4340,7 +4347,7 @@ class Machine {
     return v;
   }
   body(c, args) {
-    const env = new Env(c.env, libExports.isArrowFunctionExpression(c.fn.node) ? null : args);
+    const env = new Env$1(c.env, libExports.isArrowFunctionExpression(c.fn.node) ? null : args);
     for (const a of [args, ...args]) this.given.add(a);
     subs(c.fn, "params").forEach((p, i) => {
       const n = p.node;
@@ -4350,7 +4357,7 @@ class Machine {
         this.given.add(rest);
         env.set(this.bindingOf(sub(p, "argument")), rest);
       } else if (libExports.isAssignmentPattern(n) && libExports.isIdentifier(n.left)) env.set(this.bindingOf(sub(p, "left")), args[i] === void 0 ? this.eval(sub(p, "right"), env) : args[i]);
-      else bail();
+      else bail$1();
     });
     const body = sub(c.fn, "body");
     if (!libExports.isBlockStatement(body.node)) return this.eval(body, env);
@@ -4358,10 +4365,10 @@ class Machine {
     return r && typeof r === "object" ? r.ret : void 0;
   }
   bindingOf(p) {
-    return p.scope.getBinding(p.node.name) ?? bail();
+    return p.scope.getBinding(p.node.name) ?? bail$1();
   }
   tick() {
-    if (++this.steps > MAX_STEPS) bail();
+    if (++this.steps > MAX_STEPS) bail$1();
   }
   exec(p, env) {
     this.tick();
@@ -4379,7 +4386,7 @@ class Machine {
       case "VariableDeclaration":
         for (const d of subs(p, "declarations")) {
           const { id: id2, init } = d.node;
-          if (!libExports.isIdentifier(id2)) bail();
+          if (!libExports.isIdentifier(id2)) bail$1();
           if (init) env.set(this.bindingOf(sub(d, "id")), this.eval(sub(d, "init"), env));
           else if (n.kind !== "var") env.set(this.bindingOf(sub(d, "id")), void 0);
         }
@@ -4396,19 +4403,19 @@ class Machine {
       case "DoWhileStatement":
         return this.loop(p, n, env);
       case "BreakStatement":
-        return n.label ? bail() : "break";
+        return n.label ? bail$1() : "break";
       case "ContinueStatement":
-        return n.label ? bail() : "continue";
+        return n.label ? bail$1() : "continue";
       case "FunctionDeclaration":
       case "EmptyStatement":
         return null;
       default:
-        return bail();
+        return bail$1();
     }
   }
   forOf(p, n, env) {
     const list = this.eval(sub(p, "right"), env);
-    if (n.await || !libExports.isVariableDeclaration(n.left) || !libExports.isIdentifier(n.left.declarations[0].id) || !(Array.isArray(list) || typeof list === "string")) return bail();
+    if (n.await || !libExports.isVariableDeclaration(n.left) || !libExports.isIdentifier(n.left.declarations[0].id) || !(Array.isArray(list) || typeof list === "string")) return bail$1();
     const id2 = sub(subs(sub(p, "left"), "declarations")[0], "id");
     for (const x of list) {
       this.tick();
@@ -4435,12 +4442,12 @@ class Machine {
   }
   read(p, env) {
     const name = p.node.name, b = p.scope.getBinding(name);
-    if (!b) return name === "undefined" ? void 0 : name === "arguments" ? env.argsOf() ?? bail() : bail();
+    if (!b) return name === "undefined" ? void 0 : name === "arguments" ? env.argsOf() ?? bail$1() : bail$1();
     if (this.outside.has(b)) return this.outside.get(b);
     const e = env.find(b);
     if (e) return e.get(b);
     if (b.kind === "hoisted" && libExports.isFunctionDeclaration(b.path.node) && !b.constantViolations.length) return { fn: b.path, env };
-    return b.kind === "var" && libExports.isVariableDeclarator(b.path.node) && this.active.has(b.scope.block) ? void 0 : bail();
+    return b.kind === "var" && libExports.isVariableDeclarator(b.path.node) && this.active.has(b.scope.block) ? void 0 : bail$1();
   }
   assign(target, v, env) {
     const n = target.node;
@@ -4449,9 +4456,9 @@ class Machine {
       (env.find(b) ?? env).set(b, v);
       return v;
     }
-    if (!libExports.isMemberExpression(n) || !n.computed) return bail();
+    if (!libExports.isMemberExpression(n) || !n.computed) return bail$1();
     const o = this.eval(sub(target, "object"), env), k = prim(this.eval(sub(target, "property"), env));
-    if (!Array.isArray(o) || typeof k !== "number" || !Number.isInteger(k) || k < 0 || k > o.length) return bail();
+    if (!Array.isArray(o) || typeof k !== "number" || !Number.isInteger(k) || k < 0 || k > o.length) return bail$1();
     o[k] = v;
     return v;
   }
@@ -4484,10 +4491,10 @@ class Machine {
         return (n.operator === "&&" ? truthy(a) : n.operator === "||" ? !truthy(a) : a === null || a === void 0) ? at2("right") : a;
       }
       case "ArrayExpression":
-        return subs(p, "elements").map((x) => x.node && libExports.isExpression(x.node) ? this.eval(x, env) : bail());
+        return subs(p, "elements").map((x) => x.node && libExports.isExpression(x.node) ? this.eval(x, env) : bail$1());
       case "TemplateLiteral": {
         const xs = subs(p, "expressions");
-        return n.quasis.map((q, i) => (q.value.cooked ?? bail()) + (xs[i] ? String(prim(this.eval(xs[i], env))) : "")).join("");
+        return n.quasis.map((q, i) => (q.value.cooked ?? bail$1()) + (xs[i] ? String(prim(this.eval(xs[i], env))) : "")).join("");
       }
       case "UnaryExpression": {
         const v = at2("argument");
@@ -4503,11 +4510,11 @@ class Machine {
           case "void":
             return void 0;
           default:
-            return bail();
+            return bail$1();
         }
       }
       case "BinaryExpression":
-        return libExports.isPrivateName(n.left) ? bail() : this.binary(n.operator, prim(at2("left")), prim(at2("right")));
+        return libExports.isPrivateName(n.left) ? bail$1() : this.binary(n.operator, prim(at2("left")), prim(at2("right")));
       case "UpdateExpression": {
         const old = Number(prim(at2("argument"))), next = n.operator === "++" ? old + 1 : old - 1;
         this.assign(sub(p, "argument"), next, env);
@@ -4515,7 +4522,7 @@ class Machine {
       }
       case "AssignmentExpression": {
         if (n.operator === "=") return this.assign(sub(p, "left"), at2("right"), env);
-        if (/^(?:&&|\|\||\?\?)=$/.test(n.operator)) return bail();
+        if (/^(?:&&|\|\||\?\?)=$/.test(n.operator)) return bail$1();
         const a = prim(at2("left"));
         return this.assign(sub(p, "left"), this.binary(n.operator.slice(0, -1), a, prim(at2("right"))), env);
       }
@@ -4524,7 +4531,7 @@ class Machine {
       case "CallExpression":
         return this.callExpression(p, n, env);
       default:
-        return bail();
+        return bail$1();
     }
   }
   binary(op, a, b) {
@@ -4572,17 +4579,17 @@ class Machine {
       case "!=":
         return a != b;
       default:
-        return bail();
+        return bail$1();
     }
   }
   member(p, n, env) {
     const o = this.eval(sub(p, "object"), env);
-    if (typeof o !== "string" && !Array.isArray(o)) return bail();
+    if (typeof o !== "string" && !Array.isArray(o)) return bail$1();
     const k = n.computed ? prim(this.eval(sub(p, "property"), env)) : memberName(n);
     if (k === "length") return o.length;
     const i = typeof k === "string" && /^(?:0|[1-9]\d{0,9})$/.test(k) ? Number(k) : k;
-    if (typeof i !== "number" || !Number.isInteger(i) || i < 0) return bail();
-    if (i >= o.length) return o === env.argsOf() ? void 0 : bail();
+    if (typeof i !== "number" || !Number.isInteger(i) || i < 0) return bail$1();
+    if (i >= o.length) return o === env.argsOf() ? void 0 : bail$1();
     if (!this.given.has(o)) this.tableUsed = true;
     return o[i];
   }
@@ -4591,44 +4598,44 @@ class Machine {
     const args = () => subs(p, "arguments").flatMap((a) => {
       if (!libExports.isSpreadElement(a.node)) return [this.eval(a, env)];
       const v = this.eval(sub(a, "argument"), env);
-      return Array.isArray(v) ? v : bail();
+      return Array.isArray(v) ? v : bail$1();
     });
     if (libExports.isIdentifier(c) && !callee.scope.getBinding(c.name)) {
       const v = args().map(prim);
       if (c.name === "parseInt" && v.length && v.length <= 2) return parseInt(String(v[0]), v[1] === void 0 ? void 0 : Number(v[1]));
       if (c.name === "String" && v.length === 1) return String(v[0]);
       if (c.name === "Number" && v.length === 1) return Number(v[0]);
-      return bail();
+      return bail$1();
     }
     if (libExports.isMemberExpression(c)) {
       const k = memberName(c), whole = builtinPath(callee);
-      if (k === null) return bail();
+      if (k === null) return bail$1();
       if (whole === "String.fromCharCode" || whole === "String.fromCharCode.apply") {
         const v = args(), codes = whole.endsWith("apply") ? v[1] : v;
-        if (!Array.isArray(codes)) return bail();
+        if (!Array.isArray(codes)) return bail$1();
         this.tableUsed = true;
         return String.fromCharCode(...codes.map((x) => Number(prim(x))));
       }
       const via = whole === "Array.from" ? "slice" : k === "call" ? arrayMethod(sub(callee, "object")) : null;
       if (via) {
         const v = args();
-        if (!Array.isArray(v[0]) || !ARRAY_READS.has(via) || whole === "Array.from" && v.length !== 1) return bail();
+        if (!Array.isArray(v[0]) || !ARRAY_READS.has(via) || whole === "Array.from" && v.length !== 1) return bail$1();
         const r = this.method(v[0], via, v.slice(1));
         if (this.given.has(v[0]) && via === "slice") this.given.add(r);
         return r;
       }
       const o = this.eval(sub(callee, "object"), env);
-      return isFn(o) ? bail() : this.method(o, k, args());
+      return isFn$1(o) ? bail$1() : this.method(o, k, args());
     }
     const f = this.eval(callee, env);
-    return isFn(f) ? this.run(f, args()) : bail();
+    return isFn$1(f) ? this.run(f, args()) : bail$1();
   }
   method(o, k, args) {
     if (typeof o === "string") {
-      if (!STRING_METHODS.has(k)) return bail();
+      if (!STRING_METHODS.has(k)) return bail$1();
       if (k === "charAt" || k === "charCodeAt" || k === "codePointAt") {
         const i = args.length ? Number(prim(args[0])) : 0;
-        if (!(i >= 0 && i < o.length)) return bail();
+        if (!(i >= 0 && i < o.length)) return bail$1();
         if (!this.given.has(o)) this.tableUsed = true;
       }
       return o[k](...args.map(prim));
@@ -4636,13 +4643,13 @@ class Machine {
     if (Array.isArray(o)) {
       if (k === "map") {
         const f = args[0];
-        return isFn(f) && f.fn.node.params.length <= 2 && !usesArguments(f.fn) ? o.map((x, i) => this.run(f, [x, i])) : bail();
+        return isFn$1(f) && f.fn.node.params.length <= 2 && !usesArguments(f.fn) ? o.map((x, i) => this.run(f, [x, i])) : bail$1();
       }
-      if (k === "join") return o.some((x) => typeof x === "object" && x !== null) ? bail() : o.join(args.length ? String(prim(args[0])) : ",");
-      return ARRAY_READS.has(k) || ARRAY_WRITES.has(k) ? o[k](...args) : bail();
+      if (k === "join") return o.some((x) => typeof x === "object" && x !== null) ? bail$1() : o.join(args.length ? String(prim(args[0])) : ",");
+      return ARRAY_READS.has(k) || ARRAY_WRITES.has(k) ? o[k](...args) : bail$1();
     }
     if (typeof o === "number" && k === "toString") return o.toString(args.length ? Number(prim(args[0])) : 10);
-    return bail();
+    return bail$1();
   }
 }
 function builtinPath(p) {
@@ -4661,7 +4668,7 @@ const quiet = (f) => {
   try {
     return f();
   } catch (e) {
-    if (e instanceof Bail || e instanceof RangeError) return null;
+    if (e instanceof Bail$1 || e instanceof RangeError) return null;
     throw e;
   }
 };
@@ -4670,7 +4677,7 @@ function constant(p) {
   libExports.traverseFast(p.node, (n) => {
     if (libExports.isIdentifier(n) || libExports.isFunction(n) || libExports.isThisExpression(n)) plain = plain && libExports.isIdentifier(n);
   });
-  return plain ? quiet(() => ({ v: new Machine(/* @__PURE__ */ new Map()).eval(p, new Env(null, null)) })) : null;
+  return plain ? quiet(() => ({ v: new Machine(/* @__PURE__ */ new Map()).eval(p, new Env$1(null, null)) })) : null;
 }
 function constantArgument(p) {
   const n = p.node;
@@ -4679,7 +4686,7 @@ function constantArgument(p) {
   const c = constant(p);
   return c && (typeof c.v === "string" || typeof c.v === "number" || typeof c.v === "boolean") ? { v: c.v } : null;
 }
-const flat = (v) => Array.isArray(v) ? v.length > 0 && v.every((x) => typeof x !== "object") : !isFn(v);
+const flat = (v) => Array.isArray(v) ? v.length > 0 && v.every((x) => typeof x !== "object") : !isFn$1(v);
 const isPlain = (n) => libExports.isFunctionExpression(n) || libExports.isArrowFunctionExpression(n);
 function pureDecoderOf(b) {
   const writes = [];
@@ -4726,13 +4733,13 @@ function pureDecoderOf(b) {
     if (!c || !flat(c.v) || Array.isArray(c.v) && !o.referencePaths.every(readsOnly)) return null;
     outside.set(o, c.v);
   }
-  const none = new Env(null, null);
+  const none = new Env$1(null, null);
   let made = { fn: root, env: none };
   if (inner) {
     const args = subs(expr, "arguments").map((a) => libExports.isExpression(a.node) ? constant(a) : null);
     if (args.some((a) => !a || !flat(a.v))) return null;
     made = quiet(() => new Machine(outside).run({ fn: root, env: none }, args.map((a) => a.v)));
-    if (made === null || !isFn(made) || made.fn.node !== inner.node) return null;
+    if (made === null || !isFn$1(made) || made.fn.node !== inner.node) return null;
   }
   const fn = made, seen = /* @__PURE__ */ new Map();
   return {
@@ -4770,10 +4777,10 @@ function argumentOf(p) {
 }
 const fixed = (a) => libExports.isLiteral(a) || libExports.isUnaryExpression(a) || libExports.isBinaryExpression(a) || libExports.isAssignmentExpression(a) || libExports.isParenthesizedExpression(a);
 const fixedCall = (n) => n.type === "CallExpression" && libExports.isIdentifier(n.callee) && n.arguments.length && n.arguments.every(fixed) ? n.callee.name : null;
-const bare$1 = (n) => libExports.isParenthesizedExpression(n) ? bare$1(n.expression) : n;
+const bare$3 = (n) => libExports.isParenthesizedExpression(n) ? bare$3(n.expression) : n;
 const READS_TEXT = /* @__PURE__ */ new Set(["fromCharCode", "charAt", "charCodeAt", "codePointAt"]);
 function mayDecode(fn) {
-  const n = bare$1(fn);
+  const n = bare$3(fn);
   if (!libExports.isFunction(n) || n.async || n.generator) return false;
   let reads = false;
   const impure = someNode(n, (x) => {
@@ -4807,7 +4814,7 @@ function mayDecode(fn) {
   return !impure && reads;
 }
 const mayBeDecoder = (value) => {
-  const v = bare$1(value);
+  const v = bare$3(value);
   return mayDecode(libExports.isCallExpression(v) ? v.callee : v);
 };
 function candidateNames(ast) {
@@ -4825,7 +4832,7 @@ function candidateNames(ast) {
     else if (n.type === "VariableDeclarator") add(n.id, () => mayBeDecoder(n.init));
     else if (n.type === "AssignmentExpression") add(n.left, () => mayBeDecoder(n.right));
     else if (n.type === "CallExpression") {
-      const c = bare$1(n.callee), f = libExports.isFunction(c) ? c : libExports.isMemberExpression(c) ? bare$1(c.object) : null;
+      const c = bare$3(n.callee), f = libExports.isFunction(c) ? c : libExports.isMemberExpression(c) ? bare$3(c.object) : null;
       if (libExports.isFunction(f)) f.params.forEach((p, i) => add(p, () => mayBeDecoder(n.arguments[f === c ? i : i + 1])));
     }
   });
@@ -4837,20 +4844,20 @@ function decodeCalls(ast, scopes, out) {
   freshScopes(ast);
   const names = candidateNames(ast);
   if (!names.size) return;
-  const calls = /* @__PURE__ */ new Map();
+  const calls2 = /* @__PURE__ */ new Map();
   traverseWhere(ast, (n) => n.type === "CallExpression" && libExports.isIdentifier(n.callee) && names.has(n.callee.name), {
     CallExpression(p) {
       const c = p.node.callee;
       if (!libExports.isIdentifier(c) || !p.node.arguments.length || isCallee(p)) return;
       const b = p.scope.getBinding(c.name);
       if (!b || libExports.isProgram(b.scope.block)) return;
-      const list = calls.get(b);
+      const list = calls2.get(b);
       if (list) list.push(p);
-      else calls.set(b, [p]);
+      else calls2.set(b, [p]);
     }
   });
   const order = new RunOrder(), todo = [];
-  for (const [b, list] of calls) {
+  for (const [b, list] of calls2) {
     const ready = list.map((p) => ({ p, args: subs(p, "arguments").map(argumentOf) })).filter((x) => x.args.every((a) => a !== null));
     const d = ready.length ? pureDecoderOf(b) : null;
     if (!d) continue;
@@ -4999,11 +5006,11 @@ function decoderOf(fnPath) {
   if (!libExports.isBlockStatement(inner.body) || inner.body.body.length !== 1) return null;
   const ir = inner.body.body[0];
   if (!libExports.isReturnStatement(ir)) return null;
-  const member = unwrap(ir.argument);
-  if (!libExports.isMemberExpression(member) || !member.computed || !libExports.isIdentifier(member.object, { name: tableName })) return null;
+  const member2 = unwrap(ir.argument);
+  if (!libExports.isMemberExpression(member2) || !member2.computed || !libExports.isIdentifier(member2.object, { name: tableName })) return null;
   if (inner.params.some((x) => !libExports.isIdentifier(x))) return null;
   const isInnerParam = (n) => libExports.isIdentifier(n) && inner.params.some((x) => libExports.isIdentifier(x, { name: n.name }));
-  const prop = unwrap(member.property);
+  const prop = unwrap(member2.property);
   let idxName = null, offset = 0;
   if (libExports.isAssignmentExpression(prop) && (prop.operator === "-=" || prop.operator === "+=") && isInnerParam(prop.left)) {
     const v = numericValue(prop.right);
@@ -5299,7 +5306,7 @@ function hasCandidate(ast) {
 function insideWith(path) {
   return !!path.findParent((p) => !!p.parentPath?.isWithStatement() && p.key === "body");
 }
-const bare = (n) => libExports.isParenthesizedExpression(n) ? bare(n.expression) : n;
+const bare$2 = (n) => libExports.isParenthesizedExpression(n) ? bare$2(n.expression) : n;
 function shortText(n) {
   if (typeof n.start === "number" && typeof n.end === "number" && n.end - n.start > 5e3) return "（很长的一段代码，原样保留）";
   const text = generate(n, { compact: true, comments: false }).code;
@@ -5329,8 +5336,8 @@ function unwrapValueSequences(ast) {
         while (top.parentPath?.isParenthesizedExpression()) top = top.parentPath;
         if (!top.parent || needsValue(top.parent, top.key)) return;
         const x = n.expressions[1];
-        if (libExports.isIdentifier(bare(x), { name: "eval" }) || insideWith(path)) return;
-        if (libExports.isExpressionStatement(top.parent) && libExports.isStringLiteral(bare(x))) return;
+        if (libExports.isIdentifier(bare$2(x), { name: "eval" }) || insideWith(path)) return;
+        if (libExports.isExpressionStatement(top.parent) && libExports.isStringLiteral(bare$2(x))) return;
         out.push(unwrapped(n));
         path.replaceWith(x);
       }
@@ -5341,8 +5348,8 @@ function unwrapValueSequences(ast) {
 function unwrapSafeCallees(ast) {
   const out = [];
   const target = (n) => {
-    const c = n && bare(n);
-    return isZeroPair(c) && (libExports.isMemberExpression(bare(c.expressions[1])) || libExports.isIdentifier(bare(c.expressions[1]))) ? bare(c.expressions[1]) : null;
+    const c = n && bare$2(n);
+    return isZeroPair(c) && (libExports.isMemberExpression(bare$2(c.expressions[1])) || libExports.isIdentifier(bare$2(c.expressions[1]))) ? bare$2(c.expressions[1]) : null;
   };
   if (!someNode(ast.program, (n) => n.type === "CallExpression" && !!target(n.callee))) return out;
   freshScopes(ast);
@@ -5655,7 +5662,7 @@ const OBF = /^(?:[A-Za-z]\d*_)?_0x[0-9a-fA-F]{2,}$/;
 const RESERVED$1 = new Set("break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval undefined NaN Infinity".split(" "));
 const ITER_METHODS = /* @__PURE__ */ new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "flatMap", "findLast", "findLastIndex"]);
 const lowerFirst = (s) => s ? s[0].toLowerCase() + s.slice(1) : s;
-const readable = (s) => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !OBF.test(s) && !/^_0x/.test(s);
+const readable$1 = (s) => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !OBF.test(s) && !/^_0x/.test(s);
 const lastName = (n) => {
   if (!n) return null;
   if (libExports.isIdentifier(n)) return n.name;
@@ -5751,7 +5758,7 @@ function nameFromInit(init) {
   if (libExports.isNewExpression(init)) {
     const c = lastName(init.callee);
     if (c && ABBR.has(c)) return ABBR.get(c);
-    return readable(c) ? lowerFirst(c) : null;
+    return readable$1(c) ? lowerFirst(c) : null;
   }
   if (libExports.isCallExpression(init)) {
     const callee = init.callee;
@@ -5760,7 +5767,7 @@ function nameFromInit(init) {
     const obj = libExports.isMemberExpression(callee) ? lastName(callee.object) : null;
     if (obj === "JSON" && m === "parse") return "data";
     if (obj === "JSON" && m === "stringify") return "json";
-    if (m === "create" && readable(obj)) return lowerFirst(obj);
+    if (m === "create" && readable$1(obj)) return lowerFirst(obj);
     if (m && /^get[A-Z]\w*$/.test(m)) return lowerFirst(m.slice(3));
     if (m && /^(querySelector|getElementById|createElement|closest)$/.test(m)) return "el";
     if (m && /^(querySelectorAll|getElementsByClassName|getElementsByTagName)$/.test(m)) return "els";
@@ -5769,12 +5776,12 @@ function nameFromInit(init) {
     if (m && /^(filter|map|concat|keys|values|entries|from)$/.test(m)) return "list";
     if (m === "then") return "promise";
     if (m === "bind") return "fn";
-    if (readable(m) && libExports.isMemberExpression(callee)) return lowerFirst(m) + "Result";
+    if (readable$1(m) && libExports.isMemberExpression(callee)) return lowerFirst(m) + "Result";
     return null;
   }
   if (libExports.isMemberExpression(init)) {
     const n = lastName(init);
-    return readable(n) ? lowerFirst(n) : null;
+    return readable$1(n) ? lowerFirst(n) : null;
   }
   if (libExports.isStringLiteral(init) || libExports.isTemplateLiteral(init)) return "str";
   if (libExports.isNumericLiteral(init)) return "num";
@@ -5785,7 +5792,7 @@ function nameFromInit(init) {
   const boolish = (n) => libExports.isBinaryExpression(n) && /^(==|!=|===|!==|<|>|<=|>=|instanceof|in)$/.test(n.operator) || libExports.isUnaryExpression(n, { operator: "!" }) || libExports.isLogicalExpression(n) && n.operator !== "??" && boolish(n.right);
   if (boolish(init)) return "flag";
   if (libExports.isThisExpression(init)) return "self";
-  if (libExports.isIdentifier(init) && readable(init.name)) return init.name === "window" ? "win" : lowerFirst(init.name.replace(/_?\d+$/, "")) || "val";
+  if (libExports.isIdentifier(init) && readable$1(init.name)) return init.name === "window" ? "win" : lowerFirst(init.name.replace(/_?\d+$/, "")) || "val";
   return null;
 }
 function fnRoleName(fn) {
@@ -5825,11 +5832,11 @@ function functionDeclName(b) {
     const p = r.parentPath;
     if (p?.isAssignmentExpression() && p.node.right === r.node) {
       const n = lastName(p.node.left);
-      if (readable(n)) return lowerFirst(n);
+      if (readable$1(n)) return lowerFirst(n);
     }
     if (p?.isObjectProperty() && p.node.value === r.node) {
       const k = libExports.isIdentifier(p.node.key) ? p.node.key.name : libExports.isStringLiteral(p.node.key) ? p.node.key.value : null;
-      if (readable(k)) return lowerFirst(k);
+      if (readable$1(k)) return lowerFirst(k);
     }
   }
   return null;
@@ -5972,7 +5979,7 @@ function hintFor(b) {
         const arg = call.node.arguments[idx];
         if (libExports.isIdentifier(arg, { name: "window" })) return "win";
         const n = libExports.isMemberExpression(arg) ? lastName(arg) : null;
-        if (readable(n)) return lowerFirst(n);
+        if (readable$1(n)) return lowerFirst(n);
       }
       const first = params && libExports.isIdentifier(params[0]) ? b.scope.getBinding(params[0].name) : void 0;
       if (first && idx <= 2 && propsOf(first).props.has("exports")) return ["module", "exports", "require"][idx];
@@ -6311,25 +6318,25 @@ function describe(n) {
   if (libExports.isThisExpression(n)) return "this";
   return n.type;
 }
-function valueSourceOf(b, cache = /* @__PURE__ */ new Map()) {
-  const hit = cache.get(b);
+function valueSourceOf(b, cache2 = /* @__PURE__ */ new Map()) {
+  const hit = cache2.get(b);
   if (hit) return hit;
-  cache.set(b, { kind: "page", input: b.identifier.name });
+  cache2.set(b, { kind: "page", input: b.identifier.name });
   let r;
   if (!b.constant || b.kind === "param" || !b.path.isVariableDeclarator()) r = { kind: "page", input: b.kind === "param" ? "形参 " + b.identifier.name : b.identifier.name };
   else {
     const init = b.path.get("init");
-    r = init.node ? exprSource(init, cache) : { kind: "page", input: b.identifier.name };
+    r = init.node ? exprSource(init, cache2) : { kind: "page", input: b.identifier.name };
   }
-  cache.set(b, r);
+  cache2.set(b, r);
   return r;
 }
-function exprSource(p, cache) {
+function exprSource(p, cache2) {
   const n = p.node;
   const page = (x) => ({ kind: "page", input: describe(x) });
   const all = (ps) => {
     for (const q of ps) {
-      const s = exprSource(q, cache);
+      const s = exprSource(q, cache2);
       if (s.kind === "page") return s;
     }
     return { kind: "code" };
@@ -6339,13 +6346,13 @@ function exprSource(p, cache) {
   if (libExports.isIdentifier(n)) {
     const b = p.scope.getBinding(n.name);
     if (!b) return PURE_GLOBAL_VALUES.has(n.name) ? { kind: "code" } : page(n);
-    return valueSourceOf(b, cache);
+    return valueSourceOf(b, cache2);
   }
-  if (libExports.isUnaryExpression(n)) return n.operator === "delete" ? page(n) : exprSource(p.get("argument"), cache);
+  if (libExports.isUnaryExpression(n)) return n.operator === "delete" ? page(n) : exprSource(p.get("argument"), cache2);
   if (libExports.isBinaryExpression(n) || libExports.isLogicalExpression(n)) return all([p.get("left"), p.get("right")]);
   if (libExports.isConditionalExpression(n)) return all([p.get("test"), p.get("consequent"), p.get("alternate")]);
   if (libExports.isSequenceExpression(n)) return all(p.get("expressions"));
-  if (libExports.isParenthesizedExpression(n)) return exprSource(p.get("expression"), cache);
+  if (libExports.isParenthesizedExpression(n)) return exprSource(p.get("expression"), cache2);
   if (libExports.isArrayExpression(n)) return all(p.get("elements").filter((q) => q.node));
   if (libExports.isObjectExpression(n)) {
     const parts = [];
@@ -6356,9 +6363,9 @@ function exprSource(p, cache) {
     return all(parts);
   }
   if (libExports.isMemberExpression(n)) {
-    const obj = exprSource(p.get("object"), cache);
+    const obj = exprSource(p.get("object"), cache2);
     if (obj.kind === "page") return libExports.isIdentifier(n.object) && !p.scope.getBinding(n.object.name) ? page(n) : obj;
-    return n.computed ? exprSource(p.get("property"), cache) : { kind: "code" };
+    return n.computed ? exprSource(p.get("property"), cache2) : { kind: "code" };
   }
   if (libExports.isCallExpression(n)) {
     const callee = n.callee;
@@ -6388,6 +6395,4651 @@ function looksLikeTime(value) {
   }
   return /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value);
 }
+class Bail2 extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
+}
+const bail = (kind, message) => {
+  throw new Bail2(kind, message);
+};
+class Thrown {
+  constructor(value) {
+    this.value = value;
+  }
+}
+class Obj {
+  constructor(proto, cls = "Object") {
+    this.proto = proto;
+    this.cls = cls;
+  }
+  props = /* @__PURE__ */ new Map();
+  /** 不可枚举的属性名 */
+  hidden = null;
+  /** 数组、arguments、Uint8Array 的内容 */
+  list = null;
+  closure = null;
+  native = null;
+  /** Function(…) 造出来、还没有解析的函数 */
+  made = null;
+  re = null;
+  /** new String("x") 这种包装对象里的值 */
+  boxed = null;
+  /** 对应的真正的内置对象：这里没有实现的属性靠它认出来（放弃，不当成 undefined） */
+  real = null;
+  /** bind 出来的函数 */
+  bound = false;
+  /** 脚本改写过的内置属性：用到就放弃 */
+  blocked = null;
+  frozen = false;
+  hide(key, v) {
+    this.props.set(key, v);
+    (this.hidden ??= /* @__PURE__ */ new Set()).add(key);
+  }
+  get callable() {
+    return !!(this.closure || this.native || this.made);
+  }
+}
+class TimeText extends Obj {
+  constructor(before, after2) {
+    super(null, "TimeText");
+    this.before = before;
+    this.after = after2;
+  }
+  at(i) {
+    const j = i - this.before.length;
+    if (j < 0) return this.before[i];
+    if (j >= 25 && j <= 27) return "GMT"[j - 25];
+    return bail("env", "用到了当前时间");
+  }
+}
+class Env2 {
+  constructor(parent, strict = parent?.strict ?? false) {
+    this.parent = parent;
+    this.strict = strict;
+  }
+  vars = /* @__PURE__ */ new Map();
+  /** 函数的那一层：this 和 arguments */
+  fn = null;
+  /** 最外面一层：名字在这里没有时去哪找（unpack.ts 按脚本里的绑定找）；undefined：没有这个绑定，看内置的 */
+  resolve = null;
+  strict;
+  declare(name, v, ready = true, fixed2 = false) {
+    this.vars.set(name, { v, ready, fixed: fixed2 });
+  }
+}
+const LANGUAGE_GLOBALS = /* @__PURE__ */ new Set([
+  "Symbol",
+  "Map",
+  "Set",
+  "WeakMap",
+  "WeakSet",
+  "WeakRef",
+  "Promise",
+  "Proxy",
+  "Reflect",
+  "BigInt",
+  "Intl",
+  "ArrayBuffer",
+  "DataView",
+  "Atomics",
+  "WebAssembly",
+  "Iterator",
+  "Int8Array",
+  "Uint8ClampedArray",
+  "Int16Array",
+  "Uint16Array",
+  "Int32Array",
+  "Uint32Array",
+  "Float32Array",
+  "Float64Array",
+  "BigInt64Array",
+  "BigUint64Array",
+  "TextEncoder"
+]);
+function safeLength(source) {
+  let k = 0, nested = false, inClass = false;
+  const groups = [{ loops: false }];
+  let closed = null, atom = "";
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i];
+    if (c === "\\") {
+      atom = source.slice(i, i + 2);
+      if (/[1-9k]/.test(source[i + 1] ?? "") && !inClass) nested = true;
+      i++;
+      if (!inClass) closed = null;
+      continue;
+    }
+    if (inClass) {
+      if (c === "]") {
+        inClass = false;
+        atom = "[]";
+      }
+      continue;
+    }
+    if (c === "[") {
+      inClass = true;
+      closed = null;
+      continue;
+    }
+    if (c === "(") {
+      groups.push({ loops: false });
+      closed = null;
+      continue;
+    }
+    if (c === ")") {
+      closed = groups.pop() ?? null;
+      if (closed?.loops && groups.length) groups[groups.length - 1].loops = true;
+      atom = "()";
+      continue;
+    }
+    if (c === "|") {
+      groups[groups.length - 1].loops = true;
+      closed = null;
+      continue;
+    }
+    let loops = c === "*" || c === "+";
+    if (c === "{") {
+      const m = /^\{(\d+)(,?)(\d*)\}/.exec(source.slice(i));
+      if (m) {
+        loops = m[2] === "," ? !m[3] || Number(m[3]) > 50 : Number(m[1]) > 1e3;
+        i += m[0].length - 1;
+      }
+    }
+    if (loops) {
+      if (closed?.loops) nested = true;
+      groups[groups.length - 1].loops = true;
+      const rest = source.slice(i + 1).replace(/^\?/, "");
+      if (rest.replace(/^\)+/, "") !== "" && !(atom === "\\w" && rest.startsWith("\\b"))) k++;
+    }
+    if (c !== "?" && !loops) {
+      atom = c;
+      closed = null;
+    }
+  }
+  return nested ? 25 : k === 0 ? Infinity : k === 1 ? 3e4 : k === 2 ? 1500 : 300;
+}
+function installBuiltins(m) {
+  const ObjectProto = new Obj(null);
+  ObjectProto.real = Object.prototype;
+  const protoOf = (cls, real, parent = ObjectProto) => {
+    const o = new Obj(parent, cls);
+    o.real = real;
+    return o;
+  };
+  const FunctionProto = protoOf("Function", Function.prototype), ArrayProto = protoOf("Array", Array.prototype), StringProto = protoOf("String", String.prototype);
+  const NumberProto = protoOf("Number", Number.prototype), BooleanProto = protoOf("Boolean", Boolean.prototype), RegExpProto = protoOf("RegExp", RegExp.prototype);
+  const errors = /* @__PURE__ */ new Map();
+  const native = (name, length, call, real = null) => {
+    const o = new Obj(FunctionProto, "Function");
+    o.native = { name, length, call };
+    o.real = real;
+    return o;
+  };
+  const put = (o, list) => {
+    for (const [name, call] of Object.entries(list)) {
+      const r = o.real?.[name];
+      o.hide(name, native(name, typeof r === "function" ? r.length : call.length, call, typeof r === "function" ? r : null));
+    }
+  };
+  const ctor = (name, proto, real, call, statics = {}) => {
+    const o = native(name, real.length, call, real);
+    if (proto) {
+      o.hide("prototype", proto);
+      proto.hide("constructor", o);
+    }
+    put(o, statics);
+    m.global.hide(name, o);
+    return o;
+  };
+  const prims = (args) => args.map((v) => v instanceof Obj ? m.str(v) : v);
+  const fnOf = (v) => v instanceof Obj && v.callable ? v : m.fail("TypeError", "not a function");
+  const callback = (f, self) => {
+    const g = fnOf(f);
+    return (...a) => m.call(g, self, a);
+  };
+  const integer = (v, or) => v === void 0 ? or : Math.trunc(m.num(v)) || 0;
+  const limits = /* @__PURE__ */ new Map();
+  const guard = (re, s) => {
+    let n = limits.get(re.source);
+    if (n === void 0) {
+      n = safeLength(re.source);
+      limits.set(re.source, n);
+    }
+    if (s.length > n) bail("limit", "正则可能要匹配很久：/" + re.source.slice(0, 60) + "/");
+    m.spend(1 + (s.length >> 6));
+    return re;
+  };
+  const makeRegExp = (pattern, flags) => {
+    let re;
+    try {
+      re = new RegExp(pattern, flags);
+    } catch (e) {
+      return m.fail("SyntaxError", String(e?.message));
+    }
+    return m.regexp(re);
+  };
+  const reOf = (v) => v instanceof Obj && v.re ? v.re : m.fail("TypeError", "not a RegExp");
+  const matched = (r) => {
+    if (!r) return null;
+    const o = m.array([...r]);
+    if (r.index !== void 0) {
+      o.props.set("index", r.index);
+      o.props.set("input", r.input);
+      o.props.set("groups", void 0);
+      if (r.groups) bail("other", "正则用到了命名分组");
+    }
+    return o;
+  };
+  put(ObjectProto, {
+    hasOwnProperty: (self, [k]) => self instanceof Obj ? m.hasOwn(self, m.str(k)) : m.hasOwn(m.boxedOf(self), m.str(k)),
+    propertyIsEnumerable: (self, [k]) => self instanceof Obj && m.keys(self).includes(m.str(k)),
+    toString: (self) => {
+      if (self === void 0) return "[object Undefined]";
+      if (self === null) return "[object Null]";
+      if (self instanceof TimeText) return bail("env", "用到了当前时间");
+      return "[object " + (self instanceof Obj ? self.cls : m.boxedOf(self).cls) + "]";
+    },
+    valueOf: (self) => m.boxedOf(self),
+    isPrototypeOf: (self, [v]) => {
+      for (let p = v instanceof Obj ? v.proto : null; p; p = p.proto) if (p === self) return true;
+      return false;
+    }
+  });
+  const need = (v) => v instanceof Obj ? v : bail("other", "Object 的方法用在了不是对象的东西上");
+  ctor("Object", ObjectProto, Object, (_s, [v]) => m.boxedOf(v), {
+    keys: (_s, [o]) => m.array(m.keys(m.boxedOf(o))),
+    values: (_s, [o]) => {
+      const x = m.boxedOf(o);
+      return m.array(m.keys(x).map((k) => m.get(x, k)));
+    },
+    entries: (_s, [o]) => {
+      const x = m.boxedOf(o);
+      return m.array(m.keys(x).map((k) => m.array([k, m.get(x, k)])));
+    },
+    fromEntries: (_s, [l]) => {
+      const o = m.object();
+      for (const e of m.iterate(l)) m.set(o, m.str(m.get(e, "0")), m.get(e, "1"));
+      return o;
+    },
+    assign: (_s, [to, ...from2]) => {
+      for (const f of from2) if (f instanceof Obj) for (const k of m.keys(f)) m.set(to, k, m.get(f, k));
+      return to;
+    },
+    create: (_s, [p, more]) => more !== void 0 ? bail("other", "Object.create 带了属性描述") : new Obj(p === null ? null : need(p)),
+    freeze: (_s, [o]) => {
+      if (o instanceof Obj) {
+        if (o.real) bail("other", "冻结了内置对象");
+        o.frozen = true;
+      }
+      return o;
+    },
+    getPrototypeOf: (_s, [o]) => m.boxedOf(o).proto,
+    is: (_s, [a, b]) => Object.is(a, b),
+    hasOwn: (_s, [o, k]) => m.hasOwn(m.boxedOf(o), m.str(k))
+  });
+  put(FunctionProto, {
+    call: (self, [that, ...args]) => m.call(self, that, args),
+    apply: (self, [that, args]) => m.call(self, that, args === null || args === void 0 ? [] : Array.from(m.listOf(args))),
+    bind: (self, [that, ...first]) => {
+      const f = fnOf(self), o = native("", 0, (_s, args, isNew) => isNew ? bail("other", "用 new 调用了 bind 出来的函数") : m.call(f, that, [...first, ...args]));
+      Object.defineProperties(o.native, { name: { get: () => "bound " + m.str(m.get(f, "name")) }, length: { get: () => Math.max(0, m.num(m.get(f, "length")) - first.length) } });
+      o.bound = true;
+      return o;
+    },
+    toString: (self) => {
+      const f = fnOf(self);
+      if (f.bound) return "function () { [native code] }";
+      if (f.native) return "function " + f.native.name + "() { [native code] }";
+      if (f.made) return "function anonymous(" + f.made.params + "\n) {\n" + f.made.code + "\n}";
+      return f.closure.src ?? bail("other", "读了函数自己的文字");
+    }
+  });
+  ctor("Function", FunctionProto, Function, (_s, args) => {
+    const o = new Obj(FunctionProto, "Function"), list = args.map((a) => m.str(a));
+    o.made = { code: list.pop() ?? "", params: list.join(",") };
+    return o;
+  });
+  const own = (v) => {
+    if (!(v instanceof Obj) || v.cls !== "Array" || !v.list) return bail("other", "改了不是数组的东西");
+    if (v.frozen) return m.fail("TypeError", "Cannot modify a frozen array");
+    m.spend(1 + (v.list.length >> 6));
+    return v.list;
+  };
+  const read = (v) => {
+    const l = m.listOf(v);
+    m.spend(1 + (l.length >> 6));
+    return l;
+  };
+  const joining = /* @__PURE__ */ new Set();
+  const join = (v, sep) => {
+    const l = read(v), o = v;
+    if (joining.has(o)) return "";
+    joining.add(o);
+    try {
+      if (l.length * sep.length > 2e7) bail("limit", "字符串太长");
+      let out = "";
+      for (let i = 0; i < l.length; i++) {
+        const x = l[i];
+        if (i) out += sep;
+        if (x !== null && x !== void 0) out += m.str(x);
+        if (!(i & 255)) m.text_(out);
+      }
+      m.spend(l.length);
+      return m.text_(out);
+    } finally {
+      joining.delete(o);
+    }
+  };
+  const each = (k) => (self, [f, that]) => {
+    const g = callback(f, that), l = read(self), test = k !== "map" && k !== "forEach";
+    const r = l[k]((x, i) => {
+      const v = g(x, i, self);
+      return test ? m.truthy(v) : v;
+    });
+    return Array.isArray(r) ? m.array(r) : r;
+  };
+  const fold = (k) => (self, args) => {
+    const g = callback(args[0], void 0), l = read(self), step = (a, x, i) => g(a, x, i, self);
+    return args.length > 1 ? l[k](step, args[1]) : l[k](step);
+  };
+  const iterator = () => new Obj(protoOf("Array Iterator", Object.getPrototypeOf([][Symbol.iterator]())), "Array Iterator");
+  const flat2 = (l, depth) => l.flatMap((x) => x instanceof Obj && x.cls === "Array" && depth > 0 ? flat2(x.list, depth - 1) : [x]);
+  put(ArrayProto, {
+    push: (self, args) => {
+      const l = own(self);
+      for (const a of args) l.push(a);
+      return l.length;
+    },
+    pop: (self) => own(self).pop(),
+    shift: (self) => own(self).shift(),
+    unshift: (self, args) => own(self).unshift(...args),
+    reverse: (self) => {
+      own(self).reverse();
+      return self;
+    },
+    splice: (self, args) => {
+      const l = own(self), n = args.slice(0, 2).map((x) => m.num(x));
+      return m.array(args.length === 1 ? l.splice(n[0]) : args.length ? l.splice(n[0], n[1], ...args.slice(2)) : []);
+    },
+    fill: (self, [v, a, b]) => {
+      own(self).fill(v, integer(a, 0), b === void 0 ? void 0 : integer(b, 0));
+      return self;
+    },
+    sort: (self, [f]) => {
+      const l = own(self);
+      m.spend(l.length * 4);
+      if (f !== void 0) {
+        const g = callback(f, void 0);
+        l.sort((a, b) => m.num(g(a, b)) || 0);
+        return self;
+      }
+      if (l.length !== Object.keys(l).length || l.includes(void 0)) return bail("other", "排序的数组里有空位");
+      const text = l.map((x) => ({ x, s: m.str(x) })).sort((a, b) => a.s < b.s ? -1 : a.s > b.s ? 1 : 0);
+      text.forEach((p, i) => {
+        l[i] = p.x;
+      });
+      return self;
+    },
+    slice: (self, [a, b]) => m.array(read(self).slice(integer(a, 0), b === void 0 ? void 0 : integer(b, 0))),
+    concat: (self, args) => {
+      const out = read(self).slice();
+      for (const a of args) {
+        if (a instanceof Obj && a.cls === "Array") {
+          const at2 = out.length;
+          out.length = at2 + a.list.length;
+          a.list.forEach((v, i) => {
+            out[at2 + i] = v;
+          });
+        } else out.push(a);
+      }
+      return m.array(out);
+    },
+    join: (self, [s]) => join(self, s === void 0 ? "," : m.str(s)),
+    toString: (self) => self instanceof Obj && self.list ? join(self, ",") : bail("other", "数组的方法用在了不是数组的东西上"),
+    indexOf: (self, [v, from2]) => {
+      const l = read(self);
+      m.spend(l.length >> 3);
+      return l.indexOf(v, integer(from2, 0));
+    },
+    lastIndexOf: (self, args) => args.length > 1 ? read(self).lastIndexOf(args[0], integer(args[1], 0)) : read(self).lastIndexOf(args[0]),
+    includes: (self, [v, from2]) => {
+      const l = read(self);
+      m.spend(l.length >> 3);
+      return l.includes(v, integer(from2, 0));
+    },
+    at: (self, [i]) => read(self).at(integer(i, 0)),
+    flat: (self, [d]) => m.array(flat2(read(self), integer(d, 1))),
+    entries: iterator,
+    keys: iterator,
+    values: iterator,
+    map: each("map"),
+    filter: each("filter"),
+    forEach: each("forEach"),
+    some: each("some"),
+    every: each("every"),
+    find: each("find"),
+    findIndex: each("findIndex"),
+    findLast: each("findLast"),
+    findLastIndex: each("findLastIndex"),
+    reduce: fold("reduce"),
+    reduceRight: fold("reduceRight")
+  });
+  const newArray = (_s, args) => {
+    if (args.length !== 1 || typeof args[0] !== "number") return m.array(args);
+    const n = args[0];
+    if (!Number.isInteger(n) || n < 0 || n > 4294967295) return m.fail("RangeError", "Invalid array length");
+    return n > 5e6 ? bail("limit", "数组太长") : m.array(new Array(n));
+  };
+  const from = (_s, [v, f]) => {
+    const l = v instanceof Obj && !v.list ? Array.from({ length: integer(m.get(v, "length"), 0) }, (_x, i) => m.get(v, String(i))) : m.iterate(v);
+    return m.array(f === void 0 ? l : l.map((x, i) => callback(f, void 0)(x, i)));
+  };
+  ctor("Array", ArrayProto, Array, newArray, { isArray: (_s, [v]) => v instanceof Obj && v.cls === "Array", from, of: (_s, args) => m.array(args) });
+  const TypedProto = protoOf("Uint8Array", Object.getPrototypeOf(Uint8Array.prototype)), BytesProto = protoOf("Uint8Array", Uint8Array.prototype, TypedProto);
+  const bytes = (l) => {
+    const o = new Obj(BytesProto, "Uint8Array");
+    o.list = l.map((x) => m.num(x) & 255);
+    m.spend(l.length);
+    return o;
+  };
+  ctor("Uint8Array", BytesProto, Uint8Array, (_s, [v], isNew) => !isNew ? m.fail("TypeError", "Constructor Uint8Array requires 'new'") : bytes(typeof v === "number" ? m.array(new Array(v)).list.fill(0) : v === void 0 ? [] : m.iterate(v)), {
+    from: (s, args) => bytes(from(s, args).list)
+  });
+  const DecoderProto = protoOf("TextDecoder", TextDecoder.prototype);
+  ctor("TextDecoder", DecoderProto, TextDecoder, (_s, [label]) => label === void 0 || /^utf-?8$/i.test(m.str(label)) ? new Obj(DecoderProto, "TextDecoder") : bail("other", "没有实现的编码：" + m.str(label)));
+  put(DecoderProto, { decode: (_s, [v]) => m.text_(new TextDecoder().decode(Uint8Array.from(v instanceof Obj && v.cls === "Uint8Array" ? v.list : bail("other", "TextDecoder 解的不是字节")))) });
+  const textOf = (v) => v === null || v === void 0 ? m.fail("TypeError", "String.prototype method called on null or undefined") : m.str(v);
+  const strings = {};
+  for (const k of [
+    "charAt",
+    "charCodeAt",
+    "codePointAt",
+    "at",
+    "indexOf",
+    "lastIndexOf",
+    "includes",
+    "startsWith",
+    "endsWith",
+    "slice",
+    "substring",
+    "substr",
+    "toLowerCase",
+    "toUpperCase",
+    "trim",
+    "trimStart",
+    "trimEnd",
+    "normalize",
+    "anchor",
+    "big",
+    "blink",
+    "bold",
+    "fixed",
+    "fontcolor",
+    "fontsize",
+    "italics",
+    "link",
+    "small",
+    "strike",
+    "sub",
+    "sup"
+  ]) {
+    strings[k] = (self, args) => {
+      if (args[0] instanceof Obj && args[0].re && k !== "charAt") return m.fail("TypeError", "First argument must not be a regular expression");
+      const s = textOf(self);
+      if (/ndexOf|includes|trim|normal|Case/.test(k)) m.spend(s.length >> 6);
+      return m.text_(s[k](...prims(args)));
+    };
+  }
+  const grown = (s, n) => {
+    if (s.length * n > 2e7) bail("limit", "字符串太长");
+  };
+  const swap = (all) => (self, [a, b]) => {
+    const s = textOf(self), re = a instanceof Obj && a.re ? guard(a.re, s) : null, what = re ?? m.str(a);
+    let size = 0;
+    const count = (x) => {
+      size += x.length;
+      if (size > 2e7) bail("limit", "字符串太长");
+      return x;
+    };
+    m.spend(s.length >> 6);
+    if (b instanceof Obj && b.callable) return m.text_(s[all ? "replaceAll" : "replace"](what, (...x) => {
+      if (typeof x[x.length - 1] === "object") bail("other", "正则用到了命名分组");
+      return count(m.str(m.call(b, void 0, x)));
+    }));
+    const to = m.str(b);
+    if (to.length > 1e3 && (all || re?.global)) grown(to, (re ? s.match(re) ?? [] : s.split(what)).length + 1);
+    return m.text_(s[all ? "replaceAll" : "replace"](what, to));
+  };
+  put(StringProto, {
+    ...strings,
+    toString: (self) => typeof self === "string" ? self : self instanceof Obj && typeof self.boxed?.v === "string" ? self.boxed.v : m.fail("TypeError", "not a string"),
+    valueOf: (self) => typeof self === "string" ? self : self instanceof Obj && typeof self.boxed?.v === "string" ? self.boxed.v : m.fail("TypeError", "not a string"),
+    concat: (self, args) => m.text_(textOf(self).concat(...args.map((a) => m.str(a)))),
+    repeat: (self, [n]) => {
+      const s = textOf(self), k = integer(n, 0);
+      grown(s || " ", k);
+      return m.text_(s.repeat(k));
+    },
+    padStart: (self, [n, p]) => {
+      grown(" ", integer(n, 0));
+      return textOf(self).padStart(integer(n, 0), p === void 0 ? " " : m.str(p));
+    },
+    padEnd: (self, [n, p]) => {
+      grown(" ", integer(n, 0));
+      return textOf(self).padEnd(integer(n, 0), p === void 0 ? " " : m.str(p));
+    },
+    split: (self, [sep, max]) => {
+      const s = textOf(self), n = max === void 0 ? void 0 : integer(max, 0);
+      m.spend(s.length >> 4);
+      return m.array(sep === void 0 ? [s] : s.split(sep instanceof Obj && sep.re ? guard(sep.re, s) : m.str(sep), n));
+    },
+    replace: swap(false),
+    replaceAll: swap(true),
+    match: (self, [r]) => {
+      const s = textOf(self);
+      return matched(s.match(guard(r instanceof Obj && r.re ? r.re : new RegExp(r === void 0 ? "" : m.str(r)), s)));
+    },
+    search: (self, [r]) => {
+      const s = textOf(self);
+      return s.search(guard(r instanceof Obj && r.re ? r.re : new RegExp(r === void 0 ? "" : m.str(r)), s));
+    }
+  });
+  const wrap = (v, isNew) => isNew ? m.boxedOf(v) : v;
+  ctor("String", StringProto, String, (_s, args, isNew) => wrap(args.length ? m.str(args[0]) : "", isNew), {
+    fromCharCode: (_s, args) => {
+      let out = "";
+      for (const a of args) out += String.fromCharCode(m.num(a));
+      m.spend(args.length);
+      return m.text_(out);
+    },
+    fromCodePoint: (_s, args) => {
+      let out = "";
+      for (const a of args) out += String.fromCodePoint(m.num(a));
+      m.spend(args.length);
+      return m.text_(out);
+    }
+  });
+  const numberOf = (v) => typeof v === "number" ? v : v instanceof Obj && typeof v.boxed?.v === "number" ? v.boxed.v : m.fail("TypeError", "not a number");
+  put(NumberProto, {
+    toString: (self, [r]) => numberOf(self).toString(r === void 0 ? 10 : m.num(r)),
+    toFixed: (self, [d]) => numberOf(self).toFixed(integer(d, 0)),
+    toPrecision: (self, [d]) => d === void 0 ? String(numberOf(self)) : numberOf(self).toPrecision(m.num(d)),
+    valueOf: (self) => numberOf(self)
+  });
+  const parses = {
+    parseInt: (_s, [v, r]) => parseInt(m.str(v), r === void 0 ? void 0 : m.num(r)),
+    parseFloat: (_s, [v]) => parseFloat(m.str(v))
+  };
+  const Num = ctor("Number", NumberProto, Number, (_s, args, isNew) => wrap(args.length ? m.num(args[0]) : 0, isNew), {
+    ...parses,
+    isInteger: (_s, [v]) => Number.isInteger(v),
+    isSafeInteger: (_s, [v]) => Number.isSafeInteger(v),
+    isNaN: (_s, [v]) => Number.isNaN(v),
+    isFinite: (_s, [v]) => Number.isFinite(v)
+  });
+  for (const k of ["MAX_SAFE_INTEGER", "MIN_SAFE_INTEGER", "MAX_VALUE", "MIN_VALUE", "EPSILON", "POSITIVE_INFINITY", "NEGATIVE_INFINITY", "NaN"]) Num.hide(k, Number[k]);
+  const booleanOf = (v) => typeof v === "boolean" ? v : v instanceof Obj && typeof v.boxed?.v === "boolean" ? v.boxed.v : m.fail("TypeError", "not a boolean");
+  put(BooleanProto, { toString: (self) => String(booleanOf(self)), valueOf: (self) => booleanOf(self) });
+  ctor("Boolean", BooleanProto, Boolean, (_s, [v], isNew) => wrap(m.truthy(v), isNew));
+  const MathObj = protoOf("Math", Math);
+  const maths = { random: () => bail("env", "用到了随机数") };
+  for (const k of ["abs", "ceil", "floor", "round", "trunc", "sign", "min", "max", "pow", "sqrt", "cbrt", "imul", "clz32", "fround", "log", "log2", "log10", "exp", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "hypot"]) {
+    maths[k] = (_s, args) => Math[k](...args.map((a) => m.num(a)));
+  }
+  put(MathObj, maths);
+  for (const k of ["PI", "E", "LN2", "LN10", "LOG2E", "LOG10E", "SQRT2", "SQRT1_2"]) MathObj.hide(k, Math[k]);
+  m.global.hide("Math", MathObj);
+  put(RegExpProto, {
+    test: (self, [s]) => {
+      const x = m.str(s);
+      return guard(reOf(self), x).test(x);
+    },
+    exec: (self, [s]) => {
+      const x = m.str(s);
+      return matched(guard(reOf(self), x).exec(x));
+    },
+    toString: (self) => String(reOf(self))
+  });
+  ctor("RegExp", RegExpProto, RegExp, (_s, [p, f]) => p instanceof Obj && p.re ? makeRegExp(p.re.source, f === void 0 ? p.re.flags : m.str(f)) : makeRegExp(p === void 0 ? "" : m.str(p), f === void 0 ? "" : m.str(f)));
+  for (const C of [Error, TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError]) {
+    const p = protoOf("Error", C.prototype, C === Error ? ObjectProto : errors.get("Error"));
+    errors.set(C.name, p);
+    p.hide("name", C.name);
+    p.hide("message", "");
+    ctor(C.name, p, C, (_s, [v]) => v === void 0 ? new Obj(p, "Error") : m.error(C.name, m.str(v)));
+  }
+  put(errors.get("Error"), { toString: (self) => {
+    const n = m.str(m.get(self, "name")), t = m.str(m.get(self, "message"));
+    return !t ? n : !n ? t : n + ": " + t;
+  } });
+  const inward = (v) => {
+    m.spend();
+    if (Array.isArray(v)) return m.array(v.map(inward));
+    if (v && typeof v === "object") {
+      const o = m.object();
+      for (const k of Object.keys(v)) o.props.set(k, inward(v[k]));
+      return o;
+    }
+    return v;
+  };
+  const outward = (v, depth = 0) => {
+    m.spend();
+    if (depth > 200) bail("other", "JSON 嵌套太深");
+    if (!(v instanceof Obj)) return v;
+    if (v.callable) return void 0;
+    if (v.boxed) return v.boxed.v;
+    if (v.cls === "Array") return Array.from(v.list, (x) => outward(x, depth + 1));
+    if (v.cls !== "Object" || v.props.has("toJSON")) return bail("other", "JSON.stringify 用在了不认识的对象上");
+    return Object.fromEntries(m.keys(v).map((k) => [k, outward(m.get(v, k), depth + 1)]));
+  };
+  const JsonObj = protoOf("JSON", JSON);
+  put(JsonObj, {
+    parse: (_s, [s, f]) => f !== void 0 ? bail("other", "JSON.parse 带了回调") : inward(JSON.parse(m.str(s))),
+    stringify: (_s, [v, f, n]) => f !== void 0 && f !== null ? bail("other", "JSON.stringify 带了回调") : m.text_(JSON.stringify(outward(v), null, n instanceof Obj ? m.str(n) : n) ?? "") || void 0
+  });
+  m.global.hide("JSON", JsonObj);
+  const DateProto = protoOf("Date", Date.prototype);
+  ctor("Date", DateProto, Date, (_s, _a, isNew) => isNew ? bail("env", "用到了时间") : new TimeText("", ""), { now: () => bail("env", "用到了当前时间") });
+  const evalFn = native("eval", 1, () => bail("other", "间接调用了 eval"));
+  const globals = {
+    ...parses,
+    isNaN: (_s, [v]) => isNaN(m.num(v)),
+    isFinite: (_s, [v]) => isFinite(m.num(v)),
+    escape: (_s, [v]) => m.text_(escape(m.str(v))),
+    unescape: (_s, [v]) => m.text_(unescape(m.str(v))),
+    encodeURIComponent: (_s, [v]) => m.text_(encodeURIComponent(m.str(v))),
+    decodeURIComponent: (_s, [v]) => m.text_(decodeURIComponent(m.str(v))),
+    encodeURI: (_s, [v]) => m.text_(encodeURI(m.str(v))),
+    decodeURI: (_s, [v]) => m.text_(decodeURI(m.str(v))),
+    atob: (_s, [v]) => m.text_(atob(m.str(v))),
+    btoa: (_s, [v]) => m.text_(btoa(m.str(v)))
+  };
+  for (const [name, call] of Object.entries(globals)) m.global.hide(name, native(name, name === "parseInt" ? 2 : 1, call));
+  m.global.hide("eval", evalFn);
+  m.global.hide("NaN", NaN);
+  m.global.hide("Infinity", Infinity);
+  for (const k of ["window", "self", "globalThis"]) m.global.hide(k, m.global);
+  m.global.proto = ObjectProto;
+  return { ObjectProto, FunctionProto, ArrayProto, StringProto, NumberProto, BooleanProto, RegExpProto, evalFn, makeRegExp, errorProto: (n) => errors.get(n) ?? errors.get("Error") };
+}
+class HandOver {
+  constructor(kind, code, node, direct, params) {
+    this.kind = kind;
+    this.code = code;
+    this.node = node;
+    this.direct = direct;
+    this.params = params;
+  }
+}
+const SUM = "__ob_sum__";
+const isIndex$1 = (k) => /^(?:0|[1-9]\d{0,9})$/.test(k);
+const MAX_LIST = 5e6;
+class Interp {
+  global;
+  root;
+  b;
+  /** 写过的全局名字；内置对象被改过没有 */
+  globalsWritten = /* @__PURE__ */ new Set();
+  builtinsTouched = false;
+  steps = 0;
+  depth = 0;
+  maxSteps;
+  deadline;
+  maxChars;
+  setup = true;
+  infos = /* @__PURE__ */ new WeakMap();
+  texts = /* @__PURE__ */ new WeakMap();
+  compiled = /* @__PURE__ */ new Map();
+  /** 正在解释的这份代码的文字：函数的 toString 要用；改写过、对不上的给 null */
+  text = null;
+  constructor(limits = {}) {
+    this.maxSteps = limits.steps ?? 3e7;
+    this.deadline = Date.now() + (limits.ms ?? 4e3);
+    this.maxChars = limits.chars ?? 2e7;
+    this.global = new Obj(null, "Window");
+    this.b = installBuiltins(this);
+    this.root = new Env2(null);
+    this.setup = false;
+  }
+  /**
+   * 脚本别处改写过的内置功能（window.atob = …、String.prototype.split = …）：不能再当内置的算，用到就放弃。
+   * path 从全局对象开始：["atob"]、["String", "prototype", "split"]
+   */
+  forbid(path) {
+    let o = this.global;
+    for (const k of path.slice(0, -1)) o = o instanceof Obj ? o.props.get(k) : void 0;
+    if (o instanceof Obj) (o.blocked ??= /* @__PURE__ */ new Set()).add(path[path.length - 1]);
+  }
+  /** 记 n 步；到了上限就放弃 */
+  spend(n = 1) {
+    const was = this.steps;
+    this.steps += n;
+    if (this.steps > this.maxSteps) bail("limit", "算的步数太多");
+    if (was >> 12 !== this.steps >> 12 && Date.now() > this.deadline) bail("limit", "算的时间太长");
+  }
+  /** 字符串长度的上限；长字符串上的操作按长度记步数 */
+  text_(s) {
+    if (s.length > this.maxChars) bail("limit", "字符串太长");
+    if (s.length > 256) this.spend(s.length >> 8);
+    return s;
+  }
+  // ---- 对象 ----
+  object() {
+    return new Obj(this.b.ObjectProto);
+  }
+  array(list) {
+    if (list.length > MAX_LIST) bail("limit", "数组太长");
+    this.spend(1 + (list.length >> 4));
+    const o = new Obj(this.b.ArrayProto, "Array");
+    o.list = list;
+    return o;
+  }
+  regexp(re) {
+    const o = new Obj(this.b.RegExpProto, "RegExp");
+    o.re = re;
+    return o;
+  }
+  error(name, message) {
+    const o = new Obj(this.b.errorProto(name), "Error");
+    o.hide("message", message);
+    return o;
+  }
+  fail(name, message) {
+    throw new Thrown(this.error(name, message));
+  }
+  closure(node, env, src = this.sourceOf(node)) {
+    if (node.async || node.generator) bail("other", "用到了 async / 生成器函数");
+    const o = new Obj(this.b.FunctionProto, "Function");
+    const strict = env.strict || libExports.isBlockStatement(node.body) && node.body.directives.some((d) => d.value.value === "use strict");
+    o.closure = { node, env, strict, src };
+    return o;
+  }
+  /** 半路解析出来的代码（Function(…)、eval(…) 里的）先记在 texts，其余按下标从这份代码里取 */
+  sourceOf(n) {
+    return this.texts.get(n) ?? (this.text !== null && n.start != null && n.end != null ? this.text.slice(n.start, n.end) : null);
+  }
+  get(o, key) {
+    if (o === null || o === void 0) return this.fail("TypeError", `Cannot read properties of ${o} (reading '${key}')`);
+    if (typeof o === "string") return key === "length" ? o.length : isIndex$1(key) ? o[Number(key)] : this.lookup(this.b.StringProto, key);
+    if (typeof o === "number") return this.lookup(this.b.NumberProto, key);
+    if (typeof o === "boolean") return this.lookup(this.b.BooleanProto, key);
+    if (o instanceof TimeText) return isIndex$1(key) ? o.at(Number(key)) : bail("env", "用到了当前时间");
+    if (o.list) {
+      if (key === "length") return o.list.length;
+      if (isIndex$1(key)) return o.list[Number(key)];
+    }
+    if (o.cls === "Error" && key === "stack") return bail("env", "读了报错的调用栈");
+    if (o.boxed && typeof o.boxed.v === "string") {
+      if (key === "length") return o.boxed.v.length;
+      if (isIndex$1(key)) return o.boxed.v[Number(key)];
+    }
+    if (o.re) {
+      if (key === "lastIndex") return o.re.lastIndex;
+      if (key === "source" || key === "flags" || key === "global" || key === "ignoreCase" || key === "multiline" || key === "sticky" || key === "unicode") return o.re[key];
+    }
+    return this.lookup(o, key);
+  }
+  lookup(from, key) {
+    for (let p = from; p; p = p.proto) {
+      if (p.blocked?.has(key)) return bail("other", "脚本改写了内置的 " + key);
+      if (p.props.has(key)) return p.props.get(key);
+      if (p.callable) {
+        const own = this.functionProp(p, key);
+        if (own) return own.v;
+      }
+      if (p === this.global) return bail("env", "用到了页面环境：" + key);
+      if (p.real && Object.prototype.hasOwnProperty.call(p.real, key)) return bail("other", "用到了没有实现的内置功能：" + key);
+    }
+    return void 0;
+  }
+  functionProp(f, key) {
+    if (key !== "prototype" && key !== "length" && key !== "name") return null;
+    if (f.native) return key === "length" ? { v: f.native.length } : key === "name" ? { v: f.native.name } : null;
+    if (f.made) return bail("other", "读了 Function(…) 造出的函数的 " + key);
+    const n = f.closure.node;
+    if (key === "prototype") {
+      if (libExports.isArrowFunctionExpression(n) || libExports.isObjectMethod(n)) return { v: void 0 };
+      const p = this.object();
+      p.hide("constructor", f);
+      f.hide("prototype", p);
+      return { v: p };
+    }
+    if (key === "length") {
+      const i = n.params.findIndex((x) => libExports.isAssignmentPattern(x) || libExports.isRestElement(x));
+      return { v: i < 0 ? n.params.length : i };
+    }
+    const id2 = n.id;
+    return id2 ? { v: id2.name } : bail("other", "读了匿名函数的名字");
+  }
+  has(o, key) {
+    if (o instanceof TimeText) return bail("env", "用到了当前时间");
+    for (let p = o; p; p = p.proto) if (this.hasOwn(p, key)) return true;
+    return false;
+  }
+  hasOwn(o, key) {
+    if (o.props.has(key)) return true;
+    if (o.list && (key === "length" || isIndex$1(key) && Number(key) in o.list)) return true;
+    if (o.boxed && typeof o.boxed.v === "string" && (key === "length" || isIndex$1(key) && Number(key) < o.boxed.v.length)) return true;
+    if (o.re && key === "lastIndex") return true;
+    if (o.callable && (key === "length" || key === "name" || key === "prototype")) return bail("other", "查了函数的 " + key);
+    if (o === this.global) return bail("env", "用到了页面环境：" + key);
+    if (o.real && Object.prototype.hasOwnProperty.call(o.real, key)) return bail("other", "用到了没有实现的内置功能：" + key);
+    return false;
+  }
+  set(o, key, v) {
+    if (o === null || o === void 0) this.fail("TypeError", `Cannot set properties of ${o} (setting '${key}')`);
+    if (!(o instanceof Obj)) return;
+    if (o instanceof TimeText) bail("env", "用到了当前时间");
+    if (o.frozen) bail("other", "改了冻结的对象");
+    if (o.real && !this.setup) this.builtinsTouched = true;
+    if (o === this.global) this.globalsWritten.add(key);
+    if (o.list) {
+      if (o.cls === "Arguments") bail("other", "改了 arguments");
+      if (isIndex$1(key)) {
+        const i = Number(key);
+        if (i > MAX_LIST) bail("limit", "数组太长");
+        if (o.cls === "Uint8Array") {
+          if (i < o.list.length) o.list[i] = this.num(v) & 255;
+        } else o.list[i] = v;
+        return;
+      }
+      if (key === "length") {
+        const n = this.num(v);
+        if (o.cls !== "Array" || !Number.isInteger(n) || n < 0 || n > MAX_LIST) bail("other", "改了 length");
+        o.list.length = n;
+        return;
+      }
+    }
+    if (o.re && key === "lastIndex") {
+      o.re.lastIndex = this.num(v);
+      return;
+    }
+    if (key === "__proto__") bail("other", "改了原型");
+    if (o.callable && (key === "name" || key === "length")) return;
+    if (!o.props.has(key) && o.props.size > MAX_LIST) bail("limit", "对象太大");
+    o.props.set(key, v);
+  }
+  /** 自己的、可枚举的属性名，顺序和浏览器一样：整数在前、从小到大，其余按加进去的先后 */
+  keys(o) {
+    if (o === this.global) bail("env", "列了全局对象的属性");
+    const ints = [], rest = [];
+    if (o.list) for (const i in o.list) ints.push(i);
+    if (o.boxed && typeof o.boxed.v === "string") for (let i = 0; i < o.boxed.v.length; i++) ints.push(String(i));
+    const extra = [];
+    for (const k of o.props.keys()) if (!o.hidden?.has(k)) (isIndex$1(k) ? extra : rest).push(k);
+    this.spend(ints.length + extra.length + rest.length);
+    return [...ints, ...extra.sort((a, b) => Number(a) - Number(b)), ...rest];
+  }
+  // ---- 转换 ----
+  primitive(v, hint) {
+    if (!(v instanceof Obj)) return v;
+    if (v instanceof TimeText) return bail("env", "用到了当前时间");
+    for (const k of hint === "string" ? ["toString", "valueOf"] : ["valueOf", "toString"]) {
+      const f = this.get(v, k);
+      if (f instanceof Obj && f.callable) {
+        const r = this.call(f, v, []);
+        if (!(r instanceof Obj)) return r;
+        if (r instanceof TimeText) return bail("env", "用到了当前时间");
+      }
+    }
+    return this.fail("TypeError", "Cannot convert object to primitive value");
+  }
+  str(v) {
+    return typeof v === "string" ? v : String(this.primitive(v, "string"));
+  }
+  num(v) {
+    return typeof v === "number" ? v : Number(this.primitive(v, "number"));
+  }
+  truthy(v) {
+    return v instanceof Obj ? true : !!v;
+  }
+  /** 当数组用：数组、arguments；字符串拆成一个个字符 */
+  listOf(v) {
+    if (typeof v === "string") {
+      this.spend(v.length);
+      return v.split("");
+    }
+    return v instanceof Obj && v.list ? v.list : bail("other", "数组的方法用在了不是数组的东西上");
+  }
+  /** for…of、展开、Array.from 用的 */
+  iterate(v) {
+    if (typeof v === "string") {
+      this.spend(v.length);
+      return [...v];
+    }
+    return v instanceof Obj && v.list ? Array.from(v.list) : bail("other", "遍历了不认识的东西");
+  }
+  binary(op, a, b) {
+    if (op === "===" || op === "!==") return a === b === (op === "===");
+    if (op === "+") {
+      if (typeof a === "string" && typeof b === "string") return this.text_(a + b);
+      if (typeof a === "number" && typeof b === "number") return a + b;
+      if (a instanceof TimeText || b instanceof TimeText) return a instanceof TimeText ? b instanceof TimeText ? bail("env", "用到了当前时间") : new TimeText(a.before, a.after + this.str(b)) : new TimeText(this.str(a) + b.before, b.after);
+      const x = this.primitive(a, "number"), y = this.primitive(b, "number");
+      return typeof x === "string" || typeof y === "string" ? this.text_(String(x) + String(y)) : Number(x) + Number(y);
+    }
+    switch (op) {
+      case "-":
+        return this.num(a) - this.num(b);
+      case "*":
+        return this.num(a) * this.num(b);
+      case "/":
+        return this.num(a) / this.num(b);
+      case "%":
+        return this.num(a) % this.num(b);
+      case "**":
+        return this.num(a) ** this.num(b);
+      case "|":
+        return this.num(a) | this.num(b);
+      case "&":
+        return this.num(a) & this.num(b);
+      case "^":
+        return this.num(a) ^ this.num(b);
+      case "<<":
+        return this.num(a) << this.num(b);
+      case ">>":
+        return this.num(a) >> this.num(b);
+      case ">>>":
+        return this.num(a) >>> this.num(b);
+      case "<":
+      case "<=":
+      case ">":
+      case ">=": {
+        const x = this.primitive(a, "number"), y = this.primitive(b, "number");
+        return op === "<" ? x < y : op === "<=" ? x <= y : op === ">" ? x > y : x >= y;
+      }
+      case "==":
+      case "!=": {
+        let same;
+        if (a instanceof Obj && b instanceof Obj) same = a === b;
+        else if (a === null || a === void 0 || b === null || b === void 0) same = (a === null || a === void 0) && (b === null || b === void 0);
+        else same = this.primitive(a, "number") == this.primitive(b, "number");
+        return same === (op === "==");
+      }
+      case "in":
+        return b instanceof Obj ? this.has(b, this.str(a)) : this.fail("TypeError", "Cannot use 'in' operator");
+      case "instanceof": {
+        if (!(b instanceof Obj) || !b.callable) return this.fail("TypeError", "Right-hand side of 'instanceof' is not callable");
+        const p = this.get(b, "prototype");
+        for (let x = a instanceof Obj ? a.proto : null; x; x = x.proto) if (x === p) return true;
+        return false;
+      }
+      default:
+        return bail("other", "没有实现的运算符：" + op);
+    }
+  }
+  // ---- 名字 ----
+  find(name, env) {
+    for (let e = env; e; e = e.parent) {
+      const s = e.vars.get(name);
+      if (s) return s;
+      if (e.resolve) {
+        const r = e.resolve(name);
+        if (r) {
+          const slot = { v: r.v, ready: true, fixed: true };
+          e.vars.set(name, slot);
+          return slot;
+        }
+      }
+    }
+    return null;
+  }
+  read(name, env) {
+    const s = this.find(name, env);
+    if (s) return s.ready ? s.v : this.fail("ReferenceError", `Cannot access '${name}' before initialization`);
+    if (name === "undefined") return void 0;
+    if (name === "arguments") return this.argumentsOf(env);
+    if (this.global.blocked?.has(name)) return bail("other", "脚本改写了内置的 " + name);
+    return this.global.props.has(name) ? this.global.props.get(name) : LANGUAGE_GLOBALS.has(name) ? bail("other", "用到了没有实现的内置功能：" + name) : bail("env", "用到了页面环境：" + name);
+  }
+  argumentsOf(env) {
+    for (let e = env; e; e = e.parent) {
+      if (!e.fn) continue;
+      const n = e.fn.callee.closure.node, names = new Set(n.params.flatMap((p) => Object.keys(libExports.getBindingIdentifiers(p))));
+      let written = n.params.some((p) => !libExports.isIdentifier(p));
+      libExports.traverseFast(n.body, (x) => {
+        const target = libExports.isAssignmentExpression(x) ? x.left : libExports.isUpdateExpression(x) ? x.argument : null;
+        if (target && libExports.isIdentifier(target) && names.has(target.name)) written = true;
+      });
+      if (written) return bail("other", "函数改了形参，又用到 arguments");
+      const o = new Obj(this.b.ObjectProto, "Arguments");
+      o.list = e.fn.args.slice();
+      o.hide("callee", e.fn.callee);
+      e.declare("arguments", o);
+      return o;
+    }
+    return bail("env", "用到了页面环境：arguments");
+  }
+  write(name, v, env) {
+    const s = this.find(name, env);
+    if (s) {
+      if (!s.ready) this.fail("ReferenceError", `Cannot access '${name}' before initialization`);
+      if (s.fixed) bail("other", "给常量或外面的变量 " + name + " 赋值");
+      s.v = v;
+      return;
+    }
+    if (env.strict && !this.global.props.has(name)) this.fail("ReferenceError", name + " is not defined");
+    if (name === "undefined" || name === "NaN" || name === "Infinity") return;
+    if (this.global.hidden?.has(name)) this.builtinsTouched = true;
+    this.set(this.global, name, v);
+  }
+  // ---- 调用 ----
+  call(f, self, args) {
+    if (!(f instanceof Obj) || !f.callable) return this.fail("TypeError", "not a function");
+    this.spend();
+    if (f === this.b.evalFn) {
+      if (typeof args[0] !== "string") return args[0];
+      return bail("other", "间接调用了 eval");
+    }
+    if (f.native) return this.guard(() => f.native.call(self, args, false));
+    if (f.made) f.closure ??= this.compile(f.made.params, f.made.code);
+    return this.invoke(f, self, args);
+  }
+  construct(f, args) {
+    if (!(f instanceof Obj) || !f.callable) return this.fail("TypeError", "not a constructor");
+    this.spend();
+    if (f.native) return this.guard(() => f.native.call(void 0, args, true));
+    if (f.made || libExports.isArrowFunctionExpression(f.closure.node) || libExports.isObjectMethod(f.closure.node)) return bail("other", "用 new 调用了不认识的函数");
+    const p = this.get(f, "prototype"), o = new Obj(p instanceof Obj ? p : this.b.ObjectProto);
+    const r = this.invoke(f, o, args);
+    return r instanceof Obj ? r : o;
+  }
+  /** 内置函数里真正的引擎抛的错（normalize 的参数不对、decodeURIComponent 解不了）变成被解释的代码的异常 */
+  guard(run) {
+    try {
+      return run();
+    } catch (e) {
+      if (e instanceof Bail2 || e instanceof Thrown || e instanceof HandOver || !(e instanceof Error)) throw e;
+      if (/call stack/i.test(e.message)) return bail("limit", "嵌套太深");
+      return this.fail(e.name, e.message);
+    }
+  }
+  invoke(f, self, args) {
+    const c = f.closure, n = c.node, arrow = libExports.isArrowFunctionExpression(n);
+    if (++this.depth > 300) {
+      this.depth = 0;
+      bail("limit", "调用层数太多");
+    }
+    const env = new Env2(c.env, c.strict);
+    if (!arrow) env.fn = { self: c.strict || self instanceof TimeText || self instanceof Obj ? self : self === void 0 || self === null ? this.global : this.box(self), args, callee: f };
+    if (libExports.isFunctionExpression(n) && n.id) {
+      const outer = new Env2(c.env, c.strict);
+      outer.declare(n.id.name, f, true, true);
+      env.parent = outer;
+    }
+    n.params.forEach((p, i) => {
+      if (libExports.isRestElement(p)) this.bind(p.argument, this.array(args.slice(i)), env, "param");
+      else this.bind(p, args[i], env, "param");
+    });
+    let out;
+    if (libExports.isBlockStatement(n.body)) {
+      this.hoist(n.body, env);
+      const d = this.block(n.body.body, env);
+      out = d?.t === "return" ? d.v : void 0;
+    } else out = this.ev(n.body, env);
+    this.depth--;
+    return out;
+  }
+  /** Function("a", "b", "return a + b") 造出的函数：在全局作用域里 */
+  compile(params, code) {
+    const key = code.length < 200 ? params + "\n" + code : null, had = key !== null ? this.compiled.get(key) : void 0;
+    if (had) return had;
+    const src = "(function anonymous(" + params + "\n) {\n" + code + "\n})";
+    const e = this.parse(src).program.body[0];
+    const fn = libExports.isExpressionStatement(e) ? libExports.isParenthesizedExpression(e.expression) ? e.expression.expression : e.expression : null;
+    if (!libExports.isFunctionExpression(fn)) return bail("other", "Function(…) 的内容解析不了");
+    this.remember(fn, src);
+    const made = { node: fn, env: new Env2(this.root, false), strict: fn.body.directives.some((d) => d.value.value === "use strict"), src: src.slice(1, -1) };
+    if (key !== null) this.compiled.set(key, made);
+    return made;
+  }
+  parse(code) {
+    try {
+      return parseCode(code, { sourceType: "script" });
+    } catch (e) {
+      return /call stack/i.test(String(e?.message)) ? bail("limit", "嵌套太深") : this.fail("SyntaxError", String(e?.message));
+    }
+  }
+  /** 记下每个函数的文字（toString 用） */
+  remember(root, src) {
+    libExports.traverseFast(root, (x) => {
+      if (libExports.isFunction(x) && x.start != null && x.end != null) this.texts.set(x, src.slice(x.start, x.end));
+    });
+  }
+  // ---- 语句 ----
+  /**
+   * 从头逐句执行一份程序。走到要执行一段文字的地方抛 HandOver，算不下去抛 Bail；onStatement 在每一句之前调用。
+   * text：这份代码的文字，改写过（long-sums.ts）的给 null
+   */
+  run(program, text, onStatement) {
+    this.text = text;
+    this.root.strict = program.directives.some((d) => d.value.value === "use strict");
+    this.hoist(program, this.root, true);
+    program.body.forEach((s, i) => {
+      onStatement?.(i);
+      const d = this.exec(s, this.root);
+      if (d) bail("other", "脚本最外层有 " + d.t);
+    });
+  }
+  /** 算一个表达式（env 由 unpack.ts 按脚本里的绑定准备）；text 是它所在代码的文字 */
+  evaluate(n, env, text) {
+    this.text = text;
+    return this.ev(n, env);
+  }
+  infoOf(body) {
+    let info = this.infos.get(body);
+    if (info) return info;
+    const vars = /* @__PURE__ */ new Set(), fns = [];
+    const walk2 = (n) => {
+      if (!n) return;
+      if (libExports.isFunctionDeclaration(n)) {
+        fns.push(n);
+        return;
+      }
+      if (libExports.isExpression(n)) return;
+      if (libExports.isVariableDeclaration(n)) {
+        if (n.kind === "var") for (const k of Object.keys(libExports.getBindingIdentifiers(n))) vars.add(k);
+        return;
+      }
+      for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+        const c = n[k];
+        if (Array.isArray(c)) c.forEach(walk2);
+        else walk2(c);
+      }
+    };
+    for (const s of body.body) walk2(s);
+    info = { vars: [...vars], fns };
+    this.infos.set(body, info);
+    return info;
+  }
+  /** var 和函数声明提到最前面；block 里的 let / const 由 block() 处理 */
+  hoist(body, env, top = false) {
+    const { vars, fns } = this.infoOf(body);
+    const put = (name, v, keep) => {
+      if (top) {
+        if (!keep || !this.global.props.has(name)) {
+          if (this.global.hidden?.has(name)) this.builtinsTouched = true;
+          this.set(this.global, name, v);
+        }
+      } else if (!keep || !env.vars.has(name)) env.declare(name, v);
+    };
+    for (const v of vars) put(v, void 0, true);
+    const direct = new Set(body.body);
+    for (const f of fns) if (f.id) put(f.id.name, direct.has(f) ? this.closure(f, env) : void 0, !direct.has(f));
+  }
+  block(list, env, nested = false) {
+    let own = env;
+    if (list.some((s) => libExports.isClassDeclaration(s) || libExports.isVariableDeclaration(s) && s.kind !== "var" || nested && libExports.isFunctionDeclaration(s))) {
+      if (nested) own = new Env2(env);
+      for (const s of list) {
+        if (libExports.isVariableDeclaration(s) && s.kind !== "var") for (const k of Object.keys(libExports.getBindingIdentifiers(s))) own.declare(k, void 0, false);
+        else if (nested && libExports.isFunctionDeclaration(s) && s.id) {
+          const f = this.closure(s, own);
+          own.declare(s.id.name, f);
+          this.write(s.id.name, f, env);
+        }
+      }
+    }
+    for (const s of list) {
+      const d = this.exec(s, own);
+      if (d) return d;
+    }
+    return null;
+  }
+  exec(n, env) {
+    this.spend();
+    switch (n.type) {
+      case "ExpressionStatement":
+        this.statementExpression(n.expression, env);
+        return null;
+      case "VariableDeclaration":
+        if (n.kind !== "var" && n.kind !== "let" && n.kind !== "const") bail("other", "没有实现的声明：" + n.kind);
+        for (const d of n.declarations) {
+          if (d.init) this.bind(d.id, this.ev(d.init, env), env, n.kind);
+          else if (n.kind === "let") this.bind(d.id, void 0, env, "let");
+        }
+        return null;
+      case "FunctionDeclaration":
+      case "EmptyStatement":
+        return null;
+      case "BlockStatement":
+        return this.block(n.body, env, true);
+      case "ReturnStatement":
+        return { t: "return", v: n.argument ? this.ev(n.argument, env) : void 0 };
+      case "IfStatement":
+        return this.truthy(this.ev(n.test, env)) ? this.exec(n.consequent, env) : n.alternate ? this.exec(n.alternate, env) : null;
+      case "ForStatement":
+      case "WhileStatement":
+      case "DoWhileStatement":
+      case "ForInStatement":
+      case "ForOfStatement":
+        return this.loop(n, env, []);
+      case "LabeledStatement": {
+        const labels = [n.label.name];
+        let s = n.body;
+        while (libExports.isLabeledStatement(s)) {
+          labels.push(s.label.name);
+          s = s.body;
+        }
+        const d = libExports.isLoop(s) ? this.loop(s, env, labels) : this.exec(s, env);
+        return d?.t === "break" && d.label !== null && labels.includes(d.label) ? null : d;
+      }
+      case "BreakStatement":
+        return { t: "break", label: n.label?.name ?? null };
+      case "ContinueStatement":
+        return { t: "continue", label: n.label?.name ?? null };
+      case "ThrowStatement":
+        throw new Thrown(this.ev(n.argument, env));
+      case "TryStatement":
+        return this.tryIt(n, env);
+      case "SwitchStatement": {
+        const v = this.ev(n.discriminant, env), all = n.cases;
+        let i = all.findIndex((c) => c.test && this.ev(c.test, env) === v);
+        if (i < 0) i = all.findIndex((c) => !c.test);
+        const own = new Env2(env);
+        for (const c of all) for (const s of c.consequent) if (libExports.isVariableDeclaration(s) && s.kind !== "var") for (const k of Object.keys(libExports.getBindingIdentifiers(s))) own.declare(k, void 0, false);
+        for (; i >= 0 && i < all.length; i++) for (const s of all[i].consequent) {
+          const d = this.exec(s, own);
+          if (d) return d.t === "break" && d.label === null ? null : d;
+        }
+        return null;
+      }
+      default:
+        return bail("other", "没有实现的语句：" + n.type);
+    }
+  }
+  /** 单独成句的表达式：最外面就是 eval(…) 或 Function(…)(…) 的，把文字交出来 */
+  statementExpression(n, env) {
+    const e = libExports.isParenthesizedExpression(n) ? n.expression : n;
+    if (libExports.isCallExpression(e) && !isSum(e)) this.callExpression(e, env, true);
+    else this.ev(e, env);
+  }
+  tryIt(n, env) {
+    let d = null;
+    try {
+      const depth = this.depth;
+      try {
+        d = this.block(n.block.body, env, true);
+      } catch (e) {
+        if (!(e instanceof Thrown) || !n.handler) throw e;
+        this.depth = depth;
+        const own = new Env2(env);
+        if (n.handler.param) this.bind(n.handler.param, e.value, own, "let");
+        d = this.block(n.handler.body.body, own, true);
+      }
+    } catch (e) {
+      if (e instanceof Thrown && n.finalizer) {
+        const f = this.block(n.finalizer.body, env, true);
+        if (f) return f;
+      }
+      throw e;
+    }
+    if (n.finalizer) {
+      const f = this.block(n.finalizer.body, env, true);
+      if (f) return f;
+    }
+    return d;
+  }
+  loop(n, env, labels) {
+    const after2 = (d) => {
+      if (!d) return null;
+      if (d.t === "break" && (d.label === null || labels.includes(d.label))) return { d: null };
+      if (d.t === "continue" && (d.label === null || labels.includes(d.label))) return null;
+      return { d };
+    };
+    if (n.type === "ForInStatement" || n.type === "ForOfStatement") {
+      if (n.type === "ForOfStatement" && n.await) bail("other", "用到了 for await");
+      const from = this.ev(n.right, env);
+      let list;
+      if (n.type === "ForOfStatement") list = this.iterate(from);
+      else {
+        const seen = /* @__PURE__ */ new Set();
+        for (let o = from instanceof Obj ? from : typeof from === "string" ? this.box(from) : null; o; o = o.proto) for (const k of this.keys(o)) seen.add(k);
+        list = [...seen];
+      }
+      for (const v of list) {
+        if (n.type === "ForInStatement" && from instanceof Obj && !this.has(from, v)) continue;
+        this.spend();
+        const own2 = new Env2(env);
+        if (libExports.isVariableDeclaration(n.left)) this.bind(n.left.declarations[0].id, v, n.left.kind === "var" ? env : own2, n.left.kind);
+        else this.assign(n.left, v, env);
+        const r = after2(this.exec(n.body, own2));
+        if (r) return r.d;
+      }
+      return null;
+    }
+    let own = env;
+    const fresh = n.type === "ForStatement" && libExports.isVariableDeclaration(n.init) && n.init.kind !== "var" ? Object.keys(libExports.getBindingIdentifiers(n.init)) : [];
+    if (n.type === "ForStatement" && n.init) {
+      if (fresh.length) own = new Env2(env);
+      if (libExports.isVariableDeclaration(n.init)) this.exec(n.init, own);
+      else this.ev(n.init, own);
+    }
+    for (let first = n.type === "DoWhileStatement"; ; first = false) {
+      this.spend();
+      if (!first && n.test && !this.truthy(this.ev(n.test, own))) return null;
+      const r = after2(this.exec(n.body, own));
+      if (r) return r.d;
+      if (fresh.length) {
+        const next = new Env2(env);
+        for (const k of fresh) {
+          const s = own.vars.get(k);
+          next.declare(k, s.v, s.ready, s.fixed);
+        }
+        own = next;
+      }
+      if (n.type === "ForStatement" && n.update) this.ev(n.update, own);
+    }
+  }
+  // ---- 赋值 ----
+  bind(n, v, env, kind) {
+    switch (n.type) {
+      case "Identifier":
+        if (kind === "var") this.write(n.name, v, env);
+        else env.declare(n.name, v, true, kind === "const");
+        return;
+      case "AssignmentPattern":
+        this.bind(n.left, v === void 0 ? this.ev(n.right, env) : v, env, kind);
+        return;
+      case "ArrayPattern": {
+        const list = this.iterate(v);
+        n.elements.forEach((x, i) => {
+          if (x) this.bind(libExports.isRestElement(x) ? x.argument : x, libExports.isRestElement(x) ? this.array(list.slice(i)) : list[i], env, kind);
+        });
+        return;
+      }
+      case "ObjectPattern":
+        if (v === null || v === void 0) this.fail("TypeError", "Cannot destructure");
+        for (const p of n.properties) {
+          if (!libExports.isObjectProperty(p)) bail("other", "没有实现的解构写法");
+          else this.bind(p.value, this.get(v, this.keyOf(p.key, p.computed, env)), env, kind);
+        }
+        return;
+      default:
+        bail("other", "没有实现的解构写法");
+    }
+  }
+  assign(target, v, env) {
+    if (libExports.isIdentifier(target)) this.write(target.name, v, env);
+    else if (libExports.isMemberExpression(target)) this.set(this.ev(target.object, env), this.keyOf(target.property, target.computed, env), v);
+    else if (libExports.isParenthesizedExpression(target)) this.assign(target.expression, v, env);
+    else bail("other", "没有实现的赋值写法");
+    return v;
+  }
+  keyOf(n, computed, env) {
+    if (computed) return this.str(this.ev(n, env));
+    return libExports.isIdentifier(n) ? n.name : libExports.isStringLiteral(n) ? n.value : libExports.isNumericLiteral(n) ? String(n.value) : bail("other", "没有实现的属性写法");
+  }
+  box(v) {
+    const o = new Obj(typeof v === "string" ? this.b.StringProto : typeof v === "number" ? this.b.NumberProto : this.b.BooleanProto, typeof v === "string" ? "String" : typeof v === "number" ? "Number" : "Boolean");
+    o.boxed = { v };
+    return o;
+  }
+  boxedOf(v) {
+    return v instanceof Obj ? v : v === null || v === void 0 ? this.object() : this.box(v);
+  }
+  // ---- 表达式 ----
+  ev(n, env) {
+    this.spend();
+    switch (n.type) {
+      case "StringLiteral":
+      case "NumericLiteral":
+      case "BooleanLiteral":
+        return n.value;
+      case "NullLiteral":
+        return null;
+      case "Identifier":
+        return this.read(n.name, env);
+      case "ParenthesizedExpression":
+        return this.ev(n.expression, env);
+      case "ThisExpression": {
+        for (let e = env; e; e = e.parent) {
+          if (e.fn) return e.fn.self;
+          if (e.resolve) bail("other", "用到了外面函数的 this");
+        }
+        return this.global;
+      }
+      case "RegExpLiteral":
+        return this.b.makeRegExp(n.pattern, n.flags);
+      case "TemplateLiteral":
+        return this.text_(n.quasis.map((q, i) => (q.value.cooked ?? bail("other", "模板里有不合法的转义")) + (n.expressions[i] ? this.str(this.ev(n.expressions[i], env)) : "")).join(""));
+      case "ArrayExpression": {
+        const out = [];
+        for (const x of n.elements) {
+          if (!x) out.length++;
+          else if (libExports.isSpreadElement(x)) out.push(...this.iterate(this.ev(x.argument, env)));
+          else out.push(this.ev(x, env));
+        }
+        return this.array(out);
+      }
+      case "ObjectExpression":
+        return this.objectLiteral(n, env);
+      case "FunctionExpression":
+      case "ArrowFunctionExpression":
+        return this.closure(n, env);
+      case "SequenceExpression": {
+        let v;
+        for (const x of n.expressions) v = this.ev(x, env);
+        return v;
+      }
+      case "ConditionalExpression":
+        return this.truthy(this.ev(n.test, env)) ? this.ev(n.consequent, env) : this.ev(n.alternate, env);
+      case "LogicalExpression": {
+        const a = this.ev(n.left, env);
+        return (n.operator === "&&" ? this.truthy(a) : n.operator === "||" ? !this.truthy(a) : a === null || a === void 0) ? this.ev(n.right, env) : a;
+      }
+      case "BinaryExpression": {
+        const spine = [];
+        let x = n;
+        while (libExports.isBinaryExpression(x)) {
+          spine.push(x);
+          x = x.left;
+        }
+        let v = this.ev(x, env);
+        for (let i = spine.length - 1; i >= 0; i--) v = this.binary(spine[i].operator, v, this.ev(spine[i].right, env));
+        return v;
+      }
+      case "UnaryExpression":
+        return this.unary(n, env);
+      case "UpdateExpression": {
+        const old = this.num(this.ev(n.argument, env)), next = n.operator === "++" ? old + 1 : old - 1;
+        this.assign(n.argument, next, env);
+        return n.prefix ? next : old;
+      }
+      case "AssignmentExpression":
+        return this.assignment(n, env);
+      case "MemberExpression":
+        return this.get(this.ev(n.object, env), this.keyOf(n.property, n.computed, env));
+      case "CallExpression":
+        return this.callExpression(n, env, false);
+      case "NewExpression":
+        return this.construct(this.ev(n.callee, env), this.args(n.arguments, env));
+      default:
+        return bail("other", "没有实现的写法：" + n.type);
+    }
+  }
+  assignment(n, env) {
+    const { left, operator: op } = n;
+    if (libExports.isMemberExpression(left)) {
+      const o = this.ev(left.object, env), k = this.keyOf(left.property, left.computed, env);
+      if (op === "=") {
+        const v2 = this.ev(n.right, env);
+        this.set(o, k, v2);
+        return v2;
+      }
+      const old2 = this.get(o, k);
+      if (this.keeps(op, old2)) return old2;
+      const v = this.combine(op, old2, this.ev(n.right, env));
+      this.set(o, k, v);
+      return v;
+    }
+    if (op === "=") {
+      const v = this.ev(n.right, env);
+      if (libExports.isIdentifier(left)) return this.assign(left, v, env);
+      return bail("other", "没有实现的解构写法");
+    }
+    const old = this.ev(left, env);
+    return this.keeps(op, old) ? old : this.assign(left, this.combine(op, old, this.ev(n.right, env)), env);
+  }
+  /** ||=、&&=、??= 不用赋值的情形 */
+  keeps(op, old) {
+    return op === "||=" ? this.truthy(old) : op === "&&=" ? !this.truthy(old) : op === "??=" && old !== null && old !== void 0;
+  }
+  combine(op, a, b) {
+    return op === "||=" || op === "&&=" || op === "??=" ? b : this.binary(op.slice(0, -1), a, b);
+  }
+  objectLiteral(n, env) {
+    const o = this.object();
+    for (const p of n.properties) {
+      if (libExports.isSpreadElement(p)) {
+        const from = this.ev(p.argument, env);
+        if (from instanceof Obj) for (const k2 of this.keys(from)) o.props.set(k2, this.get(from, k2));
+        else if (typeof from === "string") bail("other", "没有实现的展开");
+        continue;
+      }
+      const k = this.keyOf(p.key, p.computed, env);
+      if (k === "__proto__") bail("other", "改了原型");
+      if (libExports.isObjectMethod(p)) {
+        if (p.kind !== "method") bail("other", "用到了 getter / setter");
+        o.props.set(k, this.closure(p, env));
+      } else o.props.set(k, this.ev(p.value, env));
+    }
+    return o;
+  }
+  unary(n, env) {
+    if (n.operator === "typeof") {
+      const v2 = this.ev(n.argument, env);
+      if (v2 instanceof TimeText) return "string";
+      return v2 instanceof Obj ? v2.callable ? "function" : "object" : v2 === null ? "object" : typeof v2;
+    }
+    if (n.operator === "delete") {
+      const a = libExports.isParenthesizedExpression(n.argument) ? n.argument.expression : n.argument;
+      if (!libExports.isMemberExpression(a)) return bail("other", "delete 了变量");
+      const o = this.ev(a.object, env), k = this.keyOf(a.property, a.computed, env);
+      if (!(o instanceof Obj)) return true;
+      if (o.real || o.frozen || o === this.global || o.callable || o.re) return bail("other", "delete 了内置对象的属性");
+      if (o.list && isIndex$1(k)) {
+        if (o.cls !== "Array") bail("other", "改了 arguments");
+        delete o.list[Number(k)];
+      } else o.props.delete(k);
+      return true;
+    }
+    const v = this.ev(n.argument, env);
+    switch (n.operator) {
+      case "!":
+        return !this.truthy(v);
+      case "-":
+        return -this.num(v);
+      case "+":
+        return this.num(v);
+      case "~":
+        return ~this.num(v);
+      case "void":
+        return void 0;
+      default:
+        return bail("other", "没有实现的运算符：" + n.operator);
+    }
+  }
+  args(list, env) {
+    const out = [];
+    for (const a of list) {
+      if (libExports.isSpreadElement(a)) out.push(...this.iterate(this.ev(a.argument, env)));
+      else out.push(this.ev(a, env));
+    }
+    return out;
+  }
+  /** alone：这个调用自己就是一句，结果没人用 */
+  callExpression(n, env, alone) {
+    if (isSum(n)) {
+      let v = this.ev(n.arguments[0], env);
+      for (let i = 1; i < n.arguments.length; i++) v = this.binary("+", v, this.ev(n.arguments[i], env));
+      return v;
+    }
+    let c = n.callee, self;
+    while (libExports.isParenthesizedExpression(c)) c = c.expression;
+    let f;
+    if (libExports.isMemberExpression(c)) {
+      self = this.ev(c.object, env);
+      const k = this.keyOf(c.property, c.computed, env);
+      f = this.get(self, k);
+      if (!(f instanceof Obj && f.callable)) return this.fail("TypeError", k + " is not a function");
+    } else {
+      f = this.ev(c, env);
+      if (!(f instanceof Obj && f.callable)) return this.fail("TypeError", (libExports.isIdentifier(c) ? c.name : "(intermediate value)") + " is not a function");
+    }
+    return this.dispatch(f, self, this.args(n.arguments, env), n, env, alone);
+  }
+  /** f 是 eval 或 Function(…) 造的：看要不要把文字交出来 */
+  dispatch(f, self, args, n, env, alone) {
+    if (f === this.b.evalFn && typeof args[0] === "string") {
+      const direct = libExports.isCallExpression(n) && libExports.isIdentifier(n.callee, { name: "eval" }), code = args[0];
+      if (alone) throw new HandOver("eval", code, n, direct, "");
+      try {
+        return this.evalCode(code, direct ? env : null);
+      } catch (e) {
+        if (e instanceof Bail2 && e.kind !== "limit") throw new HandOver("eval", code, n, direct, "");
+        throw e;
+      }
+    }
+    if (f.made && alone) throw new HandOver("Function", f.made.code, n, false, f.made.params);
+    return this.call(f, self, args);
+  }
+  /** 结果要用的 eval：只算「一个表达式」的，别的写法交出去 */
+  evalCode(code, env) {
+    const file = this.parse(code), s = file.program.body;
+    if (s.length !== 1 || !libExports.isExpressionStatement(s[0]) || file.program.directives.length) {
+      if (!s.length && file.program.directives.length === 1) return this.parse("(" + code.replace(/;\s*$/, "") + "\n)").program.body[0].expression.value;
+      return bail("other", "eval 的是几句代码");
+    }
+    this.remember(s[0], code);
+    return this.ev(s[0].expression, env ?? new Env2(this.root, false));
+  }
+}
+const isSum = (n) => libExports.isCallExpression(n) && libExports.isIdentifier(n.callee, { name: SUM });
+const ID = /[\p{ID_Start}$_\\][\p{ID_Continue}$\u200c\u200d\\]*/uy;
+const NUMBER$1 = /(?:0[xX][\da-fA-F]+|0[oO][0-7]+|0[bB][01]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)n?/y;
+const SPACE = /(?:[\s\ufeff]+|\/\/[^\n\r\u2028\u2029]*|\/\*[^]*?\*\/)+/y;
+const STRING = /"(?:[^"\\\n\r]|\\[^])*"|'(?:[^'\\\n\r]|\\[^])*'/y;
+const REGEX = /\/(?:[^/\\[\n\r]|\\.|\[(?:[^\]\\\n\r]|\\.)*\])+\/[a-z]*/y;
+const PUNCT = /=>|\.\.\.|>>>=|<<=|>>=|>>>|\*\*=|&&=|\|\|=|\?\?=|===|!==|\?\.(?!\d)|\+\+|--|&&|\|\||\?\?|[-+*/%&|^<>=!]=|\*\*|<<|>>|[-+*/%&|^<>=!~?:;,.(){}[\]]/y;
+const UNARY_WORDS = /* @__PURE__ */ new Set(["typeof", "void", "delete", "new"]);
+const BREAK_WORDS = /* @__PURE__ */ new Set(["return", "throw", "case", "else", "do", "in", "of", "instanceof", "var", "let", "const", "yield", "await", "default", "extends"]);
+const SAME_LEVEL = /* @__PURE__ */ new Set(["*", "/", "%", "**", ".", "?.", "!", "~", "++", "--"]);
+function flattenLongSums(source, min = 300) {
+  const stack = [{ start: -1, pluses: [], plain: true }];
+  const edits = [];
+  let ended = false, end = 0;
+  const close = () => {
+    const c = stack[stack.length - 1];
+    if (c.plain && c.start >= 0 && c.pluses.length >= min) {
+      edits.push({ at: c.start, insert: SUM + "(", drop: 0 });
+      for (const p of c.pluses) edits.push({ at: p, insert: ",", drop: 1 });
+      edits.push({ at: end, insert: ")", drop: 0 });
+    }
+    stack[stack.length - 1] = { start: -1, pluses: [], plain: true };
+  };
+  const begin = (at22) => {
+    const c = stack[stack.length - 1];
+    if (c.start < 0) c.start = at22;
+  };
+  const take = (re, at22) => {
+    re.lastIndex = at22;
+    return re.exec(source)?.[0] ?? null;
+  };
+  for (let i = 0; i < source.length; ) {
+    const space = take(SPACE, i);
+    if (space) {
+      i += space.length;
+      continue;
+    }
+    const c = source[i];
+    let word = null;
+    if (c === "`") return null;
+    if (c === '"' || c === "'") word = take(STRING, i);
+    else if (/[\d.]/.test(c) && /^\.?\d/.test(source.slice(i, i + 2))) word = take(NUMBER$1, i);
+    else if (c === "/" && !ended) word = take(REGEX, i);
+    if (word) {
+      if (ended) close();
+      begin(i);
+      i += word.length;
+      ended = true;
+      end = i;
+      continue;
+    }
+    const id2 = take(ID, i);
+    if (id2) {
+      if (BREAK_WORDS.has(id2)) {
+        close();
+        ended = false;
+        i += id2.length;
+        end = i;
+        continue;
+      }
+      if (ended && source[end - 1] !== ".") close();
+      begin(i);
+      i += id2.length;
+      ended = !UNARY_WORDS.has(id2);
+      end = i;
+      continue;
+    }
+    const p = take(PUNCT, i);
+    if (!p) return null;
+    const top = stack[stack.length - 1];
+    if (p === "(" || p === "[" || p === "{") {
+      if (p === "{" && ended) close();
+      begin(i);
+      stack.push({ start: -1, pluses: [], plain: true });
+      ended = false;
+    } else if (p === ")" || p === "]" || p === "}") {
+      if (stack.length < 2) return null;
+      close();
+      stack.pop();
+      ended = true;
+    } else if ((p === "++" || p === "--") && ended) ;
+    else if (p === "+" && ended) {
+      top.pluses.push(i);
+      ended = false;
+    } else if (p === "-" && ended) {
+      top.plain = false;
+      ended = false;
+    } else if (p === "+" || p === "-" || SAME_LEVEL.has(p)) {
+      begin(i);
+      ended = false;
+    } else {
+      close();
+      ended = false;
+    }
+    i += p.length;
+    end = i;
+  }
+  if (stack.length !== 1) return null;
+  close();
+  if (!edits.length) return null;
+  const order = edits.map((e, i) => ({ ...e, i })).sort((a, b) => a.at - b.at || Number(b.insert === ")") - Number(a.insert === ")") || a.i - b.i);
+  let code = "", at2 = 0;
+  const marks = [[0, 0]];
+  for (const e of order) {
+    code += source.slice(at2, e.at) + e.insert;
+    at2 = e.at + e.drop;
+    marks.push([code.length, at2]);
+  }
+  code += source.slice(at2);
+  return {
+    code,
+    toOriginal(pos) {
+      let lo = 0, hi = marks.length - 1;
+      while (lo < hi) {
+        const mid = lo + hi + 1 >> 1;
+        if (marks[mid][0] <= pos) lo = mid;
+        else hi = mid - 1;
+      }
+      const [to, from] = marks[lo], next = marks[lo + 1];
+      return next ? Math.min(from + pos - to, next[1]) : from + pos - to;
+    }
+  };
+}
+const isJsfuck = (source) => /^[\s;]*[[(!+][[\]()!+\s]*[\s;]*$/.test(source) && source.length >= 20 && /\[\]/.test(source);
+function runJsfuck(source, m) {
+  let i = 0, end = source.length;
+  while (end > 0 && /[\s;]/.test(source[end - 1])) end--;
+  const skip = () => {
+    for (; ; ) {
+      const c = source.charCodeAt(i);
+      if (c === 32 || c === 10 || c === 13 || c === 9 || c === 59 && i === 0) i++;
+      else return;
+    }
+  };
+  let depth = 0;
+  const sum = () => {
+    if (++depth > 400) bail("limit", "嵌套太深");
+    let v2 = unary2();
+    for (skip(); source[i] === "+" && i < end; skip()) {
+      i++;
+      v2 = m.binary("+", v2, unary2());
+    }
+    depth--;
+    return v2;
+  };
+  const unary2 = () => {
+    const ops = [];
+    for (skip(); source[i] === "+" || source[i] === "!"; skip()) {
+      if (source[i] === "+" && source[i + 1] === "+") bail("other", "用到了 ++");
+      ops.push(source[i++]);
+    }
+    let v2 = postfix(ops.length === 0 && depth === 1);
+    for (let k = ops.length - 1; k >= 0; k--) v2 = ops[k] === "!" ? !m.truthy(v2) : m.num(v2);
+    return v2;
+  };
+  const expect = (c) => {
+    skip();
+    if (source[i] !== c) bail("other", "第 " + (i + 1) + " 个字符处不是 JSFuck 的写法");
+    i++;
+  };
+  const postfix = (outer) => {
+    const from = i;
+    let self, v2;
+    if (source[i] === "(") {
+      i++;
+      v2 = sum();
+      expect(")");
+    } else if (source[i] === "[") {
+      i++;
+      skip();
+      if (source[i] === "]") v2 = m.array([]);
+      else v2 = m.array([sum()]);
+      expect("]");
+    } else return bail("other", "第 " + (i + 1) + " 个字符处不是 JSFuck 的写法");
+    for (skip(); i < end; skip()) {
+      if (source[i] === "[") {
+        i++;
+        const k = m.str(sum());
+        expect("]");
+        self = v2;
+        v2 = m.get(v2, k);
+      } else if (source[i] === "(") {
+        i++;
+        skip();
+        const args = source[i] === ")" ? [] : [sum()];
+        expect(")");
+        if (!(v2 instanceof Obj && v2.callable)) return m.fail("TypeError", "not a function");
+        const alone = outer && i >= end && !source.slice(0, from).trim();
+        v2 = m.dispatch(v2, self, args, libExports.identifier("jsfuck"), m.root, alone);
+        self = void 0;
+      } else break;
+    }
+    return v2;
+  };
+  const v = sum();
+  skip();
+  if (i < end) bail("other", "第 " + (i + 1) + " 个字符处不是 JSFuck 的写法");
+  return v;
+}
+const BUILTIN_ROOTS = /* @__PURE__ */ new Set(["Object", "Function", "Array", "String", "Number", "Boolean", "RegExp", "Math", "JSON", "Date", "Uint8Array", "TextDecoder", "Error", "Reflect", "Symbol"]);
+const BUILTIN_NAMES = /* @__PURE__ */ new Set([...BUILTIN_ROOTS, "eval", "atob", "btoa", "escape", "unescape", "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "parseInt", "parseFloat", "isNaN", "isFinite"]);
+const GLOBAL_NAMES = /* @__PURE__ */ new Set(["window", "self", "globalThis", "top", "parent", "frames"]);
+const ROOTS_AND_GLOBALS = /* @__PURE__ */ new Set([...BUILTIN_ROOTS, ...GLOBAL_NAMES]);
+const STATICS = /* @__PURE__ */ new Set(), METHODS = /* @__PURE__ */ new Set();
+for (const k of BUILTIN_ROOTS) {
+  const o = globalThis[k];
+  if (!o) continue;
+  for (const s of Object.getOwnPropertyNames(o)) STATICS.add(s);
+  if (o.prototype) for (const s of Object.getOwnPropertyNames(o.prototype)) METHODS.add(s);
+}
+const BY_KEY = /* @__PURE__ */ new Set(["Object.defineProperty", "Reflect.defineProperty", "Reflect.set", "Reflect.deleteProperty"]);
+const BY_OBJECT = /* @__PURE__ */ new Set(["Object.defineProperties", "Object.assign"]);
+const NAMED_KEY = /* @__PURE__ */ new Set(["defineProperty", "deleteProperty", "set"]), NAMED_OBJECT = /* @__PURE__ */ new Set(["defineProperties", "assign", "extend", "merge", "mixin"]);
+const SAME = /* @__PURE__ */ new Set(["Object", "Object.assign", "Object.freeze", "Object.seal", "Object.preventExtensions", "Object.defineProperty", "Object.defineProperties", "Object.setPrototypeOf"]);
+const PICKS = /* @__PURE__ */ new Set(["get", "reduce", "reduceRight", "pop", "shift", "at", "find", "findLast", "slice", "concat", "splice", "filter", "reverse", "values", "next"]);
+const LISTS = /* @__PURE__ */ new Set(["keys", "getOwnPropertyNames", "getOwnPropertyDescriptors", "entries", "values", "ownKeys", "assign", "extend", "stringify"]);
+const ASKS = /* @__PURE__ */ new Set(["hasOwnProperty", "hasOwn", "has", "propertyIsEnumerable", "getOwnPropertyDescriptor", "__lookupGetter__", "__lookupSetter__", "get"]);
+const RETURNS_GLOBAL = /^\s*(?:return\s+)?\(?(?:this|window|self|globalThis)\)?;?\s*$/;
+class Loc {
+  /** narrow：属性，内置对象和 '~' 不从这里走；self：函数的 this、返回值，只挡 '~' */
+  constructor(narrow = false) {
+    this.narrow = narrow;
+  }
+  vals = /* @__PURE__ */ new Set();
+  /** 赋过的值 */
+  defs = [];
+  /** 还有写不成一个表达式的改法：for (x in …)、不知道谁传进来的参数 */
+  other = false;
+  /** x++、x -= 1：不再是写死的那个值，但一定是数字；x += y 的那些 y */
+  counted = false;
+  adds = [];
+  /** 参数：是哪个函数的；每次调用传进来什么由 flow-objects.ts 的 given 去找 */
+  of = null;
+  /** 还有看不到的来源（catch 的参数、外面一层的参数）。other 只说「不止 defs[0] 一个」 */
+  open = false;
+  /** 内置对象走到这里被挡下了：读它的地方要看清是哪个对象的这个属性 */
+  lost = false;
+  /** 找「是哪个对象」的时候看过它：它变了要重新找 */
+  asked = false;
+  /** 算的时候用到了它的语句：它多了一种可能，这些要重新算 */
+  readers = null;
+}
+const isGlobal = (p) => p === "" || p === "~";
+const isRoot = (p) => p.endsWith(".prototype") || BUILTIN_ROOTS.has(p);
+class Fn {
+  constructor(arrow, member2, up) {
+    this.arrow = arrow;
+    this.member = member2;
+    this.up = up;
+  }
+  params = [];
+  rest = -1;
+  ret = new Loc("self");
+  args = new Loc();
+  self = new Loc("self");
+  /** return 的就是第几个参数：返回什么看这一次传了什么 */
+  same = /* @__PURE__ */ new Set();
+  /** 有地方 new 它，或者里面写着 this instanceof：是构造函数，忘了写 new 的那次 this 不当成全局对象 */
+  built = false;
+  /** 写着的那个函数；里面的 this 是哪个对象（对象字面量、类的方法） */
+  node = null;
+  home = null;
+  /** 写在哪里：看得清有没有别的地方拿走它 */
+  place = null;
+  /** 哪些调用执行的是它；太多了就不记（crowded） */
+  callers = null;
+  crowded = false;
+  /** 找「是哪个对象」的时候看过 callers */
+  asked = false;
+}
+class Scope {
+  /**
+   * from：这段代码是哪一处 eval 解出来的（那个调用；脚本自己的为空）；pos：写在 eval 里的代码，对外说位置时指着哪个调用
+   */
+  constructor(up, fn, hoist, from, pos) {
+    this.up = up;
+    this.fn = fn;
+    this.from = from;
+    this.pos = pos;
+    this.home = hoist || !up ? this : up.home;
+    this.root = up ? up.root : this;
+    this.withs = up ? up.withs : [];
+  }
+  vars = /* @__PURE__ */ new Map();
+  home;
+  root;
+  /** 外面有哪几层 with (…) */
+  withs;
+}
+const bare$1 = (n) => {
+  let x = n;
+  while (x && (x.type === "ParenthesizedExpression" || x.type === "TSAsExpression" || x.type === "TSNonNullExpression" || x.type === "ChainExpression")) x = x.expression;
+  return x;
+};
+const isMember = (n) => n?.type === "MemberExpression" || n?.type === "OptionalMemberExpression";
+const isCall = (n) => n?.type === "CallExpression" || n?.type === "OptionalCallExpression" || n?.type === "NewExpression";
+const member = (object, property, computed) => ({ type: "MemberExpression", object, property, computed });
+const NOTHING = { type: "ObjectExpression", properties: [] };
+const isIndex = (k) => /^\d+$/.test(k);
+const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const INSTANCE = {
+  StringLiteral: "String",
+  TemplateLiteral: "String",
+  ArrayExpression: "Array",
+  RegExpLiteral: "RegExp",
+  NumericLiteral: "Number",
+  BooleanLiteral: "Boolean",
+  ObjectExpression: "Object",
+  FunctionExpression: "Function",
+  ArrowFunctionExpression: "Function",
+  FunctionDeclaration: "Function",
+  ClassExpression: "Function",
+  ClassDeclaration: "Function",
+  ObjectMethod: "Function",
+  ClassMethod: "Function"
+};
+const followed = (p, k) => p.endsWith(".prototype") ? /^__(?:define|lookup)[GS]etter__$/.test(k) : k === "prototype" ? BUILTIN_ROOTS.has(p) : (p === "Object" || p === "Reflect") && STATICS.has(k);
+const FLOWS = /* @__PURE__ */ new Set(["FlowAt", "Identifier", "ThisExpression", "MemberExpression", "OptionalMemberExpression", "CallExpression", "OptionalCallExpression", "NewExpression", "AssignmentExpression", "LogicalExpression", "ConditionalExpression", "SequenceExpression", "AwaitExpression", "YieldExpression", "FlowLoc"]);
+function constantText(n) {
+  const x = bare$1(n);
+  if (!x) return null;
+  if (x.type === "StringLiteral") return x.value;
+  if (x.type === "NumericLiteral") return String(x.value);
+  if (x.type === "TaggedTemplateExpression" && isMember(x.tag) && x.tag.object.name === "String" && x.tag.property.name === "raw" && !x.quasi.expressions.length) return x.quasi.quasis[0].value.raw;
+  if (x.type === "TemplateLiteral") {
+    let s = "";
+    for (let i = 0; i < x.quasis.length; i++) {
+      s += x.quasis[i].value.cooked ?? "";
+      if (i < x.expressions.length) {
+        const e = constantText(x.expressions[i]);
+        if (e === null) return null;
+        s += e;
+      }
+    }
+    return s;
+  }
+  if (x.type === "BinaryExpression" && x.operator === "+") {
+    const a = constantText(x.left), b = a === null ? null : constantText(x.right);
+    return b === null ? null : a + b;
+  }
+  return null;
+}
+const ANY = "[^]*";
+const NUMBER = "(?:-?[\\d.]+(?:e[-+]?\\d+)?|NaN|-?Infinity)";
+const SOME = { type: "Identifier", name: "" }, UNDEFINED = { type: "Identifier", name: "undefined" }, COUNT = { type: "UnaryExpression", operator: "+", argument: SOME };
+const EMPTY = /* @__PURE__ */ new Set(["Map", "Set", "WeakMap", "WeakSet", "Number", "Boolean", "Date", "RegExp", "Error", "ArrayBuffer", "Uint8Array", "String", "Array"]);
+const EACH = /* @__PURE__ */ new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex", "flatMap"]);
+const FOLD = /* @__PURE__ */ new Set(["slice", "substring", "substr", "charAt", "toLowerCase", "toUpperCase", "trim", "concat", "repeat", "padStart", "padEnd", "replace"]);
+const GROWS = /* @__PURE__ */ new Set(["push", "unshift"]), SHUFFLES = /* @__PURE__ */ new Set(["splice", "fill", "copyWithin"]);
+const isFn = (n) => /^(?:Function|ArrowFunction|Class|ObjectMethod$)/.test(n?.type ?? "");
+const outerFn = (sc) => {
+  let f = sc.fn;
+  while (f?.arrow && !f.member) f = f.up;
+  return f;
+};
+class FlowObjects {
+  constructor(h) {
+    this.h = h;
+  }
+  /** 找的时候碰到了看不到的来源 */
+  partial = false;
+  fuel = 0;
+  active = false;
+  /** 一轮算完了，在看结果：哪个对象上写过什么（index）、谁调用了谁这时才查得全 */
+  settled = false;
+  index = null;
+  building = false;
+  insts = /* @__PURE__ */ new Map();
+  /** 数组里不是文字、数字的元素：几千个字符串的表不用每次都看一遍 */
+  lively = /* @__PURE__ */ new Map();
+  live(x) {
+    if (x.elements.length < 20) return x.elements;
+    let l = this.lively.get(x);
+    if (!l) this.lively.set(x, l = x.elements.filter((e) => e && !/^(?:String|Numeric)Literal$/.test(e.type)));
+    return l;
+  }
+  busy = /* @__PURE__ */ new Set();
+  through = /* @__PURE__ */ new Map();
+  /** 这一轮里问过的：算的时候问的、看结果的时候问的 */
+  cache = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()];
+  /** 谁调用了谁、谁等于谁变了 */
+  forget() {
+    this.index = null;
+    for (const c of this.cache) c.clear();
+  }
+  /** 可能是哪几个写着的对象、数组、函数。settled：看结果的时候问的，这时 partial（还可能是看不到的）才算数 */
+  find(n, sc, settled = false) {
+    const cache2 = this.cache[settled ? 1 : 0];
+    let r = this.active ? void 0 : cache2.get(n);
+    if (!r) {
+      r = this.ask(settled ? 200 : 60, () => this.objects(n, sc), settled);
+      if (!this.active) cache2.set(n, r);
+    }
+    return r;
+  }
+  /** o 的属性 k（null：随便哪个）里放着的 */
+  values(o, k, sc) {
+    return this.find(o, sc).list.flatMap((a) => this.ask(60, () => this.own(a, k)).list);
+  }
+  /** 只可能是哪几个名字：一段正则 */
+  shapeOf(n, sc) {
+    return this.ask(400, () => [this.shape(n, sc, 0)], true).list[0];
+  }
+  /** 一个对象自己有哪些属性；from：别的对象合并进来的 */
+  keysIn(a) {
+    return this.ask(200, () => [this.keys(a)], true).list[0];
+  }
+  /** 对象里放着的：读 o[看不出来] 用 */
+  inside(a) {
+    return this.ask(80, () => a.mix || a.n.within ? this.deep(a) : this.own(a, null)).list.slice(0, 500);
+  }
+  ask(fuel, f, settled = false) {
+    const was = this.partial, top = !this.active;
+    if (top) {
+      this.active = true;
+      this.fuel = fuel;
+      this.settled = settled;
+    }
+    this.partial = false;
+    try {
+      const list = f();
+      return { list, partial: this.partial };
+    } finally {
+      this.partial = was;
+      if (top) this.active = false;
+    }
+  }
+  /** 问一件事，看它自己有没有看不到的来源 */
+  sure(f) {
+    const was = this.partial;
+    this.partial = false;
+    const got = f(), sure = !this.partial;
+    this.partial = was;
+    return { got, sure };
+  }
+  // ---- 是哪几个对象 ----
+  objects(n, sc, seen = /* @__PURE__ */ new Set()) {
+    const x = bare$1(n);
+    if (!x || seen.has(x)) return [];
+    if (--this.fuel < 0) {
+      this.partial = true;
+      return [];
+    }
+    seen.add(x);
+    switch (x.type) {
+      case "FlowAt":
+        return this.objects(x.n, x.sc, seen);
+      case "FlowLoc":
+        return this.each(seen, x.loc.of ? this.sources(x.loc) : x.loc.defs);
+      case "FlowAny":
+        return x.list.flatMap((y) => this.objects(y, sc, seen));
+      case "FlowInst":
+      case "ArrayExpression":
+      case "ObjectExpression":
+        return [{ n: x, sc }];
+      case "Identifier": {
+        if (x.name === "undefined") return [];
+        if (x.name === "arguments") {
+          const f = outerFn(sc);
+          if (f) return this.lists(f, 0);
+        }
+        return [...this.each(seen, this.throughWith(x, sc)), ...this.each(seen, this.sources(this.h.resolve(x.name, sc).loc))];
+      }
+      case "ThisExpression": {
+        const f = outerFn(sc);
+        this.partial = true;
+        if (!f) return [];
+        if (f.home) return this.objects(f.home.n, f.home.sc, seen);
+        const out = f.node ? [{ n: this.inst(f.node, sc), sc }] : [];
+        for (const c of this.callers(f)) {
+          const v = this.h.unwrap(c.call);
+          if (c.call.n.type !== "NewExpression" && v.self && !c.bind) out.push(...this.objects(v.self, c.call.sc, seen));
+        }
+        return out;
+      }
+      case "AssignmentExpression":
+        return x.operator === "=" ? this.objects(x.right, sc, seen) : x.operator.length === 3 && !/[*<>]/.test(x.operator) ? [...this.objects(x.left, sc, seen), ...this.objects(x.right, sc, seen)] : [];
+      case "LogicalExpression":
+        return [...this.objects(x.left, sc, seen), ...this.objects(x.right, sc, seen)];
+      case "ConditionalExpression":
+        return [...this.objects(x.consequent, sc, seen), ...this.objects(x.alternate, sc, seen)];
+      case "SequenceExpression":
+        return this.objects(x.expressions[x.expressions.length - 1], sc, seen);
+      case "AwaitExpression":
+      case "YieldExpression":
+        this.partial = true;
+        return this.objects(x.argument, sc, seen);
+      case "MemberExpression":
+      case "OptionalMemberExpression": {
+        const lit = this.h.inLiteral(x, sc);
+        if (lit) return this.objects(lit, sc, seen);
+        const k = this.h.keyText(x.property, x.computed, sc), { got, sure } = this.sure(() => this.prop(x.object, k, sc));
+        if (!sure) this.partial = true;
+        const named = (!sure || !this.settled || this.building) && k !== null && !isIndex(k) ? (this.h.fields.get(k)?.defs ?? []).slice(0, 40) : [];
+        return [...this.each(seen, got), ...this.each(seen, named)];
+      }
+      case "CallExpression":
+      case "OptionalCallExpression":
+      case "NewExpression":
+        return this.result(x, sc, seen);
+      default:
+        if (isFn(x)) return [{ n: x, sc }];
+        if (!/Literal$|^(?:Unary|Binary|Update)Expression$|^FlowKeys$/.test(x.type)) this.partial = true;
+        return [];
+    }
+  }
+  each(seen, l) {
+    const out = [];
+    for (const s of l) {
+      if (s.n?.type === "StringLiteral" || s.n?.type === "NumericLiteral") continue;
+      if (this.fuel < 0) {
+        this.partial = true;
+        break;
+      }
+      out.push(...this.objects(s.n, s.sc, seen));
+    }
+    return out;
+  }
+  /** 一次调用返回的 */
+  result(x, sc, seen) {
+    const c = this.h.callOf.get(x), made = this.h.made.get(x);
+    if (made?.called) return this.each(seen, made.fn.ret.defs);
+    if (!c) {
+      this.partial = true;
+      return [];
+    }
+    const v = this.h.unwrap(c), key = isMember(v.f) ? this.h.keyText(v.f.property, v.f.computed, sc) : null;
+    if (x.type === "NewExpression") {
+      const { got, sure } = this.sure(() => this.objects(v.f, sc).filter((o) => isFn(o.n)));
+      if (got.length) {
+        if (!sure) this.partial = true;
+        return got.flatMap((o) => [{ n: this.inst(o.n, o.sc), sc: o.sc }, ...this.each(seen, this.h.fns.get(o.n)?.ret.defs ?? [])]);
+      }
+    }
+    const synth = this.synth(c, v, key);
+    if (synth) return this.objects(synth, sc, seen);
+    if (key === "bind") return this.objects(v.f.object, sc, seen);
+    const targets = x.type === "NewExpression" ? [] : this.h.fnsOf(v.f, sc), out = targets.flatMap((f) => {
+      if (f.fn.node?.async || f.fn.node?.generator) this.partial = true;
+      return [...this.each(seen, f.fn.ret.defs), ...[...f.fn.same].flatMap((i) => v.args?.[i - f.skip] ? this.objects(v.args[i - f.skip], sc, seen) : [])];
+    });
+    if (targets.length && !(key !== null && METHODS.has(key))) return out;
+    this.partial = true;
+    if (v.args?.length && !c.bag) c.bag = { type: "ArrayExpression", elements: v.args, loose: true, synth: true };
+    if (c.bag) out.push({ n: c.bag, sc, mix: true });
+    return [...out, ...[...v.args ?? [v.more], v.self].filter(Boolean).flatMap((y) => this.objects(y, sc, seen)).filter((o) => !isFn(o.n)).map((o) => ({ ...o, mix: true }))];
+  }
+  /** 内置功能返回的东西，写成一个对象 */
+  synth(c, v, key) {
+    if (c.synth) return c.synth;
+    if (!v.args) return null;
+    const first = v.args[0], some = member(first ?? UNDEFINED, SOME, true), make = (n) => c.synth = { ...n, synth: true };
+    const array = (...elements) => ({ type: "ArrayExpression", elements, loose: true, synth: true }), object = (properties, within2 = []) => ({ type: "ObjectExpression", properties, within: within2 });
+    if (c.n.type === "NewExpression" || v.f.type === "Identifier" && (v.f.name === "Array" || v.f.name === "RegExp" || v.f.name === "Error")) {
+      if (v.f.type !== "Identifier" || !EMPTY.has(v.f.name) || this.h.resolve(v.f.name, c.sc).loc.defs.length) return null;
+      return make(v.f.name === "Array" ? { ...array(...v.args) } : object([], v.args));
+    }
+    for (const p of this.h.vals(v.f, c.sc)) {
+      if (SAME.has(p)) return make({ type: "FlowAny", list: p === "Object.assign" ? v.args : v.args.slice(0, 1) });
+      switch (p) {
+        case "Object.keys":
+        case "Object.getOwnPropertyNames":
+        case "Reflect.ownKeys":
+          return make(array({ type: "FlowKeys", of: first }));
+        case "Object.values":
+          return make(array(some));
+        case "Object.entries":
+          return make(array({ type: "ArrayExpression", elements: [{ type: "FlowKeys", of: first }, some], synth: true }));
+        case "Object.create":
+          return make(object(first ? [{ type: "SpreadElement", argument: first }] : []));
+        case "Object.getOwnPropertyDescriptor":
+        case "Reflect.getOwnPropertyDescriptor":
+          return first && v.args[1] ? make(object([{ type: "ObjectProperty", key: { type: "Identifier", name: "value" }, value: member(first, v.args[1], true), computed: false }])) : null;
+      }
+    }
+    if (key === "parse" && first && this.h.vals(v.f.object, c.sc).includes("JSON")) {
+      const s = this.h.textOf(first, c.sc);
+      if (s !== null && s.length < 2e5 && /^\s*[[{]/.test(s)) try {
+        JSON.parse(s);
+        return make(parseCode("(" + s + ")").program.body[0].expression);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  /** new 出来的：同一个类的算同一个 */
+  inst(node, sc) {
+    let i = this.insts.get(node);
+    if (!i) this.insts.set(node, i = { type: "FlowInst", node, sc });
+    return i;
+  }
+  /** with (o) 里面的 x 可能是 o.x */
+  throughWith(x, sc) {
+    if (!sc.withs.length || !x.name) return [];
+    let l = this.through.get(x);
+    if (!l) this.through.set(x, l = sc.withs.map((w) => ({ n: member(w.n, { type: "Identifier", name: x.name }, false), sc: w.sc })));
+    return l;
+  }
+  // ---- 变量、参数的来源 ----
+  sources(l) {
+    if (l.of) return [...l.defs, ...this.given(l)];
+    if (l.open || !l.defs.length) this.partial = true;
+    return l.defs;
+  }
+  callers(f) {
+    f.asked = true;
+    if (f.crowded || this.settled && (!f.callers && !(f.place && "call" in f.place) || !this.closed(f))) this.partial = true;
+    return f.callers ? [...f.callers.values()] : [];
+  }
+  /** 每次调用给这个参数传了什么 */
+  given(l) {
+    const f = l.of, i = f.params.indexOf(l), out = [];
+    if (i === f.rest) return this.lists(f, i);
+    for (const c of this.callers(f)) {
+      const v = this.h.unwrap(c.call), args = c.bind ? v.args?.slice(1) : v.args, j = i - c.skip, sc = c.call.sc;
+      if (!args) {
+        this.partial = true;
+        if (v.more) out.push({ n: member(v.more, SOME, true), sc });
+      } else if (j >= 0) out.push({ n: args[j] ?? UNDEFINED, sc });
+    }
+    return f.place && "call" in f.place ? [...out, ...this.fed(f, i, f.place.call)] : out;
+  }
+  /** 从第 from 个开始的参数，写成数组：rest 参数、arguments */
+  lists(f, from) {
+    const out = [];
+    if (f.place && "call" in f.place) this.partial = true;
+    for (const c of this.callers(f)) {
+      const v = this.h.unwrap(c.call), args = c.bind ? v.args?.slice(1) : v.args;
+      if (!args || c.skip || c.bind) {
+        this.partial = true;
+        if (v.more) out.push(...this.objects(v.more, c.call.sc));
+      }
+      if (!args) continue;
+      const had = c.lists?.get(from), n = had && had.args === args ? had.n : { type: "ArrayExpression", elements: args.slice(Math.max(0, from - c.skip)), synth: true, args };
+      (c.lists ??= /* @__PURE__ */ new Map()).set(from, n === had?.n ? had : { args, n });
+      out.push({ n, sc: c.call.sc });
+    }
+    return out;
+  }
+  /** 当成参数传给 forEach 这些的函数，它的第 i 个参数 */
+  fed(f, i, call) {
+    const c = this.h.callOf.get(call), v = this.h.unwrap(c), sc = c.sc, key = isMember(v.f) ? this.h.keyText(v.f.property, v.f.computed, sc) : null;
+    const item = { n: member(v.self, SOME, true), sc }, count = { n: COUNT, sc }, all = { n: v.self, sc };
+    if (key !== null && bare$1(v.args?.[0]) === f.node && !this.h.fnsOf(v.f, sc).length) {
+      if (EACH.has(key) && i < 3) return [[item], [count], [all]][i];
+      if (/^reduce(?:Right)?$/.test(key) && i < 4) return [[v.args[1] ? { n: v.args[1], sc } : item, ...f.ret.defs], [item], [count], [all]][i];
+    }
+    this.partial = true;
+    return [];
+  }
+  /** 会在哪些地方调用它，都看得到吗 */
+  closed(f) {
+    const p = f.place, used = (name, sc) => {
+      const l = this.h.locate(name, sc).loc;
+      return (this.h.refs.get(name) ?? []).some((s) => this.h.locate(name, s).loc === l);
+    };
+    if (!p || "run" in p || "call" in p) return !!p;
+    return !this.h.blindCalls && ("name" in p ? !used(p.name, p.sc) : !this.h.memberRefs.has(p.key));
+  }
+  // ---- 对象的属性 ----
+  prop(o, k, sc) {
+    const list = this.objects(o, sc);
+    if (!list.length) this.partial = true;
+    return list.flatMap((a) => this.own(a, k));
+  }
+  own(a, k) {
+    if (--this.fuel < 0) {
+      this.partial = true;
+      return [];
+    }
+    const x = a.n, out = [], all = k === null || !!a.mix && isIndex(k), put = (n, sc = a.sc) => {
+      if (n) out.push({ n, sc });
+    };
+    if (x.type === "ArrayExpression") {
+      const loose = all || isIndex(k) && (x.loose || x.elements.some((e) => e?.type === "SpreadElement"));
+      if (loose) for (const e of this.settled ? x.elements : this.live(x)) if (e?.type === "SpreadElement") out.push(...this.prop(e.argument, null, a.sc));
+      else put(e);
+      if (!loose && isIndex(k)) put(x.elements[+k]);
+    } else if (x.type === "ObjectExpression") {
+      for (const p of x.properties) {
+        if (p.type === "SpreadElement") {
+          for (const b of this.objects(p.argument, a.sc)) out.push(...this.own(b, k));
+          continue;
+        }
+        const pk = all ? null : this.h.keyText(p.key, p.computed, a.sc);
+        if (!all && pk !== null && pk !== k || p.kind === "set") continue;
+        put(p.type !== "ObjectMethod" ? p.value : p.kind === "get" ? { type: "FlowLoc", loc: this.h.fns.get(p).ret } : p);
+      }
+      if (all && x.within) out.push(...this.deep(a));
+    } else {
+      const cls = x.type === "FlowInst" ? x.node : x, fixed2 = cls === x;
+      for (const m of this.h.classes.get(cls) ?? []) {
+        const mk = this.h.keyText(m.key, m.computed, m.src.sc);
+        if (m.fixed === fixed2 && (all || mk === null || mk === k)) out.push(m.src);
+      }
+      if (cls.superClass) {
+        for (const s of this.objects(cls.superClass, x.sc ?? a.sc)) if (isFn(s.n)) out.push(...this.own({ n: fixed2 ? s.n : this.inst(s.n, s.sc), sc: s.sc }, k));
+      }
+    }
+    if (this.settled && !this.building) {
+      const on = this.written(x);
+      if (on.vague) this.partial = true;
+      for (const s of on.stores) {
+        const sk = this.h.keyText(s.key, s.computed, s.sc);
+        if (all || sk === null || sk === k) {
+          if (s.value) out.push(s.value);
+          else this.partial = true;
+        }
+      }
+      for (const s of on.from) out.push(...this.prop(s.n, k, s.sc));
+      if (all || isIndex(k)) out.push(...on.more);
+    } else if (k !== null) {
+      for (const s of (this.h.lostStores.get(k) ?? []).slice(0, 40)) if (s.value && this.objects(s.o, s.sc).some((b) => b.n === x)) out.push(s.value);
+      for (const m of this.h.merges.slice(0, 40)) if (this.objects(m.to.n, m.to.sc).some((b) => b.n === x)) {
+        for (const b of this.objects(m.from.n, m.from.sc)) if (b.n !== x) out.push(...this.own(b, k));
+      }
+    }
+    return out;
+  }
+  /** 里面放着的东西，一层层都算：new Map([["k", v]]) 里的 v */
+  deep(a, depth = 0) {
+    const l = a.n.within?.length ? a.n.within.map((n) => ({ n, sc: a.sc })) : this.own({ n: a.n, sc: a.sc }, null);
+    return depth > 3 ? l : l.flatMap((s) => [s, ...this.objects(s.n, s.sc).filter((o) => !isFn(o.n)).flatMap((o) => this.deep(o, depth + 1))]);
+  }
+  /** 别处往这个对象上写过什么。第一次问的时候把整份脚本的都查好 */
+  written(x) {
+    const none = { stores: [], from: [], more: [], vague: false };
+    if (!this.index) {
+      const index = this.index = /* @__PURE__ */ new Map(), left = this.fuel, was = this.partial;
+      const on = (o, sc, f) => {
+        this.fuel = 60;
+        for (const a of this.objects(o, sc)) {
+          let r = index.get(a.n);
+          if (!r) index.set(a.n, r = { stores: [], from: [], more: [], vague: false });
+          f(r);
+        }
+      };
+      this.building = true;
+      for (const s of [...this.h.stores, ...this.h.defined]) on(s.o, s.sc, (r) => {
+        r.stores.push(s);
+      });
+      for (const m of this.h.merges) on(m.to.n, m.to.sc, (r) => {
+        r.from.push(m.from);
+      });
+      for (const c of this.h.calls) {
+        const f = bare$1(c.n.callee), k = isMember(f) ? this.h.keyText(f.property, f.computed, c.sc) : null;
+        if (k === null || !(GROWS.has(k) || SHUFFLES.has(k))) continue;
+        const v = this.h.unwrap(c);
+        on(v.self, c.sc, (r) => {
+          if (GROWS.has(k) && v.args) for (const n of v.args) r.more.push({ n, sc: c.sc });
+          else r.vague = true;
+        });
+      }
+      this.building = false;
+      this.fuel = left;
+      this.partial = was;
+    }
+    return this.index.get(x) ?? none;
+  }
+  keys(a) {
+    const x = a.n, keys = [], on = this.written(x), from = [...on.from];
+    if (x.type === "ObjectExpression") for (const p of x.properties) if (p.type === "SpreadElement") from.push({ n: p.argument, sc: a.sc });
+    else keys.push({ key: p.key, computed: p.computed, sc: a.sc, at: p });
+    if (x.type === "FlowInst") {
+      for (const m of this.h.classes.get(x.node) ?? []) if (!m.fixed && !isFn(m.src.n)) keys.push({ key: m.key, computed: m.computed, sc: m.src.sc, at: null });
+      if (x.node.superClass) {
+        for (const s of this.objects(x.node.superClass, x.sc)) if (isFn(s.n)) from.push({ n: this.inst(s.n, s.sc), sc: s.sc });
+      }
+    }
+    for (const s of on.stores) keys.push({ key: s.key, computed: s.computed, sc: s.sc, at: s.at });
+    return { keys, from };
+  }
+  // ---- 只可能是哪几个名字 ----
+  any(l, depth) {
+    const out = /* @__PURE__ */ new Set();
+    for (const s of l) {
+      const p = this.shape(s.n, s.sc, depth + 1);
+      if (p === ANY) return ANY;
+      out.add(p);
+    }
+    return out.size === 1 ? [...out][0] : out.size ? "(?:" + [...out].join("|") + ")" : "undefined";
+  }
+  shape(n, sc, depth) {
+    const x = bare$1(n);
+    if (!x || depth > 12 || --this.fuel < 0) return ANY;
+    if (x.type === "FlowAt") return this.shape(x.n, x.sc, depth);
+    const known = this.h.textOf(x, sc), go = (y) => this.shape(y, sc, depth + 1), any = (...l) => this.any(l.map((y) => ({ n: y, sc })), depth);
+    if (known !== null) return escaped(known);
+    if (this.h.numeric(x, sc)) return NUMBER;
+    switch (x.type) {
+      case "BinaryExpression":
+        return x.operator === "+" ? go(x.left) + go(x.right) : "(?:true|false)";
+      case "TemplateLiteral":
+        return x.quasis.map((q, i) => escaped(q.value.cooked ?? "") + (x.expressions[i] ? go(x.expressions[i]) : "")).join("");
+      case "LogicalExpression":
+        return any(x.left, x.right);
+      case "ConditionalExpression":
+        return any(x.consequent, x.alternate);
+      case "SequenceExpression":
+        return go(x.expressions[x.expressions.length - 1]);
+      case "AssignmentExpression":
+        return x.operator === "=" ? go(x.right) : ANY;
+      case "BooleanLiteral":
+        return String(x.value);
+      case "NullLiteral":
+        return "null";
+      case "UnaryExpression":
+        return x.operator === "!" ? "(?:true|false)" : x.operator === "typeof" ? "(?:undefined|object|boolean|number|bigint|string|symbol|function)" : ANY;
+      case "FlowKeys":
+        return this.names(x.of, sc);
+      case "Identifier": {
+        if (x.name === "undefined") return "undefined";
+        const l = this.h.resolve(x.name, sc).loc;
+        if (this.busy.has(l) || sc.withs.length) return ANY;
+        this.busy.add(l);
+        try {
+          const { got, sure } = this.sure(() => this.sources(l));
+          if (!sure) return ANY;
+          const p = this.any(got, depth);
+          return !l.counted || p === ANY ? p : "(?:" + p + "|" + NUMBER + ")(?:" + (l.adds.length ? this.any(l.adds, depth) : "") + ")*";
+        } finally {
+          this.busy.delete(l);
+        }
+      }
+      case "MemberExpression":
+      case "OptionalMemberExpression": {
+        const { got, sure } = this.sure(() => this.prop(x.object, this.h.keyText(x.property, x.computed, sc), sc));
+        return sure ? this.any(got, depth) : ANY;
+      }
+      case "CallExpression":
+      case "OptionalCallExpression":
+        return this.returned(x, sc, depth);
+      default:
+        return ANY;
+    }
+  }
+  /** 调用返回的文字 */
+  returned(x, sc, depth) {
+    const c = this.h.callOf.get(x), made = this.h.made.get(x);
+    if (made?.called) return made.fn.ret.defs.length ? this.any(made.fn.ret.defs, depth) : ANY;
+    if (!c) return ANY;
+    const v = this.h.unwrap(c), key = isMember(v.f) ? this.h.keyText(v.f.property, v.f.computed, sc) : null;
+    const { got, sure } = this.sure(() => this.objects(v.f, sc)), fns = got.map((o) => this.h.fns.get(o.n));
+    if (sure && fns.length) return fns.some((f) => !f || f.node?.async || f.node?.generator) ? ANY : this.any([...fns.flatMap((f) => f.ret.defs), { n: UNDEFINED, sc }], depth);
+    if (!v.args || key !== null && this.h.fields.get(key)?.defs.length) return ANY;
+    if (v.f.type === "Identifier" && v.f.name === "String" && v.args.length && !this.h.resolve("String", sc).loc.defs.length) return this.any([{ n: v.args[0], sc }], depth);
+    if (key === null) return ANY;
+    const base = this.h.textOf(v.self, sc);
+    if (base !== null && FOLD.has(key)) {
+      const args = v.args.map((a) => {
+        const y = bare$1(a), s = this.h.textOf(y, sc);
+        return y.type === "NumericLiteral" ? y.value : s;
+      });
+      if (args.every((a) => a !== null)) try {
+        const r = base[key](...args);
+        if (typeof r === "string" && r.length < 1e4) return escaped(r);
+      } catch {
+        return ANY;
+      }
+    }
+    if (key === "join") {
+      const sep = v.args.length ? this.h.textOf(v.args[0], sc) : ",", { got: lists, sure: known } = this.sure(() => this.objects(v.self, sc));
+      if (sep === null || !known || !lists.length || lists.some((a) => a.mix || a.n.type !== "ArrayExpression" || a.n.loose || a.n.elements.some((e) => !e || e.type === "SpreadElement") || this.changed(a.n))) return ANY;
+      return "(?:" + lists.map((a) => a.n.elements.map((e) => this.shape(e, a.sc, depth + 1)).join(escaped(sep))).join("|") + ")";
+    }
+    return ANY;
+  }
+  changed(x) {
+    const w = this.written(x);
+    return w.vague || w.stores.length + w.more.length + w.from.length > 0;
+  }
+  /** 一个对象的属性名只可能是哪几个：for (k in o)、Object.keys(o) */
+  names(n, sc, depth = 0) {
+    const { got, sure } = this.sure(() => this.objects(n, sc)), out = /* @__PURE__ */ new Set();
+    if (!sure || depth > 4) return ANY;
+    for (const a of got) {
+      const { keys, from } = this.keys(a);
+      if (a.n.type === "ArrayExpression") out.add("\\d+");
+      for (const k of keys) {
+        const s = this.h.keyText(k.key, k.computed, k.sc);
+        out.add(s !== null ? escaped(s) : this.shape(k.key, k.sc, 1));
+      }
+      for (const f of from) out.add(this.names(f.n, f.sc, depth + 1));
+    }
+    return out.has(ANY) ? ANY : out.size ? "(?:" + [...out].join("|") + ")" : "undefined";
+  }
+}
+class GlobalFlow {
+  /** outer：这段代码是外面一层 eval 解出来的，外面的流向和那个 eval 所在的作用域（在全局执行的给最外层的） */
+  constructor(ast, outer = null, evaluate) {
+    this.outer = outer;
+    this.evaluate = evaluate;
+    this.root = new Scope(null, null, true, null, null);
+    this.topThis = outer ? new Set(outer.flow.thisOf(outer.at)) : /* @__PURE__ */ new Set([""]);
+    for (const s of ast.program.body) this.go(s, this.root);
+    this.link();
+    this.settle();
+  }
+  root;
+  fields = /* @__PURE__ */ new Map();
+  items = /* @__PURE__ */ new Map();
+  isItems = /* @__PURE__ */ new Set();
+  fns = /* @__PURE__ */ new Map();
+  /** 写死文字的 Function("…")、eval("…")：造出来的函数、执行的结果 */
+  made = /* @__PURE__ */ new Map();
+  sets = [];
+  spoiled = [];
+  names = [];
+  counts = [];
+  stores = [];
+  returns = [];
+  calls = [];
+  callOf = /* @__PURE__ */ new Map();
+  looks = [];
+  flows = [];
+  queue = [];
+  /** 正在算哪一句 */
+  reading = null;
+  /** 数组里放过东西没有：读下标的都看着它 */
+  anyItem = new Loc();
+  tired = false;
+  // 给 flow-objects.ts 看的，见那里的 Host
+  defined = [];
+  lostStores = /* @__PURE__ */ new Map();
+  merges = [];
+  classes = /* @__PURE__ */ new Map();
+  refs = /* @__PURE__ */ new Map();
+  memberRefs = /* @__PURE__ */ new Set();
+  blindCalls = false;
+  objs = new FlowObjects(this);
+  done = { flows: 0, stores: 0, calls: 0 };
+  linked = { stores: 0, calls: 0 };
+  itemAt = /* @__PURE__ */ new Map();
+  texts = /* @__PURE__ */ new Map();
+  asked = /* @__PURE__ */ new Set();
+  stars = [];
+  starOf = /* @__PURE__ */ new Map();
+  fnCache = /* @__PURE__ */ new Map();
+  nameCache = /* @__PURE__ */ new Map();
+  memo = /* @__PURE__ */ new Map();
+  version = 0;
+  topThis;
+  written = [];
+  touched = [];
+  doubts = [];
+  /** 别处已经解出来的代码，放在执行它的地方，接着算 */
+  attach(list) {
+    for (const a of list) {
+      const c = this.callOf.get(a.node);
+      if (c) for (const code of a.codes) this.code(a.node, code, a.kind, "", c.sc, a.node, a.called);
+    }
+    this.link();
+    this.settle();
+  }
+  // ---- 对外 ----
+  /** 换掉了哪些内置功能。except：不算这一处 eval 自己里面的 */
+  overrides(except = null) {
+    const paths = /* @__PURE__ */ new Map(), globals = /* @__PURE__ */ new Set();
+    for (const w of this.written) if (!w.from || w.from !== except) paths.set(w.path.join("."), w.path);
+    for (const w of this.touched) if (!w.from || w.from !== except) globals.add(w.name);
+    if (this.tired) return { paths: [...paths.values()], globals, unsure: "脚本太大，没有查清 eval、atob 这些有没有被改写过" };
+    const d = this.doubts.find((x) => !x.sc.from || x.sc.from !== except);
+    const tail = " 上的属性，属性名看不出来，eval、atob 这些可能已经不是原来的";
+    return { paths: [...paths.values()], globals, unsure: !d ? "" : d.sc.from ? "同一份代码里另一段 eval 会改写 " + d.what + tail : "脚本改写了 " + d.what + tail.replace("，eval", "（第 " + ((d.sc.pos ?? d.at)?.loc?.start.line ?? "?") + " 行），eval") };
+  }
+  /** 别的 eval 里有没有看 window 上有哪些属性、delete 的 */
+  get crossed() {
+    return this.looks.some((l) => l.sc.from && l.kind !== "read") || this.calls.some((c) => c.sc.from && isMember(bare$1(c.n.callee)) && /^(?:keys|own|get|has|entries|values|property)/i.test(this.keyText(bare$1(c.n.callee).property, bare$1(c.n.callee).computed, c.sc) ?? "keys"));
+  }
+  /** 一个调用所在的作用域：给它解出来的那段代码用 */
+  scopeOf(call, direct) {
+    return direct ? this.callOf.get(call)?.sc ?? this.root : this.root;
+  }
+  /**
+   * 全局对象上多出（少了）names 里的名字以后，执行结果可能不同的地方。at：这份代码里的位置；
+   * always：不管写在前面后面都算（delete：eval 声明的变量能删，直接声明的删不掉）
+   */
+  observers(names, fns) {
+    const out = [], add = (sc, at2, always = false) => {
+      out.push({ at: sc.pos ?? at2, always });
+    };
+    const global2 = (n, sc) => this.vals(n, sc).some(isGlobal);
+    const hits = (n, computed, sc) => {
+      const k = this.keyText(n, computed, sc);
+      return k === null || names.has(k);
+    };
+    for (const l of this.looks) {
+      if (l.kind === "delete" && !l.o) {
+        if (names.has(l.key)) add(l.sc, l.at, true);
+        continue;
+      }
+      if (l.kind === "read" && !fns.size) continue;
+      if (l.kind === "list" ? global2(l.o, l.sc) : l.kind === "delete" ? names.has(this.keyText(l.key, l.computed, l.sc) ?? "") || hits(l.key, l.computed, l.sc) && global2(l.o, l.sc) : hits(l.key, l.computed, l.sc) && global2(l.o, l.sc)) add(l.sc, l.at, l.kind === "delete");
+    }
+    for (const c of this.calls) {
+      const v = this.unwrap(c), k = isMember(v.f) ? this.keyText(v.f.property, v.f.computed, c.sc) : this.vals(v.f, c.sc).map((p) => p.slice(p.lastIndexOf(".") + 1)).find((p) => LISTS.has(p) || ASKS.has(p)) ?? null;
+      if (k === null || !LISTS.has(k) && !ASKS.has(k) && k !== "deleteProperty") continue;
+      const all = [...v.args ?? [v.more], v.self].filter(Boolean);
+      if (!(k === "assign" || k === "extend" ? all.slice(1, v.args ? v.args.length : 1) : all).some((a) => global2(a, c.sc))) continue;
+      if (LISTS.has(k)) add(c.sc, c.n);
+      else if (!v.args || v.args.filter((a) => !global2(a, c.sc)).some((a) => hits(a, true, c.sc))) add(c.sc, c.n, k === "getOwnPropertyDescriptor" || k === "deleteProperty");
+    }
+    return out;
+  }
+  // ---- 走一遍，记下每一处写、每一次调用 ----
+  declare(name, sc) {
+    let l = sc.vars.get(name);
+    if (!l) {
+      sc.vars.set(name, l = new Loc());
+      if (sc === this.root) this.seed(name, l);
+    }
+    return l;
+  }
+  /** 外面一层已经有的名字，带着外面的可能一起算 */
+  seed(name, l) {
+    const o = this.outer && this.outer.flow.find(name, this.outer.at);
+    if (!o) return;
+    o.vals.forEach((v) => l.vals.add(v));
+    l.defs.push(...o.defs);
+    if (o.other) l.other = true;
+    if (o.open || o.of) l.open = true;
+  }
+  /** into：声明在哪个作用域里；sc：写在哪里（eval 里的 var 声明到外面去） */
+  declareAll(n, into, sc) {
+    for (const k of Object.keys(libExports.getBindingIdentifiers(n))) {
+      this.declare(k, into);
+      if (into === this.root) this.names.push({ name: k, sc });
+    }
+  }
+  go(n, sc) {
+    if (!n) return;
+    switch (n.type) {
+      case "Identifier": {
+        const l = this.refs.get(n.name);
+        if (l) l.push(sc);
+        else this.refs.set(n.name, [sc]);
+        return;
+      }
+      case "StringLiteral":
+      case "NumericLiteral":
+        return;
+      case "FunctionDeclaration": {
+        if (n.id) {
+          const l = this.declare(n.id.name, sc.home);
+          if (sc !== sc.home && !sc.vars.has(n.id.name)) sc.vars.set(n.id.name, l);
+          l.defs.push({ n, sc });
+          this.put1(n, { name: n.id.name, sc });
+          if (sc.home === this.root) this.names.push({ name: n.id.name, sc });
+        }
+        this.func(n, sc, false);
+        return;
+      }
+      case "FunctionExpression":
+      case "ArrowFunctionExpression":
+        this.func(n, sc, false);
+        return;
+      case "ClassDeclaration":
+      case "ClassExpression":
+        this.klass(n, sc);
+        return;
+      case "VariableDeclaration":
+        for (const d of n.declarations) {
+          this.declareAll(d.id, n.kind === "var" ? sc.home : sc, sc);
+          if (d.init) {
+            this.assign(d.id, { n: d.init, sc }, sc, d);
+            if (d.id.type === "Identifier") this.put1(d.init, { name: d.id.name, sc });
+          }
+          if (d.id.type !== "Identifier") this.kids(d.id, sc);
+          this.go(d.init, sc);
+        }
+        return;
+      case "ExpressionStatement":
+        this.place(n.expression, sc);
+        break;
+      case "AssignmentExpression": {
+        const op = n.operator, left = bare$1(n.left);
+        if (op === "=" || op === "||=" || op === "&&=" || op === "??=") this.assign(n.left, { n: n.right, sc }, sc, n, op === "||=" || op === "??=" || keepsOld(n));
+        else if (bare$1(n.left)?.type === "Identifier") {
+          this.counts.push({ name: bare$1(n.left).name, sc, add: op === "+=" ? { n: n.right, sc } : null });
+          this.names.push({ name: bare$1(n.left).name, sc });
+        } else this.other(n.left, sc, n);
+        if (op === "=" && left?.type === "Identifier") {
+          this.go(n.right, sc);
+          return;
+        }
+        if (op === "=" && isMember(left)) {
+          this.member(left, sc, true);
+          this.go(n.right, sc);
+          return;
+        }
+        break;
+      }
+      case "UpdateExpression":
+        if (bare$1(n.argument)?.type === "Identifier") {
+          this.counts.push({ name: bare$1(n.argument).name, sc, add: null });
+          this.names.push({ name: bare$1(n.argument).name, sc });
+        } else this.other(n.argument, sc, n);
+        break;
+      case "UnaryExpression":
+        if (n.operator === "delete") {
+          const x = bare$1(n.argument);
+          if (isMember(x)) {
+            this.other(x, sc, n);
+            this.looks.push({ kind: "delete", o: x.object, key: x.property, computed: x.computed, sc, at: n });
+          } else if (x?.type === "Identifier") this.looks.push({ kind: "delete", o: null, key: x.name, computed: false, sc, at: n });
+        }
+        break;
+      case "BinaryExpression":
+        if (n.operator === "instanceof" && bare$1(n.left)?.type === "ThisExpression") {
+          let f = sc.fn;
+          while (f?.arrow) f = f.up;
+          if (f) f.built = true;
+        }
+        if (n.operator === "in") this.looks.push({ kind: "in", o: n.right, key: n.left, computed: true, sc, at: n });
+        break;
+      case "MemberExpression":
+      case "OptionalMemberExpression":
+        this.member(n, sc, false);
+        return;
+      case "WithStatement": {
+        const inner = new Scope(sc, sc.fn, false, sc.from, sc.pos);
+        inner.withs = [...sc.withs, { n: n.object, sc }];
+        this.go(n.object, sc);
+        this.go(n.body, inner);
+        return;
+      }
+      case "ObjectExpression":
+        for (const p of n.properties) {
+          if (p.type === "SpreadElement") {
+            this.looks.push({ kind: "list", o: p.argument, key: null, computed: false, sc, at: p });
+            this.go(p.argument, sc);
+            continue;
+          }
+          if (p.computed) this.go(p.key, sc);
+          const key = p.computed ? constantText(p.key) : p.key.name ?? constantText(p.key);
+          if (p.type === "ObjectMethod") {
+            const f = this.func(p, sc, true);
+            f.home = { n, sc };
+            if (key !== null) f.place = { key };
+            this.put(p.key, p.computed, p.kind === "get" ? { n: { type: "FlowLoc", loc: f.ret }, sc } : { n: p, sc }, sc);
+          } else {
+            this.put(p.key, p.computed, { n: p.value, sc }, sc);
+            if (key !== null) this.put1(p.value, { key });
+            this.go(p.value, sc);
+            const f = this.fns.get(bare$1(p.value));
+            if (f && !f.arrow) f.home = { n, sc };
+          }
+        }
+        return;
+      case "ArrayExpression":
+        for (const e of n.elements) {
+          if (e && FLOWS.has(bare$1(e).type)) this.flows.push({ loc: this.itemsOf(n), src: { n: e, sc }, queued: false });
+          this.go(e, sc);
+        }
+        return;
+      case "ReturnStatement":
+        if (n.argument && sc.fn) this.returns.push({ fn: sc.fn, src: { n: n.argument, sc } });
+        break;
+      case "ForInStatement":
+      case "ForOfStatement": {
+        const inner = new Scope(sc, sc.fn, false, sc.from, sc.pos), decl = n.left.type === "VariableDeclaration";
+        const target = decl ? n.left.declarations[0].id : n.left;
+        if (decl) this.declareAll(target, n.left.kind === "var" ? sc.home : inner, sc);
+        if (n.type === "ForOfStatement") this.assign(target, { n: member(n.right, { type: "Identifier", name: "" }, true), sc }, inner, n);
+        else {
+          this.looks.push({ kind: "list", o: n.right, key: null, computed: false, sc, at: n });
+          this.assign(target, { n: { type: "FlowKeys", of: n.right }, sc }, inner, { type: "VariableDeclarator" });
+        }
+        this.other(target, inner, n, n.type === "ForOfStatement");
+        this.go(n.right, sc);
+        if (!decl) this.go(n.left, sc);
+        this.go(n.body, inner);
+        return;
+      }
+      case "CatchClause": {
+        const inner = new Scope(sc, sc.fn, false, sc.from, sc.pos);
+        if (n.param) for (const k of Object.keys(libExports.getBindingIdentifiers(n.param))) {
+          const l = this.declare(k, inner);
+          l.other = l.open = true;
+        }
+        this.go(n.body, inner);
+        return;
+      }
+      case "BlockStatement":
+      case "ForStatement":
+      case "SwitchStatement":
+        this.kids(n, new Scope(sc, sc.fn, false, sc.from, sc.pos));
+        return;
+      case "CallExpression":
+      case "OptionalCallExpression":
+      case "NewExpression": {
+        const c = { n, sc, version: -1, as: null, queued: false, synth: null, bag: null, noted: false };
+        this.calls.push(c);
+        this.callOf.set(n, c);
+        this.text(n, sc);
+        this.callee(n.callee, n, sc);
+        for (const a of n.arguments) {
+          this.put1(a, { call: n });
+          this.go(a, sc);
+        }
+        return;
+      }
+    }
+    this.kids(n, sc);
+  }
+  member(n, sc, called) {
+    const k = n.computed ? constantText(n.property) : n.property.name ?? null;
+    if (n.computed && k === null) {
+      this.looks.push({ kind: "read", o: n.object, key: n.property, computed: true, sc, at: n });
+      this.go(n.property, sc);
+    }
+    if (!called && k !== null) this.memberRefs.add(k);
+    this.go(n.object, sc);
+  }
+  /** 被调用的那个：f(…)、o.f(…)、f.call(…) 不算把 f 拿到别处用 */
+  callee(callee, call, sc) {
+    const f = bare$1(callee);
+    if (f?.type === "Identifier") return;
+    if (!isMember(f)) {
+      this.put1(f, { run: true });
+      this.go(callee, sc);
+      return;
+    }
+    const k = f.computed ? constantText(f.property) : f.property.name ?? null, o = bare$1(f.object);
+    if (k === null && call.arguments.length) this.blindCalls = true;
+    if ((k === "call" || k === "apply") && (o?.type === "Identifier" || isMember(o) || isFn(o))) {
+      if (f.computed) this.go(f.property, sc);
+      this.callee(o, call, sc);
+    } else this.member(f, sc, true);
+  }
+  /** 函数写在哪里，第一次的算数 */
+  places = /* @__PURE__ */ new Map();
+  put1(n, p) {
+    const x = bare$1(n);
+    if (!isFn(x)) return;
+    const f = this.fns.get(x);
+    if (f) f.place ??= p;
+    else if (!this.places.has(x)) this.places.set(x, p);
+  }
+  place(n, sc) {
+    const x = bare$1(n);
+    if (x?.type === "SequenceExpression") {
+      for (const y of x.expressions) this.place(y, sc);
+      return;
+    }
+    if (x?.type !== "AssignmentExpression" || x.operator !== "=") return;
+    const l = bare$1(x.left), k = isMember(l) ? l.computed ? constantText(l.property) : l.property.name ?? null : null;
+    if (l?.type === "Identifier") this.put1(x.right, { name: l.name, sc });
+    else if (k !== null) this.put1(x.right, { key: k });
+  }
+  kids(n, sc) {
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const v = n[k];
+      if (!v) continue;
+      if (Array.isArray(v)) {
+        for (const x of v) if (x) this.go(x, sc);
+      } else this.go(v, sc);
+    }
+  }
+  /** 会改掉这个地方，但是写不成「等于某个表达式」 */
+  other(target, sc, at2, valued = false) {
+    const x = bare$1(target);
+    if (x?.type === "Identifier") {
+      this.spoiled.push({ name: x.name, sc });
+      if (!valued) this.names.push({ name: x.name, sc });
+    } else if (isMember(x)) {
+      if (!valued) this.stores.push({ o: x.object, key: x.property, computed: x.computed, sc, at: at2, value: null, keeps: false, global: false, queued: false });
+    } else if (x) for (const k of Object.keys(libExports.getBindingIdentifiers(x))) this.spoiled.push({ name: k, sc });
+  }
+  assign(target, src, sc, at2, keeps = false) {
+    const x = bare$1(target);
+    if (!x) return;
+    if (x.type === "Identifier") {
+      if (at2.type !== "VariableDeclarator") for (const w of sc.withs) this.stores.push({ o: w.n, key: { type: "Identifier", name: x.name }, computed: false, sc: w.sc, at: at2, value: src, keeps, global: false, queued: false });
+      this.sets.push({ name: x.name, sc, src, loc: null });
+      if (at2.type !== "VariableDeclarator") this.names.push({ name: x.name, sc });
+      return;
+    }
+    if (isMember(x)) {
+      this.stores.push({ o: x.object, key: x.property, computed: x.computed, sc, at: at2, value: src, keeps, global: false, queued: false });
+      return;
+    }
+    if (x.type === "AssignmentPattern") {
+      this.assign(x.left, src, sc, at2);
+      this.assign(x.left, { n: x.right, sc }, sc, at2);
+      return;
+    }
+    if (x.type === "ArrayPattern") {
+      x.elements.forEach((e, i) => {
+        if (e) this.assign(e.type === "RestElement" ? e.argument : e, e.type === "RestElement" ? { n: { type: "ArrayExpression", elements: [] }, sc } : { n: member(src.n, { type: "NumericLiteral", value: i }, true), sc: src.sc }, sc, at2);
+      });
+      return;
+    }
+    if (x.type === "ObjectPattern") for (const p of x.properties) if (p.type === "RestElement") this.assign(p.argument, { n: NOTHING, sc }, sc, at2);
+    else {
+      const k = p.computed ? constantText(p.key) : p.key.name ?? null;
+      if (k !== null) this.memberRefs.add(k);
+      this.assign(p.value, { n: member(src.n, p.key, p.computed), sc: src.sc }, sc, at2);
+    }
+  }
+  /** 对象字面量、类里写的属性 */
+  puts = [];
+  put(key, computed, src, sc) {
+    if (FLOWS.has(bare$1(src.n)?.type) || INSTANCE[bare$1(src.n)?.type] === "Function") this.puts.push({ key, computed, src, sc });
+  }
+  /** maybe：只是几种来源里的一种（var o = window; o = o[k]; return o），返回以后当成别的对象 */
+  feed(loc, src, maybe = false) {
+    loc.defs.push(src);
+    loc.readers?.forEach((r) => this.enqueue(r));
+    if (FLOWS.has(bare$1(src.n)?.type)) this.flows.push({ loc, src, maybe, queued: false });
+  }
+  func(n, sc, method) {
+    const f = new Fn(n.type === "ArrowFunctionExpression", method, sc.fn), inner = new Scope(sc, f, true, sc.from, sc.pos);
+    this.fns.set(n, f);
+    f.node = n;
+    f.place = this.places.get(n) ?? null;
+    if (n.type === "FunctionExpression" && n.id) {
+      const l = this.declare(n.id.name, inner);
+      l.defs.push({ n, sc });
+    }
+    n.params.forEach((p, i) => {
+      const target = p.type === "TSParameterProperty" ? p.parameter : p, left = target.type === "AssignmentPattern" ? target.left : target;
+      if (target.type === "RestElement") {
+        f.rest = i;
+        for (const k of Object.keys(libExports.getBindingIdentifiers(target))) {
+          const l = this.declare(k, inner);
+          l.other = l.open = true;
+          if (target.argument.type === "Identifier") {
+            l.open = false;
+            l.of = f;
+            f.params[i] = l;
+          }
+        }
+        return;
+      }
+      let loc;
+      if (left.type === "Identifier") {
+        loc = this.declare(left.name, inner);
+        if (GLOBAL_NAMES.has(left.name)) loc.vals.add("");
+      } else {
+        loc = new Loc();
+        for (const k of Object.keys(libExports.getBindingIdentifiers(left))) this.declare(k, inner);
+        this.assign(left, { n: { type: "FlowLoc", loc }, sc: inner }, inner, { type: "VariableDeclarator" });
+        this.kids(left, inner);
+      }
+      loc.other = true;
+      loc.of = f;
+      if (target.type === "AssignmentPattern") {
+        this.feed(loc, { n: target.right, sc: inner });
+        this.go(target.right, inner);
+      }
+      f.params[i] = loc;
+    });
+    if (n.body.type === "BlockStatement") this.kids(n.body, inner);
+    else {
+      this.returns.push({ fn: f, src: { n: n.body, sc: inner } });
+      this.go(n.body, inner);
+    }
+    return f;
+  }
+  klass(n, sc) {
+    const inner = new Scope(sc, sc.fn, false, sc.from, sc.pos);
+    if (n.id) {
+      const l = this.declare(n.id.name, sc);
+      l.defs.push({ n, sc });
+      if (sc === this.root) this.names.push({ name: n.id.name, sc });
+    }
+    this.go(n.superClass, sc);
+    const own = new Scope(inner, new Fn(false, true, sc.fn), true, sc.from, sc.pos), parts = [], inst = { n: this.objs.inst(n, sc), sc };
+    own.fn.home = inst;
+    this.classes.set(n, parts);
+    for (const m of n.body.body) {
+      if (m.computed) this.go(m.key, inner);
+      if (m.type === "ClassMethod" || m.type === "ClassPrivateMethod") {
+        const f = this.func(m, inner, true), key = m.computed ? constantText(m.key) : m.key.name ?? null;
+        f.home = m.static ? { n, sc } : inst;
+        if (key !== null && m.kind !== "constructor") f.place = { key };
+        if (m.type === "ClassMethod" && m.kind !== "set" && m.kind !== "constructor") parts.push({ key: m.key, computed: m.computed, src: { n: m.kind === "get" ? { type: "FlowLoc", loc: f.ret } : m, sc: inner }, fixed: m.static });
+        if (m.kind === "constructor") this.fns.set(n, f);
+        else if (m.type === "ClassMethod") this.put(m.key, m.computed, m.kind === "get" ? { n: { type: "FlowLoc", loc: f.ret }, sc: inner } : { n: m, sc: inner }, inner);
+      } else if (m.type === "StaticBlock") this.kids(m, own);
+      else if (m.value) {
+        if (m.key.type !== "PrivateName") {
+          parts.push({ key: m.key, computed: m.computed, src: { n: m.value, sc: own }, fixed: !!m.static });
+          this.put(m.key, m.computed, { n: m.value, sc: own }, own);
+        }
+        this.go(m.value, own);
+      }
+    }
+  }
+  /** eval("…")、Function("…")、setTimeout("…")：写死的文字，和别处已经解出来的，当成写在这里的代码 */
+  depth = 0;
+  text(n, sc) {
+    const c = bare$1(n.callee);
+    let kind = null;
+    if (c?.type === "Identifier") kind = c.name === "eval" ? "eval" : c.name === "Function" ? "Function" : /^(?:setTimeout|setInterval|execScript)$/.test(c.name) ? "global" : null;
+    else if (isMember(c)) {
+      const k = c.computed ? constantText(c.property) : c.property.name;
+      kind = k === "eval" || k === "setTimeout" || k === "setInterval" || k === "execScript" ? "global" : k === "constructor" || k === "Function" ? "Function" : null;
+    } else if (c?.type === "SequenceExpression" && bare$1(c.expressions[c.expressions.length - 1])?.name === "eval") kind = "global";
+    if (!kind || !n.arguments.length || this.depth > 3) return;
+    const args = (kind === "Function" ? n.arguments : n.arguments.slice(0, 1)).map(constantText);
+    if (args.some((a) => a === null)) return;
+    this.code(n, args[args.length - 1], kind, args.slice(0, -1).join(","), sc, sc.from);
+  }
+  code(n, text, kind, params, sc, from, called = false) {
+    let file;
+    try {
+      file = parseCode(kind === "Function" ? "(function (" + params + "\n) {" + text + "\n})" : text);
+    } catch {
+      return;
+    }
+    const body = file.program.body, pos = sc.pos ?? n;
+    this.depth++;
+    if (kind === "Function") {
+      const f = bare$1(body[0]?.expression);
+      if (f?.type === "FunctionExpression") {
+        this.func(f, new Scope(this.root, null, false, from, pos), false);
+        const fn = this.fns.get(f);
+        if (called) fn.self.vals.add("");
+        this.made.set(n, { fn, called });
+      }
+    } else {
+      const inner = kind === "eval" ? new Scope(sc, sc.fn, false, from, pos) : new Scope(this.root, null, false, from, pos);
+      const result = new Fn(true, true, null), last = body[body.length - 1];
+      for (const s of body) this.go(s, inner);
+      if (last?.type === "ExpressionStatement") this.feed(result.ret, { n: last.expression, sc: inner });
+      this.made.set(n, { fn: result, called: true });
+    }
+    this.depth--;
+  }
+  // ---- 名字找到变量 ----
+  find(name, sc) {
+    for (let s = sc; s; s = s.up) {
+      const l = s.vars.get(name);
+      if (l) return l;
+    }
+    return this.outer ? this.outer.flow.find(name, this.outer.at) : null;
+  }
+  read(l) {
+    if (this.reading) (l.readers ??= /* @__PURE__ */ new Set()).add(this.reading);
+    else l.asked = true;
+    return l;
+  }
+  resolve(name, sc) {
+    const r = this.locate(name, sc);
+    this.read(r.loc);
+    return r;
+  }
+  locate(name, sc) {
+    for (let s = sc; s; s = s.up) {
+      const l = s.vars.get(name);
+      if (l) return { loc: l, global: s === s.root };
+    }
+    return sc.root === this.root ? { loc: this.declare(name, this.root), global: true } : { loc: this.outer?.flow.find(name, sc) ?? new Loc(), global: true };
+  }
+  rootVar(k) {
+    return this.read(this.declare(k, this.root));
+  }
+  /** 属性 k 里放过内置对象 */
+  lose(k) {
+    const l = this.field(k);
+    l.lost = this.stale = true;
+    l.readers?.forEach((r) => this.enqueue(r));
+  }
+  field(k) {
+    let l = this.fields.get(k);
+    if (!l) this.fields.set(k, l = new Loc(true));
+    return l;
+  }
+  /** 一个写着的数组（对象）里下标、算不出来的属性名放着的东西 */
+  itemsOf(node) {
+    let l = this.items.get(node);
+    if (!l) {
+      this.items.set(node, l = new Loc());
+      this.isItems.add(l);
+    }
+    return l;
+  }
+  /** 问过「是哪个对象」的表达式，和用到它的语句。谁调用了谁、谁等于谁变了（stale），这一轮算完以后重新找一遍，结果变了的才重算 */
+  asks = /* @__PURE__ */ new Map();
+  /** 用到「某个对象的某个属性」的语句：每一轮都重算 */
+  askers = /* @__PURE__ */ new Set();
+  stale = false;
+  quiet(f) {
+    const r = this.reading;
+    this.reading = null;
+    try {
+      return f();
+    } finally {
+      this.reading = r;
+    }
+  }
+  look(n, sc) {
+    let a = this.asks.get(n);
+    if (!a) this.asks.set(n, a = { sc, list: this.quiet(() => this.objs.find(n, sc).list), by: /* @__PURE__ */ new Set() });
+    if (this.reading) a.by.add(this.reading);
+    return a.list;
+  }
+  again() {
+    this.objs.forget();
+    for (const [n, a] of this.asks) {
+      const list = this.objs.find(n, a.sc).list;
+      if (list.length === a.list.length && list.every((o, i) => o.n === a.list[i].n && o.mix === a.list[i].mix)) continue;
+      a.list = list;
+      for (const r of a.by) this.enqueue(r);
+    }
+    for (const r of this.askers) this.enqueue(r);
+    for (const m of this.inner) for (const r of m.values()) this.fill(r);
+  }
+  valuesOf(o, k, sc) {
+    if (this.reading) this.askers.add(this.reading);
+    return this.quiet(() => this.objs.values(o, k, sc));
+  }
+  /** 一个对象的各个属性合起来可能是什么 */
+  inner = [/* @__PURE__ */ new Map(), /* @__PURE__ */ new Map()];
+  innerOf(a) {
+    const m = this.inner[a.mix ? 1 : 0];
+    let r = m.get(a.n);
+    if (!r) {
+      m.set(a.n, r = { loc: new Loc(), fed: /* @__PURE__ */ new Set(), a });
+      this.fill(r);
+    }
+    return r.loc;
+  }
+  fill(r) {
+    for (const s of this.quiet(() => this.objs.inside(r.a))) if (FLOWS.has(bare$1(s.n)?.type) && !r.fed.has(s.n)) {
+      r.fed.add(s.n);
+      this.enqueue({ loc: r.loc, src: s, queued: false });
+    }
+  }
+  /** 往 o[看不出来] 里放了东西 */
+  hold(o, sc, v) {
+    if (v.length) for (const a of this.look(o, sc)) this.pour(this.itemsOf(a.n), v);
+  }
+  /** o[看不出来] 可能是什么 */
+  held(o, sc, add) {
+    const some = this.read(this.anyItem).vals.size > 0;
+    for (const a of this.look(o, sc)) {
+      const l = some ? this.items.get(a.n) : void 0;
+      if (l) this.read(l).vals.forEach(add);
+      if (a.n.type !== "ArrayExpression" || a.n.synth || a.mix) this.read(this.innerOf(a)).vals.forEach((v) => add(v === "" ? "~" : v));
+    }
+  }
+  link() {
+    for (const s of this.sets) {
+      s.loc = this.resolve(s.name, s.sc).loc;
+      this.feed(s.loc, s.src);
+    }
+    const spoiled = new Set(this.spoiled.map((s) => this.resolve(s.name, s.sc).loc));
+    for (const l of spoiled) {
+      l.other = true;
+      l.readers?.forEach((r) => this.enqueue(r));
+    }
+    const stores = this.stores.slice(this.linked.stores), calls2 = this.calls.slice(this.linked.calls);
+    this.linked = { stores: this.stores.length, calls: this.calls.length };
+    for (const c of this.counts) {
+      const l = this.resolve(c.name, c.sc).loc;
+      l.counted = true;
+      if (c.add) l.adds.push(c.add);
+    }
+    for (const p of this.puts) {
+      const k = this.keyText(p.key, p.computed, p.sc);
+      if (k !== null) this.feed(this.field(k), p.src);
+    }
+    for (const s of stores) this.itemAt.set(s.at, s);
+    for (const c of calls2) this.itemAt.set(c.n, c);
+    for (const s of stores) if (s.value) {
+      const k = this.keyText(s.key, s.computed, s.sc);
+      if (k !== null && !isIndex(k)) this.field(k).defs.push(s.value);
+    }
+    for (const r of this.returns) {
+      const x = bare$1(r.src.n), last = x?.type === "SequenceExpression" ? bare$1(x.expressions[x.expressions.length - 1]) : x, l = last?.type === "Identifier" ? this.resolve(last.name, r.src.sc).loc : null, i = l ? r.fn.params.indexOf(l) : -1;
+      if (i < 0) {
+        this.feed(r.fn.ret, r.src, !!l && l.defs.length > 1);
+        continue;
+      }
+      r.fn.same.add(i);
+      r.fn.ret.defs.push(r.src);
+      for (const d of l.defs) this.feed(r.fn.ret, d, true);
+    }
+    for (const c of calls2) {
+      const v = this.unwrap(c), f = this.fns.get(v.f);
+      if (!f || !v.args || v.f.type !== "ArrowFunctionExpression" && (v.f.type !== "FunctionExpression" || v.f.id)) continue;
+      f.params.forEach((p, i) => {
+        p.other = spoiled.has(p);
+        if (v.args[i]) p.defs.push({ n: v.args[i], sc: c.sc });
+      });
+    }
+    for (const s of stores) if (s.value && !s.computed && bare$1(s.o)?.type === "Identifier" && GLOBAL_NAMES.has(bare$1(s.o).name)) {
+      const r = this.resolve(bare$1(s.o).name, s.sc);
+      if (r.global && !r.loc.defs.length) this.toGlobal(s, this.declare(s.key.name, this.root));
+    }
+    this.version++;
+    for (const c of calls2) if (c.n.type === "NewExpression") for (const f of this.fnsOf(this.unwrap(c).f, c.sc)) f.fn.built = true;
+    for (const list of [this.sets, this.spoiled, this.counts, this.puts, this.returns]) list.length = 0;
+  }
+  // ---- 算文字 ----
+  keyText(n, computed, sc) {
+    return computed ? this.textOf(n, sc) : n?.type === "Identifier" ? n.name : n?.type === "PrivateName" ? "#" : constantText(n);
+  }
+  textOf(n, sc, depth = 0) {
+    const x = bare$1(n);
+    if (!x || depth > 8) return null;
+    if (x.type === "FlowAt") return this.textOf(x.n, x.sc, depth);
+    const known = this.texts.get(x) ?? constantText(x);
+    if (known !== null && known !== void 0) return known;
+    const go = (y) => this.textOf(y, sc, depth + 1);
+    if (x.type === "TemplateLiteral") {
+      let s = "";
+      for (let i = 0; i < x.quasis.length; i++) {
+        s += x.quasis[i].value.cooked ?? "";
+        if (i < x.expressions.length) {
+          const e = go(x.expressions[i]);
+          if (e === null) return null;
+          s += e;
+        }
+      }
+      return s;
+    }
+    if (x.type === "BinaryExpression" && x.operator === "+") {
+      const a = go(x.left), b = a === null ? null : go(x.right);
+      return b === null ? null : a + b;
+    }
+    if (x.type === "SequenceExpression") return go(x.expressions[x.expressions.length - 1]);
+    if (x.type === "AssignmentExpression" && x.operator === "=") return go(x.right);
+    if (x.type === "Identifier") {
+      if (sc.withs.length) return null;
+      const l = this.resolve(x.name, sc).loc;
+      return l.defs.length === 1 && !l.other && !l.counted ? this.textOf(l.defs[0].n, l.defs[0].sc, depth + 1) : null;
+    }
+    if (isMember(x)) {
+      const v = this.inLiteral(x, sc);
+      return v ? go(v) : null;
+    }
+    return null;
+  }
+  /** [a, b][1]、({ k: v }).k：直接写着的那一个 */
+  inLiteral(x, sc) {
+    const o = bare$1(x.object), k = o?.type === "ArrayExpression" || o?.type === "ObjectExpression" ? this.keyText(x.property, x.computed, sc) : null;
+    if (k === null) return null;
+    if (o.type === "ArrayExpression") {
+      const e = isIndex(k) && !o.elements.some((y) => y?.type === "SpreadElement") ? o.elements[+k] : null;
+      return e ?? null;
+    }
+    const same = o.properties.filter((p) => p.type === "ObjectProperty" && this.keyText(p.key, p.computed, sc) === k);
+    return same.length === 1 && o.properties.every((p) => p.type === "ObjectProperty") ? same[0].value : null;
+  }
+  /** 一定是数字 */
+  numeric(n, sc, depth = 0) {
+    const x = bare$1(n);
+    if (!x || depth > 6) return false;
+    if (x.type === "FlowAt") return this.numeric(x.n, x.sc, depth);
+    if (x.type === "NumericLiteral" || x.type === "UpdateExpression") return true;
+    if (x.type === "UnaryExpression") return x.operator === "-" || x.operator === "+" || x.operator === "~";
+    if (x.type === "BinaryExpression") return x.operator === "+" ? this.numeric(x.left, sc, depth + 1) && this.numeric(x.right, sc, depth + 1) : /^(?:[-*/%|&^]|\*\*|<<|>>>?)$/.test(x.operator);
+    if (x.type === "AssignmentExpression") return x.operator === "=" ? this.numeric(x.right, sc, depth + 1) : !/^(?:\+|\|\||&&|\?\?)=$/.test(x.operator);
+    if (x.type === "ConditionalExpression") return this.numeric(x.consequent, sc, depth + 1) && this.numeric(x.alternate, sc, depth + 1);
+    if (x.type !== "Identifier") return false;
+    const l = this.resolve(x.name, sc).loc;
+    return l.defs.length > 0 && !l.other && [...l.defs, ...l.adds].every((d) => this.numeric(d.n, d.sc, depth + 1));
+  }
+  /** 属性名里已知的几段文字拼得成 names 里的某一个吗："jsonp" + n、c + "_" + time 都拼不成 eval */
+  couldBe(n, sc, names) {
+    let re;
+    try {
+      re = new RegExp("^(?:" + this.objs.shapeOf(n, sc) + ")$");
+    } catch {
+      return true;
+    }
+    for (const k of names) if (re.test(k)) return true;
+    return false;
+  }
+  // ---- 一个表达式可能是什么 ----
+  thisOf(sc) {
+    let f = sc.fn;
+    while (f?.arrow && !f.member) f = f.up;
+    return f ? this.read(f.self).vals : sc.root === this.root ? this.topThis : this.outer.flow.topThis;
+  }
+  vals(n, sc, out = []) {
+    const x = bare$1(n);
+    if (!x) return out;
+    const add = (v) => {
+      if (!out.includes(v)) out.push(v);
+    };
+    switch (x.type) {
+      case "FlowLoc":
+        this.read(x.loc).vals.forEach(add);
+        return out;
+      case "FlowAt":
+        return this.vals(x.n, x.sc, out);
+      case "ThisExpression":
+        this.thisOf(sc).forEach(add);
+        return out;
+      case "Identifier": {
+        if (x.name === "undefined") return out;
+        for (const w of this.objs.throughWith(x, sc)) this.vals(w.n, w.sc, out);
+        const r = this.resolve(x.name, sc);
+        r.loc.vals.forEach(add);
+        if (r.global) {
+          if (GLOBAL_NAMES.has(x.name) && (x.name === "window" || x.name === "globalThis" || !r.loc.defs.length)) add("");
+          else if (BUILTIN_ROOTS.has(x.name)) add(x.name);
+        }
+        return out;
+      }
+      case "AssignmentExpression":
+        if (x.operator !== "=") this.vals(x.left, sc, out);
+        return this.vals(x.right, sc, out);
+      case "LogicalExpression":
+        if (x.operator !== "&&") this.vals(x.left, sc, out);
+        return this.vals(x.right, sc, out);
+      case "ConditionalExpression":
+        this.vals(x.consequent, sc, out);
+        return this.vals(x.alternate, sc, out);
+      case "SequenceExpression":
+        return this.vals(x.expressions[x.expressions.length - 1], sc, out);
+      case "AwaitExpression":
+      case "YieldExpression":
+        return this.vals(x.argument, sc, out);
+      case "MemberExpression":
+      case "OptionalMemberExpression":
+      case "CallExpression":
+      case "OptionalCallExpression":
+      case "NewExpression": {
+        let had = this.memo.get(x);
+        if (!had) {
+          this.memo.set(x, had = []);
+          const mine = had, put = (v) => {
+            if (!mine.includes(v)) mine.push(v);
+          };
+          if (isMember(x)) this.ofMember(x, sc, mine, put);
+          else this.ofCall(x, sc, mine, put);
+        }
+        had.forEach(add);
+        return out;
+      }
+      default:
+        return out;
+    }
+  }
+  ofMember(x, sc, out, add) {
+    const direct = this.inLiteral(x, sc);
+    if (direct) {
+      this.vals(direct, sc, out);
+      return;
+    }
+    if (bare$1(x.object)?.type === "Identifier" && x.object.name === "arguments" && sc.fn) {
+      let f = sc.fn;
+      while (f?.arrow) f = f.up;
+      if (f) this.read(f.args).vals.forEach(add);
+      return;
+    }
+    const k = this.keyText(x.property, x.computed, sc), os = this.vals(x.object, sc);
+    if (k === "defaultView") {
+      add("");
+      return;
+    }
+    if (k === null || isIndex(k)) {
+      this.held(x.object, sc, add);
+      if (k === null && os.some(isGlobal)) {
+        let i = this.starOf.get(x);
+        if (i === void 0) {
+          i = this.stars.push({ n: x.property, sc }) - 1;
+          this.starOf.set(x, i);
+        }
+        add("?" + i);
+      }
+      return;
+    }
+    for (const p of os) {
+      if (isGlobal(p)) {
+        if (GLOBAL_NAMES.has(k)) add(p);
+        else if (BUILTIN_ROOTS.has(k)) add(k);
+        this.rootVar(k).vals.forEach((v) => add(v === "" ? p : v));
+        continue;
+      }
+      if (k === "__proto__") {
+        add(p.endsWith(".prototype") ? "Object.prototype" : "Function.prototype");
+        continue;
+      }
+      if (k === "constructor") {
+        add(p.endsWith(".prototype") ? p.slice(0, -10) : "Function");
+        continue;
+      }
+      if (p[0] === "?" ? p.split(".").length < 3 : followed(p, k)) add(p + "." + k);
+    }
+    if (this.read(this.field(k)).lost) for (const s of this.valuesOf(x.object, k, sc)) this.vals(s.n, s.sc).forEach(add);
+    if (k === "constructor" || k === "__proto__") for (const r of this.instance(x.object, sc)) add(k === "constructor" ? r : r + ".prototype");
+    if (os.length !== 1 || os[0] !== "") this.read(this.field(k)).vals.forEach((v) => add(v === "" ? "~" : v));
+  }
+  /** 写死的字符串、数组、函数（变量里的也算）：是哪个内置类型 */
+  instance(n, sc, depth = 0) {
+    const x = bare$1(n), r = INSTANCE[x?.type];
+    if (r) return [r];
+    return x?.type === "Identifier" && depth < 4 ? this.resolve(x.name, sc).loc.defs.slice(0, 10).flatMap((d) => this.instance(d.n, d.sc, depth + 1)) : [];
+  }
+  ofCall(x, sc, out, add) {
+    const c = this.callOf.get(x);
+    if (!c) return;
+    const v = this.unwrap(c), key = isMember(v.f) ? this.keyText(v.f.property, v.f.computed, sc) : null, first = v.args?.[0];
+    if (key === "bind") {
+      if ((v.args?.length ?? 0) < 2) this.vals(v.f.object, sc, out);
+      return;
+    }
+    if (key === "valueOf") this.vals(v.self, sc, out);
+    if (key !== null && PICKS.has(key)) this.held(v.self, sc, add);
+    for (const p of this.vals(v.f, sc)) {
+      if (SAME.has(p) && first) this.vals(first, sc, out);
+      else if ((p === "Object.getPrototypeOf" || p === "Reflect.getPrototypeOf") && first) this.ofMember(member(first, { type: "Identifier", name: "__proto__" }, false), sc, out, add);
+      else if (p === "Reflect.get" && first && v.args[1]) this.ofMember(member(first, v.args[1], true), sc, out, add);
+    }
+    if (x.type === "NewExpression") {
+      if (v.f.type === "Identifier" && v.f.name === "Proxy" && first) this.vals(first, sc, out);
+      return;
+    }
+    const maker = isCall(v.f) ? v.f.arguments : v.f.type === "SequenceExpression" || v.f.type === "Identifier" && v.f.name === "eval" || key === "eval" ? x.arguments : null;
+    if (maker?.length) {
+      const last = this.textOf(maker[maker.length - 1], sc);
+      if (last !== null && RETURNS_GLOBAL.test(last) && (!isCall(v.f) || /return/.test(last))) add("");
+    }
+    const made = this.made.get(x);
+    if (made?.called) this.read(made.fn.ret).vals.forEach(add);
+    let own = null;
+    const sure = (f) => (own ??= new Set(this.valuesOf(v.f.object, key, sc).flatMap((s) => this.look(s.n, s.sc)).map((o) => this.fns.get(o.n)))).has(f);
+    for (const f of this.fnsOf(v.f, sc)) {
+      this.read(f.fn.ret).vals.forEach((p) => {
+        if (key === null || !isRoot(p) || sure(f.fn)) add(p);
+      });
+      for (const i of f.fn.same) if (v.args?.[i - f.skip]) this.vals(v.args[i - f.skip], sc, out);
+    }
+  }
+  // ---- 调用 ----
+  unwrap(c) {
+    if (c.as && c.version === this.version) return c.as;
+    const sc = c.sc, open = (list) => {
+      const out = [];
+      for (const a of list) {
+        if (a.type !== "SpreadElement") {
+          out.push(a);
+          continue;
+        }
+        const inner = this.array(a.argument, sc);
+        if (!inner) return null;
+        out.push(...inner);
+      }
+      return out;
+    };
+    let f = bare$1(c.n.callee), args = open(c.n.arguments), more = args ? null : c.n.arguments.find((a) => a.type === "SpreadElement").argument, given = false;
+    let self = isMember(f) ? f.object : null;
+    for (let i = 0; i < 4; i++) {
+      const k = isMember(f) ? this.keyText(f.property, f.computed, sc) : null;
+      if (k === "call" && args) {
+        self = args[0] ?? null;
+        args = args.slice(1);
+        f = bare$1(f.object);
+        given = true;
+        continue;
+      }
+      if (k === "apply" && args) {
+        if (args.length >= 3 && bare$1(f.object)?.type === "Identifier" && this.vals(f.object, sc).includes("Reflect")) {
+          const [g, s, list2] = args;
+          f = bare$1(g);
+          self = s;
+          more = list2;
+          args = this.array(list2, sc);
+          given = true;
+          continue;
+        }
+        const list = args[1];
+        self = args[0] ?? null;
+        f = bare$1(f.object);
+        args = list ? this.array(list, sc) : [];
+        more = list;
+        given = true;
+        continue;
+      }
+      if (isCall(f) && isMember(bare$1(f.callee)) && this.keyText(bare$1(f.callee).property, bare$1(f.callee).computed, sc) === "bind") {
+        const bound = open(f.arguments);
+        self = bound?.[0] ?? null;
+        args = bound && args ? [...bound.slice(1), ...args] : null;
+        more ??= f.arguments[f.arguments.length - 1];
+        f = bare$1(bare$1(f.callee).object);
+        given = true;
+        continue;
+      }
+      break;
+    }
+    c.version = this.version;
+    return c.as = { f, self, given, args, more };
+  }
+  /** f(...list)、f.apply(o, list) 里 list 可能是哪几个数组：每一种的全部参数 */
+  spreads(c, v) {
+    const at2 = v.given ? -1 : c.n.arguments.findIndex((a) => a.type === "SpreadElement");
+    return this.objs.find(v.more, c.sc, true).list.filter((a) => a.n.type === "ArrayExpression" && !a.mix).slice(0, 20).map((a) => [...at2 > 0 ? c.n.arguments.slice(0, at2) : [], ...a.n.elements.filter(Boolean).map((e) => ({ type: "FlowAt", n: e.type === "SpreadElement" ? e.argument : e, sc: a.sc }))]);
+  }
+  /** 一个写死的数组的内容；看不出来：null */
+  array(n, sc) {
+    const x = bare$1(n);
+    if (x?.type === "ArrayExpression") return x.elements.every((e) => e && e.type !== "SpreadElement") ? x.elements : null;
+    if (x?.type === "Identifier") {
+      const l = this.resolve(x.name, sc).loc, d = l.defs[0];
+      if (l.defs.length === 1 && !l.other && d.sc === sc && bare$1(d.n)?.type === "ArrayExpression") return this.array(d.n, sc);
+    }
+    return null;
+  }
+  byName(k) {
+    let r = this.nameCache.get(k);
+    if (!r) {
+      this.nameCache.set(k, []);
+      r = (this.fields.get(k)?.defs ?? []).slice(0, 40).flatMap((s) => this.fnsOf(s.n, s.sc));
+      this.nameCache.set(k, r);
+    }
+    return r;
+  }
+  fnsOf(n, sc, seen = /* @__PURE__ */ new Set()) {
+    const x = bare$1(n);
+    if (!x || seen.has(x) || seen.size > 60) return [];
+    const top = seen.size === 0, had = this.fnCache.get(x);
+    if (had && had.version === this.version) return had.out;
+    seen.add(x);
+    const go = (y, s = sc) => this.fnsOf(y, s, seen);
+    let out = [];
+    const own = this.fns.get(x) ?? (x.type.startsWith("Class") || /Function|Method/.test(x.type) ? this.outer?.flow.fns.get(x) : void 0);
+    if (own) out = [{ fn: own, skip: 0 }];
+    else if (x.type === "FlowAt") out = go(x.n, x.sc);
+    else if (x.type === "Identifier") out = [...this.objs.throughWith(x, sc), ...this.resolve(x.name, sc).loc.defs].flatMap((d) => go(d.n, d.sc));
+    else if (isMember(x)) {
+      const d = this.inLiteral(x, sc), k = this.keyText(x.property, x.computed, sc);
+      if (d) out = go(d);
+      else if (k !== null && !isIndex(k)) {
+        out = this.byName(k);
+        if (this.vals(x.object, sc).some(isGlobal)) out = [...out, ...this.rootVar(k).defs.flatMap((s) => go(s.n, s.sc))];
+      }
+    } else if (x.type === "AssignmentExpression") out = go(x.right);
+    else if (x.type === "LogicalExpression") out = [...go(x.left), ...go(x.right)];
+    else if (x.type === "ConditionalExpression") out = [...go(x.consequent), ...go(x.alternate)];
+    else if (x.type === "SequenceExpression") out = go(x.expressions[x.expressions.length - 1]);
+    else if (isCall(x) && x.type !== "NewExpression") {
+      const made = this.made.get(x), c = this.callOf.get(x);
+      if (made && !made.called) out = [{ fn: made.fn, skip: 0 }];
+      else if (c) {
+        const v = this.unwrap(c);
+        if (isMember(v.f) && this.keyText(v.f.property, v.f.computed, sc) === "bind") out = go(v.f.object).map((f) => ({ fn: f.fn, skip: f.skip + Math.max(0, (v.args?.length ?? 1) - 1) }));
+        else out = go(v.f).flatMap((f) => f.fn.ret.defs.flatMap((d) => go(d.n, d.sc)));
+      }
+    } else if (x.type === "NewExpression") {
+      const made = this.made.get(x);
+      if (made) out = [{ fn: made.fn, skip: 0 }];
+    }
+    if (out.length > 1) out = out.filter((f, i) => out.findIndex((g) => g.fn === f.fn && g.skip === f.skip) === i).slice(0, 64);
+    if (top) this.fnCache.set(x, { version: this.version, out });
+    return out;
+  }
+  // ---- 反复算到不再变 ----
+  /** 多了几种可能；真多了的，用到它的语句重新排队 */
+  pour(into, from) {
+    let more = false;
+    for (const v of from) if (into.narrow === true && isRoot(v)) {
+      if (!into.lost) into.lost = more = true;
+    } else if (v[0] !== "?" && !into.vals.has(v) && !(v === "~" && (into.narrow || into.vals.has("")))) {
+      into.vals.add(v);
+      more = true;
+      if (into.asked && !isGlobal(v)) this.stale = true;
+    }
+    if (!more) return;
+    into.readers?.forEach((r) => this.enqueue(r));
+    if (!this.anyItem.vals.size && this.isItems.has(into)) {
+      this.anyItem.vals.add("");
+      this.anyItem.readers?.forEach((r) => this.enqueue(r));
+    }
+  }
+  enqueue(r) {
+    if (!r.queued) {
+      r.queued = true;
+      this.queue.push(r);
+    }
+  }
+  solve() {
+    this.nameCache.clear();
+    const add = (list, from) => {
+      for (let i = from; i < list.length; i++) this.enqueue(list[i]);
+    };
+    add(this.flows, this.done.flows);
+    add(this.stores, this.done.stores);
+    add(this.calls, this.done.calls);
+    this.done = { flows: this.flows.length, stores: this.stores.length, calls: this.calls.length };
+    let left = (this.flows.length + this.stores.length + this.calls.length) * 30 + 1e5;
+    for (let i = 0, round = 0; ; i++) {
+      if (i >= this.queue.length) {
+        if (!this.stale || ++round > 6) break;
+        this.stale = false;
+        i = -1;
+        this.queue.length = 0;
+        this.memo.clear();
+        this.reading = null;
+        this.again();
+        if (!this.queue.length) break;
+        continue;
+      }
+      if (--left < 0) {
+        this.tired = true;
+        break;
+      }
+      const it = this.queue[i];
+      it.queued = false;
+      this.reading = it;
+      this.memo.clear();
+      if (it.loc) {
+        const v = this.vals(it.src.n, it.src.sc);
+        this.pour(it.loc, it.maybe ? v.filter((p) => !isGlobal(p)) : v);
+      } else if ("value" in it) {
+        if (it.value) this.store(it);
+      } else this.invoke(it);
+      if (i > 5e4) {
+        this.queue.splice(0, i + 1);
+        i = -1;
+      }
+    }
+    this.queue.length = 0;
+    this.reading = null;
+    this.memo.clear();
+  }
+  /** o.k = v */
+  store(s) {
+    const v = this.vals(s.value.n, s.value.sc), key = this.keyText(s.key, s.computed, s.sc);
+    if (v.length) if (key === null || isIndex(key)) this.hold(s.o, s.sc, v);
+    else {
+      this.pour(this.field(key), v);
+      if (v.some(isRoot)) {
+        const l2 = this.lostStores.get(key);
+        if (!l2?.includes(s)) {
+          if (l2) l2.push(s);
+          else this.lostStores.set(key, [s]);
+          this.lose(key);
+        }
+      }
+    }
+    if (key === null || s.global && !v.length || !this.vals(s.o, s.sc).some(isGlobal)) return;
+    const l = this.declare(key, this.root);
+    if (!s.global) this.toGlobal(s, l);
+    this.pour(l, v);
+  }
+  /** window.k = v：最外层的 k 多了一个来源 */
+  toGlobal(s, l) {
+    s.global = true;
+    l.defs.push(s.value);
+    this.version++;
+    this.stale = true;
+    this.nameCache.clear();
+    l.readers?.forEach((r) => this.enqueue(r));
+  }
+  called(fn, call, skip, bind) {
+    const had = fn.callers?.get(call);
+    if (fn.crowded || had && had.skip === skip) return;
+    if (had || (fn.callers?.size ?? 0) >= 40) fn.crowded = true;
+    else (fn.callers ??= /* @__PURE__ */ new Map()).set(call, { call, skip, bind });
+    if (fn.asked) this.stale = true;
+  }
+  /** Object.defineProperty(o, k, { value: v }) 当成 o[k] = v；Object.assign(o, p) 里的也到了 o 里；描述符的 value */
+  note(c, args) {
+    const paths = this.vals(this.unwrap(c).f, c.sc), sc = c.sc;
+    if (paths.includes("Object.getOwnPropertyDescriptor") || paths.includes("Reflect.getOwnPropertyDescriptor")) {
+      c.noted = true;
+      this.lose("value");
+      return;
+    }
+    if (paths.includes("Object.assign")) {
+      c.noted = true;
+      for (const a of args.slice(1)) this.merges.push({ to: { n: args[0], sc }, from: { n: a, sc } });
+      for (const k of this.lostStores.keys()) this.lose(k);
+      return;
+    }
+    if (args.length < 3 || !paths.some((p) => BY_KEY.has(p) && p !== "Reflect.deleteProperty")) return;
+    c.noted = true;
+    const s = { o: args[0], key: args[1], computed: true, sc, at: c.n, value: { n: paths.includes("Reflect.set") ? args[2] : member(args[2], { type: "Identifier", name: "value" }, false), sc }, keeps: false, global: false, queued: false };
+    this.defined.push(s);
+    this.enqueue(s);
+  }
+  invoke(c) {
+    const v = this.unwrap(c), sc = c.sc, made = c.n.type === "NewExpression", key = isMember(v.f) ? this.keyText(v.f.property, v.f.computed, sc) : null;
+    const bind = key === "bind", targets = this.fnsOf(bind ? v.f.object : v.f, sc), args = bind ? v.args?.slice(1) ?? null : v.args, self = bind ? v.args?.[0] : v.self;
+    if (targets.length) {
+      const values = args?.map((a) => this.vals(a, sc)), inside2 = [];
+      if (!args) this.held(v.more, sc, (p) => {
+        inside2.push(p);
+      });
+      const rest = args ? [] : [...this.vals(v.more, sc), ...inside2, ...bare$1(v.more)?.name === "arguments" && sc.fn ? this.read(sc.fn.args).vals : []];
+      const own = made ? [] : !self || bare$1(self)?.type === "NullLiteral" || bare$1(self)?.name === "undefined" ? [""] : this.vals(self, sc);
+      for (const { fn, skip } of targets) {
+        this.called(fn, c, skip, bind);
+        if (values) values.forEach((a, i) => {
+          if (!a.length) return;
+          this.pour(fn.args, a);
+          const p = fn.params[i + skip];
+          if (p) this.pour(p, bare$1(args[i])?.type === "Identifier" ? a.filter((v2) => v2 !== "~") : a);
+        });
+        else {
+          this.pour(fn.args, rest);
+          for (const p of fn.params) if (p) this.pour(p, rest);
+        }
+        if (!fn.arrow && !fn.member && !made) this.pour(fn.self, fn.built ? [...own].filter((p) => !isGlobal(p)) : own);
+      }
+      return;
+    }
+    if (args && args.length > 1 && !c.noted) this.note(c, args);
+    if ((key === "push" || key === "unshift" || key === "set") && args) for (const a of args) this.hold(self, sc, this.vals(a, sc));
+    if (args?.some((a) => {
+      const y = bare$1(a)?.type;
+      return y === "FunctionExpression" || y === "ArrowFunctionExpression" || y === "Identifier";
+    })) {
+      const given = /* @__PURE__ */ new Set();
+      if (key !== null && key !== "then") this.held(self, sc, (p) => given.add(p));
+      for (const a of args) this.vals(a, sc).forEach((p) => given.add(p));
+      const list = [...given];
+      if (list.length) {
+        for (const a of args) for (const { fn } of this.fnsOf(a, sc)) for (const p of fn.params) if (p) this.pour(p, list);
+      }
+    }
+  }
+  /** 这个名字是最外层的吗（eval 里的函数声明同时放在它自己的块里） */
+  atTop(name, sc) {
+    const r = this.resolve(name, sc);
+    return r.global || r.loc === this.root.vars.get(name);
+  }
+  // ---- 改写了什么 ----
+  /** 上一次请解释器算属性名的时候，知道多少处改写 */
+  blocked = -1;
+  settle() {
+    const { evaluate } = this;
+    for (let i = 0; i < 8; i++) {
+      this.solve();
+      this.record();
+      const paths = new Map(this.written.map((w) => [w.path.join("."), w.path]));
+      if (this.texts.size && this.blocked >= 0 && paths.size > this.blocked && i < 6) {
+        this.texts.clear();
+        this.asked.clear();
+        this.version++;
+        this.blocked = -1;
+        this.record();
+      }
+      const asks = !evaluate ? [] : this.doubts.filter((d) => d.key && !d.sc.pos && !bare$1(d.key).type.startsWith("Flow") && !this.asked.has(bare$1(d.key)));
+      if (!asks.length) return;
+      this.blocked = paths.size;
+      const got = evaluate(asks.map((d) => ({ n: bare$1(d.key), at: d.at })), [...paths.values()]);
+      let more = false;
+      asks.forEach((d, k) => {
+        this.asked.add(bare$1(d.key));
+        const s = got[k];
+        if (s !== null) {
+          this.texts.set(bare$1(d.key), s);
+          more = true;
+          const it = this.itemAt.get(d.at);
+          if (it) this.enqueue(it);
+        }
+      });
+      if (!more) return;
+      this.version++;
+    }
+  }
+  record() {
+    this.objs.forget();
+    this.record1();
+  }
+  record1() {
+    this.written = [];
+    this.touched = [];
+    this.doubts = [];
+    const add = (path, from) => {
+      if (path.length === 1) this.touched.push({ name: path[0], from });
+      if (path.length === 1 ? BUILTIN_NAMES.has(path[0]) : BUILTIN_ROOTS.has(path[0])) this.written.push({ path, from });
+    };
+    for (const x of this.names) if (BUILTIN_NAMES.has(x.name) && this.atTop(x.name, x.sc)) add([x.name], x.sc.from);
+    const touch = (o, key, k, sc, at2, keeps = false, ksc = sc) => {
+      let known = false;
+      const doubt = (what, node, s) => {
+        this.doubts.push({ what, key: node, sc: s, at: at2 });
+      };
+      for (const p of this.vals(o, sc)) {
+        if (isGlobal(p)) {
+          known = true;
+          if (k !== null) add([k], sc.from);
+          else if (!keeps && (!key || this.couldBe(key, ksc, BUILTIN_NAMES))) doubt("window", key, ksc);
+          continue;
+        }
+        if (p[0] === "?") {
+          const [id2, ...rest] = p.slice(1).split("."), star = this.stars[+id2], deep = rest[0] === "prototype";
+          if (keeps || rest.length > 1 || rest.length === 1 && !deep || k !== null && !(deep ? METHODS : STATICS).has(k) && !BUILTIN_NAMES.has(k)) continue;
+          if (this.couldBe(star.n, star.sc, ROOTS_AND_GLOBALS)) doubt("window", star.n, star.sc);
+          continue;
+        }
+        const segs = p.split(".");
+        if (k !== null) add([...segs, k], sc.from);
+        else if (!keeps && (segs.length === 1 || segs.length === 2 && segs[1] === "prototype") && (!key || this.couldBe(key, ksc, segs.length === 1 ? STATICS : METHODS))) doubt(p, key, ksc);
+      }
+      if (!known && k !== null && BUILTIN_NAMES.has(k) && !this.ordinary(o, sc)) add([k], sc.from);
+    };
+    for (const s of this.stores) touch(s.o, s.key, this.keyText(s.key, s.computed, s.sc), s.sc, s.at, s.keeps);
+    const spread = (o, from, sc, osc, at2, seen = /* @__PURE__ */ new Set()) => {
+      const { list, partial } = this.objs.find(from, sc, true);
+      if (partial) touch(o, null, null, osc, at2);
+      for (const a of list) {
+        if (seen.has(a.n)) continue;
+        seen.add(a.n);
+        const { keys, from: more } = this.objs.keysIn(a);
+        for (const q of keys) touch(o, q.key, this.keyText(q.key, q.computed, q.sc), osc, q.at && (q.computed || !/^Object/.test(q.at.type)) ? q.at : at2, false, q.sc);
+        for (const s of more) spread(o, s.n, s.sc, osc, at2, seen);
+      }
+    };
+    for (const c of this.calls) {
+      if (c.n.type === "NewExpression") continue;
+      const v = this.unwrap(c), sc = c.sc, paths = this.vals(v.f, sc), args = v.args && bare$1(v.args[0])?.type === "BooleanLiteral" ? v.args.slice(1) : v.args;
+      const key = isMember(v.f) ? this.keyText(v.f.property, v.f.computed, sc) : v.f.type === "Identifier" ? v.f.name : null;
+      const byKey = paths.some((p) => BY_KEY.has(p)), byObject = paths.some((p) => BY_OBJECT.has(p));
+      if (key === "__defineGetter__" || key === "__defineSetter__" || paths.some((p) => /\.__define[GS]etter__$/.test(p))) {
+        if (args?.[0]) touch(v.self ?? { type: "ThisExpression" }, args[0], this.textOf(args[0], sc), sc, c.n);
+        else if (!args) touch(v.self, null, null, sc, c.n);
+        continue;
+      }
+      if (key === "bind") {
+        const inner = this.vals(v.f.object, sc);
+        if (args && args.length > 1 && inner.some((p) => BY_KEY.has(p) || BY_OBJECT.has(p))) touch(args[1], null, null, sc, c.n);
+        continue;
+      }
+      if (!byKey && !byObject && this.fnsOf(v.f, sc).length) continue;
+      const named = key !== null && !byKey && !byObject;
+      const lists = args ? [args] : byKey || byObject || named && (NAMED_KEY.has(key) || NAMED_OBJECT.has(key)) ? this.spreads(c, v) : [];
+      const inside2 = () => {
+        const out = this.vals(v.more, sc).slice();
+        this.held(v.more, sc, (p) => {
+          out.push(p);
+        });
+        return out;
+      };
+      if (byKey || named && NAMED_KEY.has(key) && (key !== "set" || !args || args.length > 2)) {
+        for (const l of lists) if (l[1]) touch(l[0], l[1], this.textOf(l[1], sc), sc, c.n);
+        if (!args && !lists.length && inside2().some(isGlobal)) this.doubts.push({ what: "window", key: null, sc, at: c.n });
+        continue;
+      }
+      if (byObject || named && NAMED_OBJECT.has(key)) {
+        for (const l of lists) if (this.vals(l[0], sc).length) for (const a of l.slice(1)) spread(l[0], a, sc, sc, c.n);
+        if (!args) {
+          const to = v.given ? null : c.n.arguments[0];
+          if (to && to.type !== "SpreadElement" ? this.objs.find(v.more, sc, true).partial && this.vals(to, sc).length : !lists.length && inside2().some(isGlobal)) this.doubts.push({ what: "window", key: null, sc, at: c.n });
+        }
+        continue;
+      }
+      if (args && (key === null || v.given || v.f.type === "Identifier") && !paths.some((p) => !isGlobal(p))) for (const a of args.slice(1)) {
+        const s = this.textOf(a, sc);
+        if (s !== null && BUILTIN_NAMES.has(s)) add([s], sc.from);
+      }
+    }
+  }
+  /** 看得出来是脚本自己造的对象、函数：lodash.escape = …、var o = {}; o.eval = … */
+  ordinary(n, sc, depth = 0) {
+    const x = bare$1(n);
+    if (!x || depth > 6) return false;
+    if (INSTANCE[x.type] || x.type === "NewExpression") return true;
+    if (x.type !== "Identifier") return false;
+    const l = this.resolve(x.name, sc).loc;
+    return l.defs.length > 0 && !l.other && !l.vals.size && l.defs.every((d) => this.ordinary(d.n, d.sc, depth + 1));
+  }
+}
+function keepsOld(n) {
+  let v = bare$1(n.right);
+  while (v?.type === "AssignmentExpression" && v.operator === "=") v = bare$1(v.right);
+  return v?.type === "LogicalExpression" && (v.operator === "||" || v.operator === "??") && libExports.isNodesEquivalent(bare$1(v.left), bare$1(n.left));
+}
+function shadowedIn(program) {
+  const out = /* @__PURE__ */ new Set(), add = (n) => {
+    for (const k of Object.keys(libExports.getBindingIdentifiers(n))) if (BUILTIN_NAMES.has(k)) out.add(k);
+  };
+  walk$1(program, (n) => {
+    if ((n.type === "VariableDeclarator" || n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) add(n.id);
+    if (libExports.isFunction(n)) n.params.forEach((p) => add(p));
+    if (n.type === "AssignmentExpression" && n.left.type === "Identifier") add(n.left);
+  });
+  return [...out].map((k) => [k]);
+}
+const cache$1 = /* @__PURE__ */ new WeakMap();
+function look(root, skip = null) {
+  const had = skip ? void 0 : cache$1.get(root);
+  if (had) return had;
+  const out = { ids: /* @__PURE__ */ new Set(), props: /* @__PURE__ */ new Set(), strings: /* @__PURE__ */ new Set(), evals: false };
+  const visit = (n) => {
+    if (!n || n === skip) return;
+    if (n.type === "Identifier") {
+      out.ids.add(n.name);
+      return;
+    }
+    if (n.type === "StringLiteral") {
+      if (n.value.length < 200) out.strings.add(n.value);
+      return;
+    }
+    if (n.type === "TemplateLiteral" || n.type === "BinaryExpression" || n.type === "TaggedTemplateExpression") {
+      const s = constantText(n);
+      if (s !== null && s.length < 200) out.strings.add(s);
+    }
+    if (n.type === "WithStatement" || n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name === "eval") out.evals = true;
+    const plainKey = (libExports.isMemberExpression(n) || libExports.isOptionalMemberExpression(n)) && !n.computed ? "property" : (libExports.isObjectMember(n) || libExports.isClassProperty(n) || libExports.isClassMethod(n)) && !n.computed && !(libExports.isObjectProperty(n) && n.shorthand) ? "key" : null;
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const c = n[k];
+      if (k === plainKey) {
+        if (libExports.isIdentifier(c)) out.props.add(c.name);
+        else if (libExports.isStringLiteral(c)) out.props.add(c.value);
+        continue;
+      }
+      if (Array.isArray(c)) c.forEach(visit);
+      else visit(c);
+    }
+  };
+  visit(root);
+  if (!skip) cache$1.set(root, out);
+  return out;
+}
+function calls(root) {
+  let hit = false;
+  const visit = (n) => {
+    if (!n || hit || libExports.isFunction(n)) return;
+    if (libExports.isCallExpression(n) || libExports.isNewExpression(n) || libExports.isOptionalCallExpression(n) || libExports.isTaggedTemplateExpression(n) || libExports.isAwaitExpression(n) || libExports.isYieldExpression(n)) {
+      hit = true;
+      return;
+    }
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const c = n[k];
+      if (Array.isArray(c)) c.forEach(visit);
+      else visit(c);
+    }
+  };
+  visit(root);
+  return hit;
+}
+const deletes = (root, names) => someNode(root, (n) => {
+  if (n.type !== "UnaryExpression" || n.operator !== "delete") return false;
+  let x = n.argument;
+  while (x.type === "ParenthesizedExpression") x = x.expression;
+  return names.includes(libExports.isMemberExpression(x) ? (x.computed ? constantText(x.property) : libExports.isIdentifier(x.property) ? x.property.name : null) ?? "" : x.name);
+});
+function hoistTrouble({ vars, fns, parents, stmt, proven, known, code, flow }) {
+  const names = [...vars, ...fns];
+  if (!names.length) return null;
+  const holder = [...parents].reverse().find((n) => libExports.isFunction(n) || libExports.isProgram(n));
+  const top = libExports.isProgram(holder), list = libExports.isProgram(holder) ? holder.body : libExports.isBlockStatement(holder.body) ? holder.body.body : [];
+  const early = (k2) => "里面声明的 " + k2 + " 展开以后会提前到开头，别处的代码看得出来";
+  const gone = "里面声明的 " + names[0] + " 后来会被 delete，直接写出来的声明删不掉";
+  if (deletes(code, names) || !top && deletes(holder, names)) return gone;
+  if (!list.includes(stmt)) {
+    if (top) return "写在条件、循环或者块里，" + early(names[0]);
+    const rest = look(holder, stmt), k2 = names.find((x) => rest.ids.has(x));
+    return k2 ? early(k2) : rest.evals ? "同一个函数里还有别的 eval，" + early(names[0]) : null;
+  }
+  const at2 = list.indexOf(stmt);
+  const before = [...top ? [] : holder.params, ...list.slice(0, at2).filter((s) => !libExports.isFunctionDeclaration(s)).map((s) => known.get(s) ?? s)];
+  const ran = !proven && before.some(calls), seen = before.map((n) => look(n));
+  if (!proven && seen.some((s) => s.evals)) return "前面还有没解开的 eval，" + early(names[0]);
+  for (const k2 of names) {
+    const isFn2 = fns.has(k2);
+    if (seen.some((s) => s.ids.has(k2)) && !(proven && top && !isFn2)) return early(k2);
+    if (top && seen.some((s) => s.strings.has(k2) || isFn2 && s.props.has(k2))) return early(k2);
+  }
+  if (top) {
+    const inside2 = (n, s) => n.start >= s.start && n.end <= s.end;
+    for (const o of flow().observers(new Set(names), fns)) {
+      if (o.always) return gone;
+      if (!proven && list.some((s, i) => (libExports.isFunctionDeclaration(s) ? ran : i < at2) && inside2(o.at, s))) return "前面查过 window 上有哪些属性，" + early(names[0]);
+    }
+  }
+  if (!ran) return null;
+  const later = list.filter((s) => libExports.isFunctionDeclaration(s)).map((s) => look(s)), k = names.find((x) => later.some((s) => s.ids.has(x)));
+  if (k) return early(k);
+  const f = [...fns][0];
+  return top && f ? "前面执行过别的代码，" + early(f) : null;
+}
+const MAX_LAYERS = 10;
+const TOTAL_MS = 8e3;
+const unpackLimit = { ms: TOTAL_MS };
+const tried = /* @__PURE__ */ new Set();
+const END = "*/";
+const LATE = "时间不够：这份脚本太大或者电脑正忙，从这里开始没有看";
+const hinted = (source) => /\beval\b|\bFunction\b|\bconstructor\b|~\[\]|ﾟ/.test(source);
+const cache = /* @__PURE__ */ new Map();
+function unpackScript(source, ast, verified) {
+  if (!hinted(source) && !isJsfuck(source)) return null;
+  const key = [...verified ?? []].join() + "\n" + source, had = cache.get(key);
+  if (had !== void 0) return had;
+  const u = new Unpacker(Date.now() + unpackLimit.ms, 0, verified ?? /* @__PURE__ */ new Set()), out = u.run(source, ast ?? null);
+  if (u.late && !tried.has(key)) {
+    if (tried.size >= 6) tried.clear();
+    tried.add(key);
+    return out;
+  }
+  if (cache.size >= 6) cache.delete(cache.keys().next().value);
+  cache.set(key, out);
+  return out;
+}
+function reasonOf(e) {
+  if (e instanceof Bail2) return e.message;
+  if (e instanceof Thrown) return "算到一半代码自己报错了" + (e.value instanceof Obj && typeof e.value.props.get("message") === "string" ? "：" + String(e.value.props.get("message")).slice(0, 100) : "");
+  if (e instanceof RangeError && /call stack/i.test(e.message)) return "嵌套太深";
+  throw e;
+}
+const bare = (n) => {
+  let x = n;
+  while (libExports.isParenthesizedExpression(x)) x = x.expression;
+  return x;
+};
+const keyName = (n) => n.computed ? libExports.isStringLiteral(n.property) ? n.property.value : null : libExports.isIdentifier(n.property) ? n.property.name : null;
+function isEvalCallee(n) {
+  const c = bare(n);
+  if (libExports.isIdentifier(c, { name: "eval" })) return true;
+  if (libExports.isSequenceExpression(c)) return isEvalCallee(c.expressions[c.expressions.length - 1]);
+  return libExports.isMemberExpression(c) && keyName(c) === "eval" && libExports.isIdentifier(c.object) && GLOBAL_NAMES.has(c.object.name);
+}
+function readable(n, source, verified) {
+  const x = bare(n);
+  if (libExports.isTemplateLiteral(x)) return x.expressions.length === 0;
+  if (!libExports.isStringLiteral(x)) return false;
+  if (verified.has(x.start + ":" + x.end)) return false;
+  const raw = source.slice(x.start ?? 0, x.end ?? 0), escapes = raw.match(/\\x[\da-fA-F]{2}|\\u[\da-fA-F]{4}|\\[0-7]{2,3}/g);
+  return !escapes || escapes.join("").length * 2 < raw.length;
+}
+function declaredIn(body) {
+  const out = { vars: /* @__PURE__ */ new Set(), fns: /* @__PURE__ */ new Set(), lexical: /* @__PURE__ */ new Set() };
+  for (const s of body) {
+    if (libExports.isFunctionDeclaration(s) && s.id) out.fns.add(s.id.name);
+    else if (libExports.isClassDeclaration(s) && s.id) out.lexical.add(s.id.name);
+    else if (libExports.isVariableDeclaration(s) && s.kind !== "var") for (const k of Object.keys(libExports.getBindingIdentifiers(s))) out.lexical.add(k);
+  }
+  const visit = (n) => {
+    if (!n || libExports.isExpression(n) || libExports.isFunction(n) || libExports.isClass(n)) return;
+    if (libExports.isVariableDeclaration(n) && n.kind === "var") for (const k of Object.keys(libExports.getBindingIdentifiers(n))) out.vars.add(k);
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const c = n[k];
+      if (Array.isArray(c)) c.forEach(visit);
+      else visit(c);
+    }
+  };
+  body.forEach(visit);
+  return out;
+}
+function namesIn(n) {
+  const out = /* @__PURE__ */ new Set();
+  const visit = (x) => {
+    if (!x) return;
+    if (libExports.isIdentifier(x)) {
+      out.add(x.name);
+      return;
+    }
+    for (const k of libExports.VISITOR_KEYS[x.type] ?? []) {
+      if ((libExports.isMemberExpression(x) || libExports.isOptionalMemberExpression(x)) && k === "property" && !x.computed || libExports.isObjectProperty(x) && k === "key" && !x.computed && !x.shorthand) continue;
+      const c = x[k];
+      if (Array.isArray(c)) c.forEach(visit);
+      else visit(c);
+    }
+  };
+  visit(n);
+  return out;
+}
+function usesOwn(body) {
+  const out = { self: false, args: false, returns: false, meta: false };
+  const visit = (n) => {
+    if (!n || libExports.isFunction(n) && !libExports.isArrowFunctionExpression(n)) return;
+    if (libExports.isThisExpression(n) || libExports.isMetaProperty(n)) out.self = true;
+    if (libExports.isSuper(n) || libExports.isMetaProperty(n)) out.meta = true;
+    if (libExports.isIdentifier(n, { name: "arguments" })) out.args = true;
+    if (libExports.isReturnStatement(n)) out.returns = true;
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const c = n[k];
+      if (Array.isArray(c)) c.forEach(visit);
+      else visit(c);
+    }
+  };
+  body.forEach(visit);
+  return out;
+}
+class Unpacker {
+  /** outside：外面几层改写过的内置功能，里面执行的时候已经不是原来的了；outsideUnsure：外面有说不准改了谁的写法 */
+  constructor(deadline, depth, verified, outside = [], outsideUnsure = "", around = null) {
+    this.deadline = deadline;
+    this.depth = depth;
+    this.verified = verified;
+    this.outside = outside;
+    this.outsideUnsure = outsideUnsure;
+    this.around = around;
+  }
+  rejected = [];
+  /** 全局对象流到了哪里、这份代码改写过哪些内置功能：第一次要用的时候才走一遍 */
+  own = null;
+  /** 逐处解出来的内容：第一遍解完才知道，知道以后放在一起再算一遍 */
+  attached = [];
+  /** 每一处解的时候知道多少处改写：后来变多了的要重新看 */
+  seen = /* @__PURE__ */ new Map();
+  stateOf(flow, node) {
+    const o = flow.overrides(node);
+    return [o.paths.length, o.globals.size, o.unsure].join();
+  }
+  /** 从头执行解出来的那一处 */
+  whole = [];
+  hoisted = false;
+  /** 时间到了，后面的没有看 */
+  late = false;
+  /** 已经解开的 eval 语句，里面是什么代码 */
+  known = /* @__PURE__ */ new Map();
+  /** source：和 ast 的位置对得上的源码；对不上（长加法改写过）时为空 */
+  changed(ast, source) {
+    if (this.own) return this.own;
+    this.own = new GlobalFlow(ast, this.around, source === null ? void 0 : (asks, blocked) => {
+      const m = this.interp(this.left, [...this.outside, ...blocked]), table = /* @__PURE__ */ new Map(), out = asks.map(() => null), at2 = new Set(asks.map((a) => a.at));
+      const enter = (p) => asks.forEach((a, i) => {
+        if (a.at !== p.node) return;
+        try {
+          const v = m.evaluate(a.n, new Lookup(m, source, p, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set(), table).envAt(p.scope), source);
+          if (typeof v === "string" || typeof v === "number") out[i] = String(v);
+        } catch (e) {
+          reasonOf(e);
+        }
+      });
+      traverseWhere(ast, (n) => at2.has(n), { enter(p) {
+        if (at2.has(p.node)) enter(p);
+      } });
+      return out;
+    });
+    if (this.whole.length) this.own.attach(this.whole);
+    return this.own;
+  }
+  interp(ms, blocked) {
+    const m = new Interp({ ms });
+    for (const p of blocked) m.forbid(p);
+    return m;
+  }
+  get left() {
+    return Math.max(50, this.deadline - Date.now());
+  }
+  run(source, given) {
+    if (isJsfuck(source)) return this.jsfuck(source);
+    let ast = given, flat2 = null;
+    if (!ast) {
+      try {
+        ast = parseCode(source);
+      } catch (e) {
+        if (!/call stack/i.test(String(e?.message))) return null;
+      }
+    }
+    if (!ast) {
+      flat2 = flattenLongSums(source);
+      if (!flat2) return null;
+      try {
+        ast = parseCode(flat2.code);
+      } catch {
+        return null;
+      }
+    }
+    const splices = [], sites = [];
+    const text = flat2 ? flat2.code : source, back = flat2 ? flat2.toOriginal : (p) => p;
+    const whole = this.wholeProgram(ast, text, !flat2);
+    if (whole) {
+      sites.push({ ...whole.site, start: back(whole.site.start), end: back(whole.site.end) });
+      for (const s of whole.splices) splices.push({ ...s, start: back(s.start), end: back(s.end) });
+    }
+    if (this.whole.length) this.own?.attach(this.whole);
+    if (!flat2) {
+      const had = { sites: sites.slice(), splices: splices.slice(), rejected: this.rejected.slice() };
+      this.eachSite(ast, source, sites, splices);
+      if (this.own && this.attached.length + this.whole.length > 1) {
+        const flow = this.own;
+        flow.attach(this.attached);
+        if (this.attached.some((a) => this.seen.get(a.node) !== this.stateOf(flow, a.node)) || this.hoisted && flow.crossed) {
+          sites.splice(0, sites.length, ...had.sites);
+          splices.splice(0, splices.length, ...had.splices);
+          this.rejected.splice(0, this.rejected.length, ...had.rejected);
+          this.eachSite(ast, source, sites, splices);
+        }
+      }
+    }
+    if (!sites.length && !this.rejected.length) return null;
+    splices.sort((a, b) => a.start - b.start || a.end - b.end);
+    let code = "", at2 = 0;
+    for (const s of splices) {
+      code += source.slice(at2, s.start) + s.replaced;
+      at2 = s.end;
+    }
+    return { code: code + source.slice(at2), splices, sites, rejected: this.rejected.map((r) => ({ ...r, start: back(r.start) })) };
+  }
+  /** 交出来的代码里可能还有一层 */
+  deeper(over, ast, source, noted) {
+    const { code, node } = over, none = { code, layers: 0, kinds: [], hidden: [] };
+    if (this.depth + 1 >= MAX_LAYERS || !hinted(code) && !isJsfuck(code)) return none;
+    const flow = ast ? this.changed(ast, source) : null, outer = flow?.overrides(node);
+    const inner = new Unpacker(
+      this.deadline,
+      this.depth + 1,
+      /* @__PURE__ */ new Set(),
+      [...this.outside, ...outer ? [...outer.paths, ...shadowedIn(ast.program)] : []],
+      noted ? "" : this.outsideUnsure || outer?.unsure || "",
+      flow ? { flow, at: flow.scopeOf(node, over.kind === "eval" && over.direct) } : null
+    ), r = inner.run(code, null);
+    if (inner.late) this.late = true;
+    for (const x of r?.rejected ?? []) this.reject(node.start ?? 0, /^里面/.test(x.reason) ? x.reason : "里面一层没有解开：" + x.reason);
+    if (!r || !r.sites.length) return none;
+    return { code: r.code, layers: Math.max(...r.sites.map((s) => s.layers)), kinds: r.sites.map((s) => s.kind), hidden: r.sites.flatMap((s) => [...s.inlined ? [] : [s.code], ...s.hidden ?? []]) };
+  }
+  reject(start, reason) {
+    if (!this.rejected.some((r) => r.start === start && r.reason === reason)) this.rejected.push({ start, reason });
+  }
+  jsfuck(source) {
+    const m = this.interp(this.left, this.outside);
+    const reject = (reason) => ({ code: source, splices: [], sites: [], rejected: [{ start: 0, reason: "JSFuck：" + reason }] });
+    let code, over = null;
+    try {
+      const v = runJsfuck(source, m);
+      if (typeof v !== "string") return reject("算出来的不是一段代码");
+      code = JSON.stringify(v) + ";";
+    } catch (e) {
+      if (!(e instanceof HandOver)) return reject(reasonOf(e));
+      over = e;
+      code = e.code;
+    }
+    const inner = over ? this.deeper(over, null, null, false) : { code, layers: 0, kinds: [] };
+    const placed = over ? this.place(over, inner.code, [], [], true) : { inlined: true, text: code };
+    if (!placed) return reject("解出来的内容不是能解析的代码");
+    const site = { start: 0, end: source.length, kind: ["JSFuck", ...inner.kinds].join(" → "), layers: 1 + inner.layers, code: inner.code, inlined: true, setup: 0, at: 0 };
+    const text = this.header(site) + (placed.inlined ? placed.text : inner.code);
+    return { code: text, splices: [{ start: 0, end: source.length, replaced: text }], sites: [site], rejected: this.rejected };
+  }
+  // ---- 从头执行 ----
+  wholeProgram(ast, text, positions) {
+    const body = ast.program.body;
+    const index = body.slice(0, 200).findIndex((s) => libExports.isExpressionStatement(s) && this.executes(s.expression, text, body.length === 1));
+    if (index < 0) return null;
+    const m = this.interp(Math.min(this.left, this.isIife(body[index].expression) ? 1500 : TOTAL_MS), this.outside);
+    let at2 = 0, over;
+    try {
+      m.run({ ...ast.program, body: body.slice(0, index + 1) }, positions ? text : null, (i) => {
+        at2 = i;
+      });
+      return null;
+    } catch (e) {
+      if (!(e instanceof HandOver)) {
+        const why = reasonOf(e);
+        if (at2 === index && !this.isIife(body[index].expression)) this.reject(body[index].start ?? 0, why);
+        return null;
+      }
+      over = e;
+    }
+    const parents = pathTo(ast.program, over.node);
+    if (!parents) return null;
+    if (this.depth === 0 && body.length > 1 && this.plainArguments(over.node, text)) return null;
+    const loose = parents.slice(1).some((n, i, all) => libExports.isLoop(n) || libExports.isFunction(n) && !this.isIife(all[i - 1] ?? n, n));
+    const stmt = parents.find((n) => libExports.isStatement(n) && body.includes(n));
+    const got = this.finish({ over, parents }, text, ast, loose ? "写在循环或者会反复调用的函数里，这是第一次执行的内容" : this.outsideUnsure || void 0, /* @__PURE__ */ new Set(), true);
+    if (!got) return null;
+    this.whole = [{ node: over.node, codes: [got.site.code, ...got.site.hidden ?? []], kind: over.kind === "Function" ? "Function" : over.direct ? "eval" : "global", called: true }];
+    const splices = [got.splice];
+    if (got.site.inlined && !m.builtinsTouched && parents[parents.length - 2] === stmt) {
+      const encoder = encoderNames(got.site.kind, body);
+      const used = namesIn(stmt), elsewhere2 = /* @__PURE__ */ new Set(), drop = [];
+      try {
+        for (const k of outsideNames(parseCode(got.site.code))) elsewhere2.add(k);
+      } catch {
+        return { site: got.site, splices };
+      }
+      body.slice(body.indexOf(stmt) + 1).forEach((s) => namesIn(s).forEach((k) => elsewhere2.add(k)));
+      for (const s of body.slice(0, body.indexOf(stmt)).reverse()) {
+        const names = namesIn(s), writes = writtenBy(s);
+        if (writes.size && [...writes].every(encoder) && ![...writes].some((k) => elsewhere2.has(k))) {
+          drop.push(s);
+          names.forEach((k) => used.add(k));
+        } else names.forEach((k) => elsewhere2.add(k));
+      }
+      if (!drop.some((s) => [...writtenBy(s)].some((k) => elsewhere2.has(k)))) {
+        for (const s of drop) splices.push({ start: s.start, end: s.end, replaced: "" });
+        got.site.setup = drop.length;
+        got.splice.replaced = got.lead + this.header(got.site) + got.text;
+      }
+    }
+    return { site: got.site, splices };
+  }
+  /** 这个表达式看着就是在执行算出来的东西；only：整份脚本只有这一句 */
+  executes(n, text, only) {
+    let e = bare(n);
+    if (this.isIife(e)) return /\beval\b|\bFunction\b|\bconstructor\b/.test(text.slice(e.start ?? 0, e.end ?? 0));
+    if (libExports.isUnaryExpression(e)) e = bare(e.argument);
+    if (!libExports.isCallExpression(e)) return false;
+    if (isEvalCallee(e.callee)) return e.arguments.length > 0 && (only || this.depth > 0 || !readable(e.arguments[0], text, this.verified));
+    const c = bare(e.callee);
+    return libExports.isCallExpression(c) || libExports.isNewExpression(c);
+  }
+  /** (function () {…})()、!function () {…}()、(() => {…})()、(function () {…}).call(this)；fn：而且就是调用这个函数 */
+  isIife(n, fn) {
+    let e = bare(n);
+    if (libExports.isExpressionStatement(e)) e = bare(e.expression);
+    if (libExports.isUnaryExpression(e)) e = bare(e.argument);
+    if (!libExports.isCallExpression(e)) return false;
+    let c = bare(e.callee);
+    if (libExports.isMemberExpression(c) && keyName(c) === "call") c = bare(c.object);
+    return (libExports.isFunctionExpression(c) || libExports.isArrowFunctionExpression(c)) && (!fn || c === fn);
+  }
+  /** 执行的内容是写死的、一眼能看懂的文字：Function("return this")() */
+  plainArguments(n, text) {
+    if (!libExports.isCallExpression(n) && !libExports.isNewExpression(n)) return false;
+    if (isEvalCallee(n.callee)) return !!n.arguments[0] && readable(n.arguments[0], text, this.verified);
+    const c = bare(n.callee);
+    return (libExports.isCallExpression(c) || libExports.isNewExpression(c)) && c.arguments.every((a) => readable(a, text, this.verified));
+  }
+  // ---- 逐处看 ----
+  eachSite(ast, source, sites, splices) {
+    const inside2 = (n) => splices.some((s) => n.start >= s.start && n.end <= s.end) || sites.some((s) => n.start >= s.start && n.end <= s.end);
+    const builds = (n) => (libExports.isCallExpression(n) || libExports.isNewExpression(n)) && n.arguments.length > 0 && (isEvalCallee(n.callee) || libExports.isIdentifier(bare(n.callee), { name: "Function" })) && n.arguments.some((a) => !readable(a, source, this.verified));
+    const found = [];
+    let count = 0;
+    const visit = (p) => {
+      const n = p.node;
+      if (!builds(n) || inside2(n) || ++count > 200) return;
+      if (Date.now() > this.deadline) {
+        this.late = true;
+        if (!this.rejected.some((r) => r.reason === LATE)) this.reject(n.start, LATE);
+        return;
+      }
+      const isEval = isEvalCallee(n.callee), callee = bare(n.callee);
+      const root = libExports.isMemberExpression(callee) ? callee.object.name : isEval ? "eval" : "Function";
+      if (p.scope.getBinding(root)) return;
+      const parent = p.parentPath, called = !isEval && parent && libExports.isCallExpression(parent.node) && bare(parent.node.callee) === n;
+      const name = isEval ? "eval" : "Function", node = called ? parent.node : n;
+      const compute = (blocked, globals, used) => {
+        const m = this.interp(Math.min(this.left, 2e3), blocked), look2 = new Lookup(m, source, p, used, globals);
+        const values = n.arguments.map((a) => libExports.isExpression(a) ? m.evaluate(a, look2.envAt(p.scope), source) : bail("other", "参数里有展开"));
+        if (isEval ? typeof values[0] !== "string" : !values.length) return null;
+        return isEval ? [values[0]] : values.map((v) => m.str(v));
+      };
+      try {
+        if (!compute(this.outside, /* @__PURE__ */ new Set(), /* @__PURE__ */ new Set())) return;
+        const mine = this.changed(ast, source).overrides(node), blocked = [...this.outside, ...mine.paths];
+        if (blocked.some((x) => x.length === 1 && x[0] === name)) {
+          this.reject(n.start, name + " 在脚本里被换掉了，执行的不一定是这段文字");
+          return;
+        }
+        const used = /* @__PURE__ */ new Set(), list = compute(blocked, mine.globals, used);
+        if (!list) return;
+        const code = list.pop();
+        found.push({ p: called ? parent : p, called: isEval || !!called, over: new HandOver(isEval ? "eval" : "Function", code, node, isEval && libExports.isIdentifier(n.callee, { name: "eval" }), list.join(",")), used });
+      } catch (e) {
+        const why = reasonOf(e);
+        if (encodedText(n)) this.reject(n.start, why);
+      }
+    };
+    traverseWhere(ast, builds, { CallExpression: visit, NewExpression: visit });
+    this.attached = [];
+    for (const { p, over, used, called: runs } of found) {
+      const parents = p.getAncestry().reverse().map((x) => x.node).filter((x) => !libExports.isFile(x));
+      const called = over.kind === "eval" || libExports.isCallExpression(over.node) && !libExports.isIdentifier(bare(over.node.callee));
+      this.seen.set(over.node, this.stateOf(this.changed(ast, source), over.node));
+      const got = this.finish({ over, parents }, source, ast, called ? this.outsideUnsure || this.changed(ast, source).overrides(over.node).unsure || void 0 : "造出来的函数在别处才调用", used, false);
+      this.attached.push({ node: over.node, codes: got ? [got.site.code, ...got.site.hidden ?? []] : [over.code], kind: over.kind === "Function" ? "Function" : over.direct ? "eval" : "global", called: runs });
+      if (got) {
+        sites.push(got.site);
+        splices.push(got.splice);
+      }
+    }
+  }
+  // ---- 放回去 ----
+  finish(f, text, ast, loose, used, proven) {
+    const { over, parents } = f, node = over.node;
+    const inner = this.deeper(over, ast, text, !!loose);
+    const stmt = [...parents].reverse().find((n) => libExports.isStatement(n));
+    const placed = this.place(over, inner.code, parents, [...used], proven, loose, () => {
+      this.hoisted = true;
+      return this.changed(ast, text);
+    });
+    if (!placed) {
+      this.reject(node.start ?? 0, "解出来的内容不是能解析的代码");
+      return null;
+    }
+    if (libExports.isExpressionStatement(stmt) && bare(stmt.expression) === node) try {
+      this.known.set(stmt, parseCode(inner.code).program);
+    } catch {
+    }
+    const site = {
+      start: placed.inlined ? stmt.start : node.start,
+      end: placed.inlined ? stmt.end : node.end,
+      kind: [kindOf(node, text), ...inner.kinds].join(" → "),
+      layers: 1 + inner.layers,
+      code: inner.code,
+      inlined: placed.inlined,
+      setup: 0,
+      at: node.start ?? 0,
+      ...placed.why ? { why: placed.why } : {},
+      ...inner.hidden.length ? { hidden: inner.hidden } : {}
+    };
+    if (!placed.inlined && (libExports.isCallExpression(node) || libExports.isNewExpression(node)) && this.joined(node)) return null;
+    if (!placed.inlined) {
+      let shown = inner.code;
+      try {
+        shown = generate(parseCode(shown), { comments: false }).code;
+      } catch {
+      }
+      const note = "/* " + this.title(site) + "，" + placed.why + "。执行的代码：\n" + shown.split(END).join("*\\/").split("\n").map((l) => "   " + l).join("\n") + "\n*/";
+      return { site, splice: { start: stmt.end, end: stmt.end, replaced: " " + note + "\n", note: true }, text: note, lead: "" };
+    }
+    const before = text.slice(0, site.start).trimEnd().slice(-1), after2 = /^\s*[([+\-/`]/.test(text.slice(site.end));
+    const done = placed.text.trimEnd(), last = done.slice(-1), tail = done.slice(done.lastIndexOf("\n") + 1).includes("//") ? "\n;" : ";\n";
+    const lead = before && !/[;{}]/.test(before) && /^\s*[([+\-/`]/.test(placed.text) ? ";" : "", body = done + (last === ";" || last === "}" && !after2 ? "\n" : tail);
+    return { site, splice: { start: site.start, end: site.end, replaced: lead + this.header(site) + body }, text: body, lead };
+  }
+  /** 参数（和造函数时的参数）都是写死的文字，或者几段写死的文字相加 */
+  joined(n) {
+    const plain = (x) => {
+      const b = bare(x);
+      return libExports.isBinaryExpression(b, { operator: "+" }) ? plain(b.left) && plain(b.right) : libExports.isStringLiteral(b);
+    };
+    const c = bare(n.callee);
+    return [...n.arguments, ...libExports.isCallExpression(c) || libExports.isNewExpression(c) ? c.arguments : []].every(plain);
+  }
+  title(s) {
+    return s.kind + (s.layers > 1 ? "，一共 " + s.layers + " 层" : "");
+  }
+  header(s) {
+    return "/* 解包：" + this.title(s) + (s.setup ? "，前面只给它做准备的 " + s.setup + " 句一起去掉了" : "") + " */\n";
+  }
+  /**
+   * 能不能把 code 直接写在调用的位置。parents：从 Program 到那个调用（JSFuck 整份就是一句，给空的）。used：算的时候用到的外面的名字。
+   * 要求展开以后执行的结果不变（2026-12-26 DeepSeek 复核 F2-04～F2-06）：
+   *   - 严格模式的 eval，里面声明的名字出不来：包一层函数；
+   *   - 里面的 let / const 只在 eval 里有效：包一层大括号；
+   *   - var、函数声明会提前到开头：别处看得出差别的不展开（hoist-check.ts）；
+   *   - 没有大括号的 if / else / for 里：一律补上大括号。
+   * 返回 null：code 解析不了
+   */
+  place(over, code, parents, used, proven, loose, flow) {
+    let file;
+    try {
+      file = parseCode(code);
+    } catch (e) {
+      return /call stack/i.test(String(e?.message)) ? { inlined: false, text: code, why: "代码太长，没有展开" } : null;
+    }
+    const no = (why) => ({ inlined: false, text: code, why });
+    if (loose) return no(loose);
+    const program = parents[0], body = file.program.body;
+    const stmt = parents[parents.length - 2], around = parents[parents.length - 3];
+    if (program && !(libExports.isExpressionStatement(stmt) && bare(stmt.expression) === over.node)) return no("它的结果还要用，保留原来的调用");
+    const holders = parents.filter((n) => libExports.isFunction(n));
+    const strictOutside = !!program && (parents.some((n) => libExports.isClass(n)) || [program, ...holders.map((f) => f.body)].some((b) => b.directives?.some((d) => d.value.value === "use strict")));
+    const strictInside = file.program.directives.some((d) => d.value.value === "use strict");
+    const own = usesOwn(body), names = declaredIn(body), declared2 = /* @__PURE__ */ new Set([...names.vars, ...names.fns, ...names.lexical]);
+    if (body.some((s) => libExports.isImportDeclaration(s) || libExports.isExportDeclaration(s))) return no("里面有 import / export");
+    const outer = /* @__PURE__ */ new Set();
+    for (const f of holders) {
+      f.params.forEach((p) => Object.keys(libExports.getBindingIdentifiers(p)).forEach((k) => outer.add(k)));
+      if (libExports.isBlockStatement(f.body)) walk$1(f.body, (n) => {
+        if (libExports.isVariableDeclaration(n) || libExports.isFunctionDeclaration(n) || libExports.isClassDeclaration(n)) for (const k of Object.keys(libExports.getBindingIdentifiers(n))) outer.add(k);
+      });
+    }
+    for (const n of parents.slice(1)) {
+      if (libExports.isCatchClause(n) && n.param) Object.keys(libExports.getBindingIdentifiers(n.param)).forEach((k) => outer.add(k));
+      const heads = libExports.isBlockStatement(n) ? n.body : libExports.isForStatement(n) ? [n.init] : libExports.isForXStatement(n) ? [n.left] : [];
+      for (const s of heads) if (libExports.isVariableDeclaration(s) || libExports.isFunctionDeclaration(s) || libExports.isClassDeclaration(s)) for (const k of Object.keys(libExports.getBindingIdentifiers(s))) outer.add(k);
+    }
+    const direct = over.kind === "eval" && over.direct;
+    if (!direct) {
+      if (strictOutside) return no("外面是严格模式，它在全局按普通模式执行");
+      if (holders.length && own.self) return no("它在全局执行，里面的 this 和这里的不同");
+      const clash = [...namesIn(file.program)].find((k) => outer.has(k));
+      if (clash) return no("它在全局执行，里面的 " + clash + " 和这里的同名变量不是一个");
+      if (holders.length && over.kind === "eval" && declared2.size) return no("它在全局执行，里面声明的是全局变量");
+    }
+    const braces = !!program && !libExports.isProgram(around) && !libExports.isBlockStatement(around) && !libExports.isSwitchCase(around) && !libExports.isStaticBlock(around);
+    const plain = () => braces ? "{\n" + code + "\n}" : code;
+    if (over.kind === "Function") {
+      if (over.params || own.args) return no("造出来的函数用到了参数");
+      if (declared2.size || own.returns || strictInside) return { inlined: true, text: "(function () {\n" + code + "\n})();" };
+      return { inlined: true, text: plain() };
+    }
+    if (own.returns) return null;
+    const changed = used.find((k) => [...writtenNames(body)].includes(k));
+    if (changed) return no("里面改了 " + changed + "，再执行一次内容可能不同");
+    if (strictInside || strictOutside && declared2.size) {
+      if (own.args || own.meta) return no("严格模式的 eval，里面用到了外面那个函数的 arguments / super / new.target");
+      return { inlined: true, text: "(function () {\n" + code + "\n})" + (own.self ? ".call(this);" : "();") };
+    }
+    if (program) {
+      const top = declaredIn(program.body);
+      for (const k of [...top.vars, ...top.fns, ...top.lexical]) if (!holders.length || declared2.has(k)) outer.add(k);
+    }
+    const same = [...declared2].find((k) => outer.has(k));
+    if (same) return no("里面声明的 " + same + " 和外面的同名");
+    const moved = program && hoistTrouble({ vars: names.vars, fns: names.fns, parents, stmt, proven, known: this.known, code: file.program, flow });
+    if (moved) return no(moved);
+    if (names.lexical.size) {
+      const plainFns = body.every((s) => !libExports.isFunctionDeclaration(s) || !s.async && !s.generator) && ![...assignedNames(body)].some((k) => names.fns.has(k));
+      return plainFns ? { inlined: true, text: "{\n" + code + "\n}" } : no("里面的 let / const 只在 eval 里有效");
+    }
+    return { inlined: true, text: plain() };
+  }
+}
+function writtenBy(s) {
+  return writtenNames([s]);
+}
+function writtenNames(body) {
+  const d = declaredIn(body);
+  return /* @__PURE__ */ new Set([...d.vars, ...d.fns, ...d.lexical, ...assignedNames(body)]);
+}
+function assignedNames(body) {
+  const out = /* @__PURE__ */ new Set();
+  for (const s of body) walk$1(s, (n) => {
+    let x = libExports.isAssignmentExpression(n) ? n.left : libExports.isUpdateExpression(n) ? n.argument : null;
+    while (x && (libExports.isMemberExpression(x) || libExports.isParenthesizedExpression(x))) x = libExports.isMemberExpression(x) ? x.object : x.expression;
+    if (x) for (const k of Object.keys(libExports.getBindingIdentifiers(x))) out.add(k);
+  });
+  return out;
+}
+function encoderNames(kind, body) {
+  if (/^AAEncode/.test(kind)) return (k) => k.includes("ﾟ") || k === "o" || k === "c" || k === "_";
+  if (/^JJEncode/.test(kind)) {
+    for (const s of body) {
+      const e = libExports.isExpressionStatement(s) ? bare(s.expression) : null;
+      if (libExports.isAssignmentExpression(e, { operator: "=" }) && libExports.isIdentifier(e.left) && libExports.isUnaryExpression(e.right, { operator: "~" }) && libExports.isArrayExpression(e.right.argument)) {
+        const name = e.left.name;
+        return (k) => k === name;
+      }
+    }
+  }
+  return () => false;
+}
+function pathTo(root, target) {
+  const out = [];
+  const visit = (n) => {
+    out.push(n);
+    if (n === target) return true;
+    for (const k of libExports.VISITOR_KEYS[n.type] ?? []) {
+      const c = n[k];
+      if (Array.isArray(c) ? c.some((x) => x && visit(x)) : c && visit(c)) return true;
+    }
+    out.pop();
+    return false;
+  };
+  return visit(root) ? out : null;
+}
+function encodedText(n) {
+  let hit = false;
+  n.arguments.forEach((a) => walk$1(a, (x) => {
+    if (libExports.isStringLiteral(x) && x.value.length >= 60 || libExports.isIdentifier(x) && /^(?:atob|unescape|decodeURIComponent|fromCharCode)$/.test(x.name)) hit = true;
+  }));
+  return hit;
+}
+function kindOf(n, text) {
+  const src = text.slice(0, 4e3);
+  if (/ﾟωﾟﾉ\s*=/.test(src)) return "AAEncode";
+  if (/=\s*~\[\]\s*;/.test(src) && /\{___\s*:\s*\+\+/.test(src)) return "JJEncode";
+  if (!libExports.isCallExpression(n) && !libExports.isNewExpression(n)) return "Function";
+  if (isEvalCallee(n.callee)) {
+    const a = n.arguments[0] && bare(n.arguments[0]), f = libExports.isCallExpression(a) ? bare(a.callee) : null;
+    if (libExports.isFunctionExpression(f)) {
+      const names = f.params.map((p) => libExports.isIdentifier(p) ? p.name : "").join("");
+      if (/^pack[a-z]*$/.test(names) || f.params.length >= 4 && /\.split\(\s*['"]\|['"]\s*\)/.test(text.slice(a.start ?? 0, a.end ?? 0))) return "P.A.C.K.E.R. 打包的 eval";
+    }
+    return "eval 执行算出来的代码";
+  }
+  return "Function 执行算出来的代码";
+}
+const dynamicOf = /* @__PURE__ */ new WeakMap();
+function dynamicIn(block) {
+  let r = dynamicOf.get(block);
+  if (!r) {
+    const made = { evals: [], withs: false };
+    walk$1(block, (n) => {
+      if (n.type === "WithStatement") made.withs = true;
+      else if (n.type === "CallExpression" && n.callee.type === "Identifier" && n.callee.name === "eval") made.evals.push(n);
+    });
+    dynamicOf.set(block, r = made);
+  }
+  return r;
+}
+function outsideNames(file) {
+  const out = /* @__PURE__ */ new Set();
+  traverse$3(file, { Program(p) {
+    for (const k of Object.keys(p.scope.globals)) out.add(k);
+    for (const k of Object.keys(p.scope.bindings)) out.add(k);
+    p.stop();
+  } });
+  return out;
+}
+class Lookup {
+  /** 那个 eval 自己所在的函数里只有它一个 eval、没有 with：第一次执行时别人改不了这些变量 */
+  constructor(m, source, site, used, globals, table = null) {
+    this.m = m;
+    this.source = source;
+    this.site = site;
+    this.used = used;
+    this.globals = globals;
+    this.table = table;
+  }
+  envs = /* @__PURE__ */ new Map();
+  values = /* @__PURE__ */ new Map();
+  order = new RunOrder();
+  mayWrite = (block, name) => {
+    const d = dynamicIn(block);
+    return (d.withs || d.evals.some((n) => n !== this.site.node)) && evalMayWrite(block, name);
+  };
+  envAt(scope) {
+    let e = this.envs.get(scope);
+    if (!e) {
+      e = new Env2(this.m.root);
+      e.resolve = (name) => {
+        const b = scope.getBinding(name);
+        if (b) {
+          this.used.add(name);
+          return this.valueOf(b);
+        }
+        return void 0;
+      };
+      this.envs.set(scope, e);
+    }
+    return e;
+  }
+  valueOf(b) {
+    const had = this.values.get(b);
+    if (had) return had;
+    const name = b.identifier.name, n = b.path.node;
+    let v;
+    if (libExports.isProgram(b.scope.block) && this.globals.has(name)) bail("other", "变量 " + name + " 当成 window 的属性改过");
+    if (b.kind === "hoisted" && libExports.isFunctionDeclaration(n)) {
+      if (b.constantViolations.length || this.mayWrite(b.scope.block, name)) bail("other", "函数 " + name + " 会被重新赋值");
+      v = this.m.closure(n, this.envAt(b.path.parentPath.scope), this.source.slice(n.start, n.end));
+    } else {
+      const at2 = this.definition(b);
+      if (!at2) return bail("other", "变量 " + name + " 的值不固定");
+      v = this.table?.has(b) ? this.table.get(b) : this.m.evaluate(at2.node, this.envAt(at2.scope), this.source);
+      this.table?.set(b, v);
+      if (v instanceof Obj && !v.callable && !(v.cls === "Array" && b.referencePaths.every(readsOnly))) return bail("other", name + " 的内容可能在别处改过");
+    }
+    const out = { v };
+    this.values.set(b, out);
+    return out;
+  }
+  definition(b) {
+    if (b.kind === "param") return iifeArgument(b, this.mayWrite);
+    const w = singleWrite(b, this.mayWrite);
+    if (w) return this.order.after(w, this.site) ? w.value : null;
+    const d = b.path.node;
+    if (!libExports.isProgram(b.scope.block) || !libExports.isVariableDeclarator(d) || !d.init || !libExports.isIdentifier(d.id) || b.constantViolations.length || this.mayWrite(b.scope.block, b.identifier.name)) return null;
+    if (this.site.getFunctionParent() || treeOrder(b.path, this.site) !== -1) return null;
+    return sub(b.path, "init");
+  }
+}
 const EXCLUDED_RULES = [
   { rule: "string-decoder", reason: "按调用文本静态求值并替换，会扩散到未观测的同文本调用和被遮蔽的同名函数（本视图只换断点核对过的，和证明了是纯函数的：pure-decoder）" },
   { rule: "inline-proxy", reason: "代理函数内联改变调用形态，无法逐位置证明与原调用等价" },
@@ -6396,29 +11048,41 @@ const EXCLUDED_RULES = [
   { rule: "identifier-rename", reason: "按 _0x 形状批量改名属于推测，会破坏与原文的对应（只有线上请求证据支持的变量按 semantic-name 改名，声明处注明原名）；设置里打开「可读名字」时改由 readable-name 按用法起名，原名记在转换报告里" }
 ];
 const MAX_PASSES = 10;
+const outOfStack = (e) => e instanceof RangeError && /call stack/i.test(e.message);
 async function buildRestoredView(script, dry, opts = {}) {
+  try {
+    return await buildView(script, dry, opts, false);
+  } catch (e) {
+    if (!outOfStack(e)) throw e;
+    return buildView(script, dry, opts, true);
+  }
+}
+async function buildView(script, dry, opts, plain) {
   const source = script.source;
   const sourceHash = await computeScriptHash(source);
   const own = dry ? { ...dry, candidates: dry.candidates.filter((c) => c.scriptId === script.scriptId) } : { candidates: [] };
   const runtime = await applyVerifiedReplacements(own, script);
-  const derived = runtime.code;
+  let derived = runtime.code;
   const origLines = lineStarts(source);
-  const splices = [...runtime.applied].sort((a, b) => a.start - b.start);
+  let splices = [...runtime.applied].sort((a, b) => a.start - b.start);
   const changes = [];
-  for (const a of splices) {
+  for (const a of runtime.applied.slice().sort((x, y) => x.start - y.start)) {
     const pos = toLineCol(origLines, a.start);
     changes.push({ kind: "runtime", rule: "verified-call", line: pos.line, column: pos.column, exact: true, original: a.original, replaced: a.replaced });
   }
-  const dStarts = new Array(splices.length);
-  const deltaAfter = new Array(splices.length);
-  {
+  let dStarts = [];
+  let deltaAfter = [];
+  const measure = () => {
+    dStarts = new Array(splices.length);
+    deltaAfter = new Array(splices.length);
     let delta = 0;
     splices.forEach((a, i) => {
       dStarts[i] = a.start + delta;
       delta += a.replaced.length - (a.end - a.start);
       deltaAfter[i] = delta;
     });
-  }
+  };
+  measure();
   const lastSpliceBefore = (d, strict) => {
     let lo = 0, hi = splices.length - 1, ans = -1;
     while (lo <= hi) {
@@ -6454,10 +11118,72 @@ async function buildRestoredView(script, dry, opts = {}) {
     const pos = loop.start === null ? { line: 0, column: -1 } : toLineCol(origLines, loop.start);
     return { loop, ...pos };
   };
-  const ast = parseCode(derived);
+  let parsed = null, parseError = null;
+  try {
+    parsed = parseCode(derived);
+  } catch (e) {
+    parseError = e;
+  }
+  const unpacked = parsed || /call stack/i.test(String(parseError?.message)) ? unpackScript(derived, parsed, new Set(splices.map((a, i) => dStarts[i] + ":" + (dStarts[i] + a.replaced.length)))) : null;
+  const unpackRejections = (unpacked?.rejected ?? []).map((r) => {
+    const p = toLineCol(origLines, mapStart(r.start).offset);
+    return { line: p.line, column: p.column, reason: r.reason };
+  });
+  if (unpacked?.splices.length) {
+    for (const s of unpacked.sites) {
+      const start = mapStart(s.start).offset, end = mapEnd(s.end), pos = toLineCol(origLines, start), cut = (x) => x.length > 200 ? x.slice(0, 200) + "…" : x;
+      changes.push({ kind: "static", rule: "unpacked", line: pos.line, column: pos.column, exact: true, original: source.slice(start, Math.min(end, start + 200)), replaced: "解包（" + s.kind + "，" + s.layers + " 层" + (s.inlined ? "" : "，写在注释里：" + s.why) + "）：" + cut(s.code) });
+    }
+    const more = unpacked.splices.map((s) => ({ start: mapStart(s.start).offset, end: mapEnd(s.end), replaced: s.replaced, unpacked: true }));
+    splices = [...splices.filter((a) => !more.some((m) => a.start >= m.start && a.end <= m.end)), ...more].sort((a, b) => a.start - b.start || a.end - b.end);
+    let code = "", at2 = 0;
+    for (const a of splices) {
+      code += source.slice(at2, a.start) + a.replaced;
+      at2 = a.end;
+    }
+    derived = code + source.slice(at2);
+    measure();
+    parsed = null;
+  } else if (!parsed && !plain) throw parseError;
+  if (plain) {
+    const starts = lineStarts(derived), pos = [];
+    for (const m of derived.matchAll(/[\w$]+/g)) {
+      const o = mapStart(m.index);
+      if (o.exact) pos.push(m.index, o.offset);
+    }
+    changes.sort((a, b) => a.line - b.line || a.column - b.column);
+    return {
+      code: derived,
+      sourceHash,
+      scriptId: script.scriptId,
+      runtime,
+      changes,
+      unpackRejections,
+      plainReason: "代码里有一层套一层的长表达式（多半是几千项连加），化简会用完栈；只换了值、解了包，没有再化简",
+      lineOrigins: Array.from(starts, (d) => mapStart(d).offset),
+      posMap: Int32Array.from(pos),
+      posExtend: new Int32Array(0),
+      removed: new Int32Array(0),
+      dispatchRejections: [],
+      objectRejections: [],
+      provenObjects: [],
+      excludedRules: EXCLUDED_RULES,
+      passes: 0,
+      semanticRenames: [],
+      conditionTexts: {},
+      cryptoConstants: [],
+      fixedBindings: [],
+      hashCandidates: [],
+      aliasPairs: [],
+      interpreters: []
+    };
+  }
+  const ast = parsed ?? parseCode(derived);
   const scopes = trackScopes(ast);
   const verifiedSpans = /* @__PURE__ */ new Set();
-  splices.forEach((a, i) => verifiedSpans.add(dStarts[i] + ":" + (dStarts[i] + a.replaced.length)));
+  splices.forEach((a, i) => {
+    if (!a.unpacked) verifiedSpans.add(dStarts[i] + ":" + (dStarts[i] + a.replaced.length));
+  });
   const isVerifiedLiteral = (n) => typeof n.start === "number" && typeof n.end === "number" && verifiedSpans.has(n.start + ":" + n.end);
   const raws = [];
   const unwrapped2 = [];
@@ -6725,11 +11451,11 @@ async function buildRestoredView(script, dry, opts = {}) {
     }
     const appliedG = /* @__PURE__ */ new Map();
     if (want.size) {
-      const cache = /* @__PURE__ */ new WeakMap();
+      const cache2 = /* @__PURE__ */ new WeakMap();
       traverseWhere(ast, (n) => n.type === "Identifier" && want.has(n.name), {
         Identifier(p) {
           const g = want.get(p.node.name);
-          if (!g || typeof p.node.start !== "number" || !readsFreeGlobal(p, cache)) return;
+          if (!g || typeof p.node.start !== "number" || !readsFreeGlobal(p, cache2)) return;
           const up = p.parentPath;
           if (g.kind === "string" && up?.isMemberExpression() && up.node.computed && up.node.property === p.node && libExports.isValidIdentifier(g.value, false)) {
             up.node.computed = false;
@@ -7066,8 +11792,8 @@ async function buildRestoredView(script, dry, opts = {}) {
     const checked = [...new Set(alias.reads.flatMap((r) => r.check ? [alias.id.name + "." + r.check.key + " === " + r.node.name] : []))];
     if (checked.length) checkedAliases.add(alias.id);
     addLineNote(alias.init, lineNotes, checked.length ? "全局别名（页面里核对过：" + checked.join("，") + "）" : alias.global ? "全局别名（假定引用不变）" : "局部别名");
-    for (const { member, node } of alias.reads) {
-      raws.push({ rule: "namespace-alias", start: member.start ?? null, end: member.end ?? null, inexact: false, derivedText: compactCode(member), replaced: node.name });
+    for (const { member: member2, node } of alias.reads) {
+      raws.push({ rule: "namespace-alias", start: member2.start ?? null, end: member2.end ?? null, inexact: false, derivedText: compactCode(member2), replaced: node.name });
     }
   }
   const material = inlineFixedMaterial(ast, globals, (c) => {
@@ -7236,6 +11962,8 @@ async function buildRestoredView(script, dry, opts = {}) {
     scriptId: script.scriptId,
     runtime,
     changes,
+    unpackRejections,
+    plainReason: "",
     dispatchRejections: dispatchRejections.map((r) => ({ ...r, ...originalLoop(r.loop) })),
     provenObjects: [...provenObjects.values()].map((p) => ({
       object: p.object,
@@ -7585,13 +12313,13 @@ function guardDirectivePrologues(ast) {
 const declareOnly = (names) => libExports.variableDeclaration("var", names.map((n) => libExports.variableDeclarator(libExports.identifier(n))));
 function needsValueWrap(path, kept, withPresent) {
   const parent = path.parent;
-  const member = libExports.isMemberExpression(kept) || libExports.isOptionalMemberExpression(kept);
+  const member2 = libExports.isMemberExpression(kept) || libExports.isOptionalMemberExpression(kept);
   const ident = libExports.isIdentifier(kept);
   if ((libExports.isCallExpression(parent) || libExports.isOptionalCallExpression(parent)) && path.key === "callee" || libExports.isTaggedTemplateExpression(parent) && path.key === "tag") {
-    return member || ident && (kept.name === "eval" || withPresent);
+    return member2 || ident && (kept.name === "eval" || withPresent);
   }
   if (libExports.isUnaryExpression(parent) && path.key === "argument") {
-    if (parent.operator === "delete") return member || ident;
+    if (parent.operator === "delete") return member2 || ident;
     if (parent.operator === "typeof") return ident;
   }
   return false;
@@ -7599,16 +12327,16 @@ function needsValueWrap(path, kept, withPresent) {
 function hoistedNeeded(path, dropped, gone, dynamic) {
   if (!dropped) return [];
   const vars = /* @__PURE__ */ new Set(), fns = /* @__PURE__ */ new Set();
-  const look = (n) => {
+  const look2 = (n) => {
     if (libExports.isFunctionDeclaration(n)) {
       if (n.id) fns.add(n.id.name);
       return;
     }
     if (libExports.isFunction(n) || libExports.isClass(n)) return;
     if (libExports.isVariableDeclaration(n) && n.kind === "var") for (const k of Object.keys(libExports.getBindingIdentifiers(n))) vars.add(k);
-    for (const key of libExports.VISITOR_KEYS[n.type] ?? []) for (const c of Array.isArray(n[key]) ? n[key] : [n[key]]) if (c) look(c);
+    for (const key of libExports.VISITOR_KEYS[n.type] ?? []) for (const c of Array.isArray(n[key]) ? n[key] : [n[key]]) if (c) look2(c);
   };
-  look(dropped);
+  look2(dropped);
   if (!vars.size && !fns.size) return [];
   const home = path.scope.getFunctionParent() ?? path.scope.getProgramParent();
   const seen = dynamic || home.path.isProgram();
