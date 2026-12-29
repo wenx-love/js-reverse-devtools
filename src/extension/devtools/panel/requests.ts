@@ -14,6 +14,8 @@ import { scripts } from './script-store.js';
 import { provEvidence, provHead } from './detail-lines.js';
 import { type ChallengePage, PAST_LOADS, challengePages, challengeScripts, pastLoads, redirectOf, redirectRoot, riverDoc, riverRound } from './rounds.js';
 import { addScript } from './script-flow.js';
+import { messagesVersion, peersOf, recentSent } from './message-store.js';
+import { requests, samePlace } from './request-store.js';
 import { FIELD_WHERE, carries, requestValuesOf, serverGave, wireFieldsOf } from './field-origin.js';
 
 // ── 2026-12-02 路线第 1 项（docs/ROADMAP.md）：从请求反查到代码 ──
@@ -23,7 +25,7 @@ import { FIELD_WHERE, carries, requestValuesOf, serverGave, wireFieldsOf } from 
 // 「Sources」在 DevTools 的源代码面板里打开这一行，用户在那里下断点（Skill：references/hook-techniques.md「Hooking order」）。
 // 列表只在「请求」页显示时画，最多留最近 REQ_MAX 个（与 Decoder 页同样的做法，见 scheduleDecoderList）
 export const REQ_MAX = 300;
-export const requests: NetworkRequestInfo[] = [];
+export { requests };
 // 2026-12-04 用户：请求列表和右边的详情之间「中间可以移动」。拖动分隔条改左栏宽度，记在 localStorage
 // 2026-12-04 用户：「两栏宽度默认改成左边小右边大」。换一个键：以前拖动记下的宽度不再盖住新的默认
 export const REQ_SPLIT_KEY = 'ob_recover_req_split_v2';
@@ -59,13 +61,14 @@ export const REQ_CATS: { key: ReqCat; label: string; tip: string }[] = [
   { key: 'img', label: '图片', tip: '图片（img、背景图、图片打点）' },
   { key: 'media', label: '媒体', tip: '音频、视频' },
   { key: 'manifest', label: '清单', tip: 'Web 应用清单（manifest）' },
-  { key: 'ws', label: '套接字', tip: 'WebSocket 连接（建连接时的地址和调用栈）' },
+  { key: 'ws', label: '套接字', tip: 'WebSocket 连接（地址、建连接时的调用栈、收发的每条消息）' },
   { key: 'wasm', label: 'Wasm', tip: '返回的是 WebAssembly 模块（application/wasm）' },
   { key: 'other', label: '其他', tip: '别的类型（预取、CORS 预检、文本轨道……）' },
 ];
 export const REQ_TYPES_KEY = 'ob_recover_request_types';
 export function reqCatOf(r: NetworkRequestInfo): ReqCat {
   const t = r.type;
+  if (r.message) return 'ws';
   if (/wasm/i.test(r.mimeType ?? '')) return 'wasm';
   if (t === 'XHR' || t === 'Fetch' || t === 'Ping' || t === 'EventSource') return 'xhr';
   // 页面脚本插入的 <script>（JSONP）和脚本发出的别的请求：原来就列在这里
@@ -172,10 +175,10 @@ export function archiveLoad(upTo?: NetworkRequestInfo): void {
   pastLoads.push(list);
   if (pastLoads.length > PAST_LOADS) pastLoads.splice(0, pastLoads.length - PAST_LOADS);
 }
-/** 和 f 是同一个字段：同一主机、同一位置（请求头不分大小写）、同一路径；整段正文只算同一接口的 */
+/** 和 f 是同一个字段：同一处发的（samePlace）、同一主机、同一位置（请求头不分大小写）、同一路径；整段正文只算同一接口的 */
 export function sameFieldIn(x: NetworkRequestInfo, r: NetworkRequestInfo, f: WireField): string[] {
   // 同一类请求才比：瑞数的脚本 Cookie 只在发接口请求前重写，文档和它加载的脚本、样式带的是同一个值，放在一起就看不出「每个请求都换」
-  if (hostOf(x.url) !== hostOf(r.url) || reqCatOf(x) !== reqCatOf(r)) return [];
+  if (hostOf(x.url) !== hostOf(r.url) || reqCatOf(x) !== reqCatOf(r) || !samePlace(x, r)) return [];
   if (f.where === 'raw-body' && requestLabel({ method: x.method, url: x.url }) !== requestLabel({ method: r.method, url: r.url })) return [];
   const name = f.where === 'header' ? f.path.toLowerCase() : f.path;
   return wireFieldsOf(x).filter((g) => g.where === f.where && (f.where === 'header' ? g.path.toLowerCase() : g.path) === name).map((g) => g.value);
@@ -191,7 +194,7 @@ export function sameThroughLoad(r: NetworkRequestInfo, f: WireField): 'load' | '
   // 刷新前的页面加载里也是这个值：这次页面加载里只有一个请求带它也说得上（2026-12-07 93：酷狗刷新后的 dfid、易盾刷新后的 fp）
   if (k === 'constant') {
     // 就是某个 Cookie 的值：存在 Cookie 里，刷新只是读出来（9d 复核 R2、R4，酷狗的 kg_mid、kg_dfid）。写明删哪一个
-    const c = f.where === 'cookie' ? f.field : requests.flatMap((x) => wireFieldsOf(x)).find((g) => g.where === 'cookie' && g.value === f.value)?.field;
+    const c = f.where === 'cookie' ? f.field : peersOf(r).flatMap((x) => wireFieldsOf(x)).find((g) => g.where === 'cookie' && g.value === f.value)?.field;
     if (c) return { cookie: c };
     // 里面的毫秒时间戳刷新后也没变：重算会换时间，是存着读出来的（2026-12-07 93 实测易盾的 fp：刷新后整个值连同时间戳都和刷新前一样）
     // 整分钟（整点、整天）的时间戳不算：同一个钟头里刷新，重算出来也一样（9d 复核 K1）
@@ -203,7 +206,7 @@ export function sameThroughLoad(r: NetworkRequestInfo, f: WireField): 'load' | '
   if (h.reqs < 2) return null;
   if (k !== 'per-load' && k !== 'per-load-unknown') return null;
   // 带着这个值的请求别的字段也都一样（轮询同一个接口、同一秒发两次）：可能是每次都重算、只是输入相同，不能说不会重算（9d 复核 R1）
-  const others = new Set(requests.filter((x) => sameFieldIn(x, r, f).includes(f.value)).map((x) => wireFieldsOf(x)
+  const others = new Set(peersOf(r).filter((x) => sameFieldIn(x, r, f).includes(f.value)).map((x) => wireFieldsOf(x)
     .filter((g) => !(g.where === f.where && g.path === f.path)).map((g) => g.where + ':' + g.path + '=' + g.value).sort().join('&')));
   if (others.size < 2) return null;
   return 'load';
@@ -217,7 +220,7 @@ export function carriedOverText(r: NetworkRequestInfo, f: WireField): string | n
   const h = fieldHistory(r, f);
   if (f.value.length < 8 || !h.prev.some((l) => l.includes(f.value))) return null;
   const seenBefore = new Set(h.prev.flat());
-  const newer = requests.some((x) => x !== r && x.time > r.time && sameFieldIn(x, r, f).some((v) => v !== f.value && !seenBefore.has(v)));
+  const newer = peersOf(r).some((x) => x !== r && x.time > r.time && sameFieldIn(x, r, f).some((v) => v !== f.value && !seenBefore.has(v)));
   return '这个值刷新前的页面加载里就有请求带过（一模一样）：这次页面加载多半没有重算它，是存着读出来的，所以记录不到算它的调用'
     + (newer ? '。这次页面加载里后来的请求换了新值：点那个请求里的这个字段，看新值是怎么来的'
       : '。要看它是怎么来的：在 DevTools「应用」里清掉这个网站的 Local Storage、Session Storage、IndexedDB（存在那里的登录状态也会清掉），再刷新页面，再点新请求里的这个字段');
@@ -245,7 +248,7 @@ export function recomputeStep(r: NetworkRequestInfo, f: WireField): string {
 export function fieldHistory(r: NetworkRequestInfo, f: WireField): { cur: string[]; reqs: number; apis: number; prev: string[][]; prevReqs: number } {
   // 一串重定向只算一个请求（spa14：/api/movie?… 被 301 到 /api/movie/?…，两次带着同一个 sign）：r 所在的那一串只留 r，别的只留最早那一次
   const rr = redirectRoot(r);
-  const mine = requests.filter((x) => (x === r || (!redirectOf.has(x) && redirectRoot(x) !== rr)) && sameFieldIn(x, r, f).length > 0);
+  const mine = peersOf(r).filter((x) => (x === r || (!redirectOf.has(x) && redirectRoot(x) !== rr)) && sameFieldIn(x, r, f).length > 0);
   const cur = [f.value, ...mine.flatMap((x) => (x === r ? sameFieldIn(x, r, f).filter((v, i, a) => !(v === f.value && a.indexOf(v) === i)) : sameFieldIn(x, r, f)))];
   const apis = new Set(mine.map((x) => requestLabel({ method: x.method, url: x.url }))).size;
   const past = pastLoads.map((l) => l.filter((x) => !redirectOf.has(x)).map((x) => sameFieldIn(x, r, f)).filter((v) => v.length > 0));
@@ -382,7 +385,7 @@ export function charArithSamples(r: NetworkRequestInfo, f: WireField): CharArith
   });
   const out: CharArithSample[] = [mk(r, f.value.trim())];
   const seen = new Set([out[0].value]);
-  for (const x of requests) {
+  for (const x of peersOf(r)) {
     if (out.length >= 12) break;
     if (x === r || requestLabel({ method: x.method, url: x.url }) !== label) continue;
     const val = sameFieldIn(x, r, f).map((s) => s.trim()).find((s) => s && !seen.has(s));
@@ -394,10 +397,10 @@ export function charArithSamples(r: NetworkRequestInfo, f: WireField): CharArith
 }
 export function recentRequestValues(): { exact: Set<string>; lower: Set<string>; long: string[] } {
   const last = requests[requests.length - 1];
-  const at = requests.length + ':' + (last?.requestId ?? '');
+  const at = requests.length + ':' + (last?.requestId ?? '') + ':' + messagesVersion();
   if (session.recentValuesKept?.at === at) return session.recentValuesKept;
   const exact = new Set<string>();
-  for (const r of requests.slice(-40)) for (const v of requestValuesOf(r)) exact.add(v);
+  for (const r of [...requests.slice(-40), ...recentSent()]) for (const v of requestValuesOf(r)) exact.add(v);
   session.recentValuesKept = { at, exact, lower: new Set([...exact].map((v) => v.toLowerCase())), long: [...exact].filter((v) => v.length >= 16 && v.length <= 262144) };
   return session.recentValuesKept;
 }

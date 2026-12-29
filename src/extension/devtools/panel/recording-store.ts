@@ -10,7 +10,8 @@ import { panelBudget, PANEL_WORKER_LIMIT, estimateBytes, LOCAL_BYTES_PER_CHAR } 
 import type { DebuggerPausedInfo, DiscoveredScript, NetworkRequestInfo, CallRecordRow, CallRecordFound, CallRecordHooked, CallRecordClimbed, CallRecordPoint } from '../../debugger/types.js';
 import type { Script, TraceSeed } from './types.js';
 import { codeRecovered, inspectedTabId } from './dom.js';
-import { quoteShort, shortUrl } from './text.js';
+import { requestLabel } from '../../../core/semantic-names.js';
+import { hostOf, quoteShort, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { cdpHashOf, docUrls, scripts } from './script-store.js';
@@ -18,6 +19,7 @@ import { type LocalOwner, localLanes, localTry, stopLocalWorker } from './local-
 import { cdpPosOf } from './breakpoints.js';
 import { codeKey } from './decrypt-sites.js';
 import { RECOVERED_EMPTY, RECOVERED_PENDING, refreshRestoredView, viewInFlight } from './restored-view.js';
+import { requestTarget } from './targets.js';
 
 /** 这次页面加载里记录到的加密调用 */
 export const cryptoCalls: CallRecordRow[] = [];
@@ -41,7 +43,7 @@ export const TRACE_DEPTH_MAX = 5;
 export const TRACE_POINTS_MAX = 160;
 export const callRec = { active: false, starting: false, points: 0, scripts: 0, seeds: 0, traced: 0,
   /** 2026-12-14 《加密位置从值出发》：按代码写法挑出的函数有几个设上了断点、往上找到了几个调用它们的函数 */
-  shapes: 0, climbed: 0, seedField: '', startedAt: 0, stoppedAt: 0, note: '',
+  shapes: 0, climbed: 0, seedField: '', /** 从哪个请求的这个字段追的（见 requestPlace） */ seedOn: '', startedAt: 0, stoppedAt: 0, note: '',
   /** 盯着的浏览器自带函数（写给人看的）；hooked：其中有页面在记录前就换掉了的（盯的是换上去的函数） */
   watching: '', hooked: '',
   /** 2026-12-06 spa14：记录着的 WASM 导出函数（写给人看的） */
@@ -176,6 +178,17 @@ export interface RecPoint {
   url?: string;
 }
 export const recPoints: RecPoint[] = [];
+/** 哪个接口的请求，在哪里发的（主页面、哪个 Worker 或 iframe） */
+export const requestPlace = (r: NetworkRequestInfo): string => hostOf(r.url) + ' ' + requestLabel({ method: r.method, url: r.url }) + ' ' + (r.target?.n ?? 0);
+/**
+ * 2026-12-28：这次记录是从别的接口的同名字段往里追的，写它的函数所在的脚本也不在 r 的调用栈上（页面和 Worker 各有一个 sign）。
+ * 说不准的（没有调用栈、写它的函数在没有地址的脚本里）给 false
+ */
+export function seedsElsewhere(r: NetworkRequestInfo): boolean {
+  if (!callRec.seeds || !callRec.seedOn || callRec.seedOn === requestPlace(r) || !r.frames.length) return false;
+  const on = new Set(r.frames.map((f) => f.url)), seeds = recPoints.filter((m) => m && m.kind === 'traced' && m.depth === 0);
+  return seeds.length > 0 && seeds.every((m) => !!m.url && !on.has(m.url));
+}
 export const recKeyTo = new Map<string, number>();
 export const recAdds = new Map<number, (data: any) => void>();
 /** 一个函数在刷新前后都认得出来的记号（有地址的脚本按地址） */
@@ -265,7 +278,7 @@ export function pageHooks(): Promise<CallRecordHooked[] | null> {
   return new Promise((resolve) => {
     hooksAsks.set(id, (data) => resolve(data?.success && Array.isArray(data.hooks) ? data.hooks : null));
     window.setTimeout(() => { if (hooksAsks.delete(id)) resolve(null); }, 8000);
-    try { session.rtPort!.postMessage({ type: 'call-record-hooks', tabId: inspectedTabId, id }); } catch { hooksAsks.delete(id); resolve(null); }
+    try { session.rtPort!.postMessage({ type: 'call-record-hooks', tabId: inspectedTabId, id, target: requestTarget() }); } catch { hooksAsks.delete(id); resolve(null); }
   });
 }
 export const HOOK_TEXT: Record<string, string> = { 'XMLHttpRequest.prototype.open': 'XMLHttpRequest.open', 'XMLHttpRequest.prototype.send': 'XMLHttpRequest.send', 'XMLHttpRequest.prototype.setRequestHeader': 'XMLHttpRequest.setRequestHeader', fetch: 'fetch' };

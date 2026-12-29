@@ -10,20 +10,26 @@ import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { provLine, reqSection } from './detail-lines.js';
 import { callRec } from './recording-store.js';
+import { frameScriptOffset } from './field-origin.js';
+import { tagOrigin } from './source-maps.js';
 import { redirectOf } from './rounds.js';
 import { jsonpOfUrl, literalInScripts, prefetchStackViews, wireFieldsOf } from './field-origin.js';
-import { LIB_URL, cookieLifeText, cookieSetBy, reqTypeLabel, requests, shortReqUrl } from './requests.js';
+import { LIB_URL, cookieLifeText, cookieSetBy, reqTypeLabel, shortReqUrl } from './requests.js';
 import { jumpToFunction } from './code-links.js';
 import { challengeSection, riverSection } from './round-section.js';
 import { callRecBarEl } from './call-recording.js';
 import { renderResponseSection } from './response-section.js';
 import { showBodyProvenance, showFieldProvenance } from './field-provenance.js';
+import { messagesSection } from './messages.js';
+import { peersOf } from './message-store.js';
+import { targetTitle, targetWord } from './targets.js';
+import { plainId } from '../../debugger/target-ids.js';
 
 /**
  * 2026-12-04 用户：「我只要加密的请求头、Cookie、请求参数、请求体，你分类一下」；去掉「字段（点一个，看是哪里写的）」。
  * 只列值看起来是页面算出来的字段（request-secrets.ts，按形状推测），分四组；其余的收在最后一行，点开才列
  */
-function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
+export function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
   // 2026-12-07 用户（gdtv.cn）：签名、密钥、设备 ID、时间戳分开列（request-secrets.ts 的 classifyFields）；「加密字段」里只剩签名 / 摘要候选
   const kinds = classifyFields(wireFieldsOf(r), r.time);
   const split = { secret: kinds.secret, plain: kinds.plain };
@@ -40,7 +46,7 @@ function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
   // 取这个接口最近各次请求里最多的那个，一样多时取说 Base64 的
   {
     const label = requestLabel({ method: r.method, url: r.url });
-    const sibs = requests.filter((x) => x !== r && requestLabel({ method: x.method, url: x.url }) === label).slice(-20);
+    const sibs = peersOf(r).filter((x) => x !== r && requestLabel({ method: x.method, url: x.url }) === label).slice(-20);
     if (sibs.length) for (const x of secret) {
       const count = new Map<string, number>([[x.tag, 1]]);
       for (const sb of sibs) for (const g of wireFieldsOf(sb)) {
@@ -184,6 +190,7 @@ export function renderRequestDetail(r: NetworkRequestInfo): void {
   mb.textContent = r.method;
   head.appendChild(mb);
   if (reqTypeLabel(r.type, r.mimeType)) { const k = document.createElement('span'); k.className = 'req-badge kind'; k.textContent = reqTypeLabel(r.type, r.mimeType); head.appendChild(k); }
+  if (r.target) { const k = document.createElement('span'); k.className = 'req-badge kind'; k.textContent = targetWord(r.target); k.title = targetTitle(r.target); head.appendChild(k); }
   const hu = document.createElement('span');
   hu.className = 'req-head-url';
   hu.textContent = r.url;
@@ -192,24 +199,32 @@ export function renderRequestDetail(r: NetworkRequestInfo): void {
   kids.push(head);
   // 2026-12-06 同花顺：翻回看过的一页（max-age=60 之内），浏览器直接拿缓存里的返回：请求没发出去，所以字段里没有 Cookie
   if (r.cached) kids.push(provLine('warn', '这次的返回是浏览器缓存里的：请求没有发到服务器，也没带 Cookie' + (callRec.active ? '' : '。记录加密调用时浏览器不用缓存，那时让页面再发的请求会真的发出去')));
+  // 2026-12-26：WebSocket、SSE 的消息（fetch 收的事件流也在这里，来了消息才有这一节）
+  const socket = r.type === 'WebSocket' || r.type === 'EventSource', messages = messagesSection(r, { fields: renderRequestFields, stack: stackSection });
+  kids.push(messages);
   // 2026-12-02 路线第 2 项：请求里的字段，点一个看是哪里写的
   const fields = renderRequestFields(r);
   kids.push(fields);
   const extra = cookieParts(r);
   kids.push(...extra);
   // 2026-12-03 路线第 8 项：返回内容，看不懂时用页面里的解密函数解一次
-  const response = renderResponseSection(r);
-  kids.push(response);
-  detailParts = { r, fields, extra, next: response };
+  const response = socket ? null : renderResponseSection(r);
+  if (response) kids.push(response);
+  const stack = stackSection(r);
+  kids.push(stack);
+  detailParts = { r, fields, extra, next: response ?? stack };
+  reqDetailEl.replaceChildren(...kids);
+}
+/** 「调用栈」一节。note：先说一句这是什么时候的调用栈 */
+export function stackSection(r: NetworkRequestInfo, note = ''): HTMLElement {
   const stack = reqSection('调用栈', '点一帧在还原后代码里定位；「Sources」在源代码面板里打开这一行，在那里下断点，下次发这个请求时停下，插件会解码那个函数', r.frames.length || undefined);
-  kids.push(stack.box);
+  if (note) stack.body.appendChild(provLine('info', note));
   // 重定向之后浏览器跟着发的：调用栈是重定向之前那一次的
   const redirFrom = redirectOf.get(r);
   if (redirFrom && r.redirectFrom) stack.body.appendChild(provLine('info', '服务器把 ' + shortReqUrl(redirFrom.url) + ' 重定向（' + r.redirectFrom.status + '）到这里，这一次是浏览器跟着发的' + (r.frames.length ? '：下面是重定向之前那一次的调用栈' : '')));
   if (r.frames.length === 0) {
     stack.body.appendChild(provLine('info muted', '没有调用栈：不是页面脚本发出的，或在点「连接」之前就发出了'));
-    reqDetailEl.replaceChildren(...kids);
-    return;
+    return stack.box;
   }
   const stackKids: HTMLElement[] = [];
   const biz = r.frames.findIndex((fr) => !!fr.url && !LIB_URL.test(fr.url));
@@ -232,9 +247,11 @@ export function renderRequestDetail(r: NetworkRequestInfo): void {
     fn.textContent = fr.functionName || '(匿名)';
     const loc = document.createElement('span');
     loc.className = 'req-loc';
-    loc.textContent = (fr.url ? shortUrl(fr.url) : 'VM' + fr.scriptId) + ':' + (fr.lineNumber + 1) + ':' + (fr.columnNumber + 1);
+    loc.textContent = (fr.url ? shortUrl(fr.url) : 'VM' + plainId(fr.scriptId)) + ':' + (fr.lineNumber + 1) + ':' + (fr.columnNumber + 1);
     loc.title = fr.url;
     row.append(fn, loc);
+    const at = frameScriptOffset(fr);
+    if (at) tagOrigin(row, at.sc, at.offset);
     row.title = '在还原后代码里定位这一行';
     row.addEventListener('click', () => {
       void jumpToFunction({ scriptId: fr.scriptId, lineNumber: fr.lineNumber, columnNumber: fr.columnNumber }, true).then((why) => {
@@ -255,5 +272,5 @@ export function renderRequestDetail(r: NetworkRequestInfo): void {
     stackKids.push(row);
   });
   stack.body.append(...stackKids);
-  reqDetailEl.replaceChildren(...kids);
+  return stack.box;
 }

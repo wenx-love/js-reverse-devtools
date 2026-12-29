@@ -36,6 +36,7 @@ import { requests, sameFieldIn } from './requests.js';
 import { scriptLabel } from './native-calls.js';
 import { type CodeSpot, codeSpot } from './code-links.js';
 import { notePipe } from './analysis-store.js';
+import { peersOf } from './message-store.js';
 
 // ── 自定义编码的信封：分段明文 → 循环密钥逐字符异或 → Base64 ──
 /**
@@ -84,7 +85,7 @@ export async function xorLeadFor(r: NetworkRequestInfo, f: WireField): Promise<X
   const raw = (x: NetworkRequestInfo): string | undefined => (f.where === 'query' ? rawQueryValue(x.url, f.field) : undefined);
   const raws: (string | undefined)[] = [raw(r)];
   const seen = new Set([v]);
-  for (const x of requests) {
+  for (const x of peersOf(r)) {
     if (samples.length >= 12) break;
     if (x === r) continue;
     const val = sameFieldIn(x, r, f).map((s) => s.trim()).find((s) => !seen.has(s));
@@ -137,7 +138,7 @@ export async function digestPipe(r: NetworkRequestInfo, f: WireField, std: Diges
   const label = requestLabel({ method: r.method, url: r.url });
   const samples: IrSample[] = [first];
   const seen = new Set([v0]);
-  for (const x of requests) {
+  for (const x of peersOf(r)) {
     if (samples.length >= 12) break;
     if (x === r || requestLabel({ method: x.method, url: x.url }) !== label) continue;
     const val = sameFieldIn(x, r, f).map((t) => t.trim()).find((t) => !seen.has(t));
@@ -566,7 +567,7 @@ export function fieldSamples(r: NetworkRequestInfo, f: WireField): IrSample[] {
   if (!first) return [];
   const samples: IrSample[] = [{ ...first, ...(raw(r) !== undefined ? { raw: raw(r) } : {}) }];
   const seen = new Set([v0]);
-  for (const x of requests) {
+  for (const x of peersOf(r)) {
     if (samples.length >= 12) break;
     if (x === r) continue;
     const val = sameFieldIn(x, r, f).map((s) => s.trim()).find((s) => !seen.has(s));

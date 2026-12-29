@@ -42,6 +42,7 @@ import { matchCipherCall, fixedSources, type CipherCall, type PageResult } from 
 import { writtenExprs, replacesBtoa, type WrittenExpr, type WriteSpot } from './btoa-source.js';
 import { keyUses, type KeyUses } from './key-uses.js';
 import { fnTexts } from './live-text.js';
+import { dataUrlText, mismatch, parseSourceMap, stringDiff, type SourceMapResult } from './source-map.js';
 
 /** 一个函数在原文里的范围和它的参数个数、名字（按定义位置在页面里找函数对象用） */
 export interface FnAt { start: number; end: number; arity: number; names: string[] }
@@ -98,6 +99,8 @@ export type LocalJob =
   | { job: 'crypto-entries'; code: string }
   /** 2026-12-14 《加密位置从值出发》：按代码写法挑出的做计算的函数（shape-candidates.ts） */
   | { job: 'shape-candidates'; code: string }
+  /** source map：解析、和脚本 js 对不对得上。text：文件的内容，或者写在脚本里的 data: 地址 */
+  | { job: 'source-map'; text: string; base: string; js: string }
   /** 开始记录要的全部（2026-12-17）：认出的加密函数、名字像的那些各自调用的函数、按写法挑出的函数，只解析一遍 */
   | { job: 'record-scan'; code: string; entries: boolean; shapes: boolean }
   /** 记录到的加密调用里，哪一次算出了 value（返回值就是它，或拿参数在本地重算出了它）；findings：改过常量的摘要一并试 */
@@ -227,7 +230,7 @@ const rsaOpened = (r: RsaCallDecrypt | null, texts: string[]): RsaOpened | null 
 };
 /** field-scan 的结果。gain：还原视图比原文多得出什么（要等还原视图）；null 时 writers 是原文里的写入位置 */
 export interface FieldScan { gain: ViewGain; writers: FieldWriter[] | null }
-export type LocalResult = StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
+export type LocalResult = SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
@@ -471,6 +474,14 @@ function runJob(j: LocalJob): LocalResult {
       return localMade(astOf(j.code) as any, j.items);
     case 'arg-fields':
       return argFields(astOf(j.code) as any, j.code, j.at, j.args, j.argc);
+    case 'source-map': {
+      const text = /^data:/i.test(j.text) ? dataUrlText(j.text) : j.text;
+      if (text === null) return { ok: false, why: '写在脚本里的 source map 读不出来' } satisfies SourceMapResult;
+      const r = parseSourceMap(text, j.base), why = r.ok ? mismatch(r.map, j.js) : null;
+      if (why !== null) return { ok: false, why } satisfies SourceMapResult;
+      const diff = r.ok ? stringDiff(r.map, j.js) : null;
+      return r.ok && diff ? { ...r, diff } satisfies SourceMapResult : r;
+    }
     case 'explain-text':
       return explainText(j.text, j.json?.length ? [...jsonForms(j.text, j.json), ...j.atoms] : j.atoms);
     case 'field-writers':

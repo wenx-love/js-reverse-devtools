@@ -16,6 +16,9 @@ export type DebuggerConnectionStatus =
   | 'connected'
   | 'error';
 
+/** 2026-12-26：在 Worker、跨站 iframe 里（第几个、类型、地址）；主页面里的没有这一项 */
+export interface TargetInfo { n: number; type: string; url: string }
+
 /** 调用帧 */
 export interface CdpCallFrame {
   callFrameId: string;
@@ -35,6 +38,7 @@ export interface DebuggerPausedInfo {
   hitBreakpoints?: string[];
   /** 暂停位置脚本的源码（通过 Debugger.getScriptSource 获取） */
   scriptSource?: string;
+  target?: TargetInfo;
 }
 
 /** 脚本解析信息 */
@@ -52,6 +56,7 @@ export interface ScriptParsedInfo {
   length?: number;
   /** 2026-12-04 路线第 7 项：WebAssembly 表示这是 WASM 模块 */
   scriptLanguage?: string;
+  target?: TargetInfo;
 }
 
 /** Phase 2 — 已发现脚本的完整记录 */
@@ -71,6 +76,7 @@ export interface DiscoveredScript {
   analysisError?: string;
   /** 分析结果（来自 decoder-discovery） */
   discoveryResult?: any;
+  target?: TargetInfo;
 }
 
 /** 请求发出时调用栈里的一帧（行列从 0 开始；async 表示这一帧之前隔了一次异步，例如 Promise.then、setTimeout） */
@@ -85,6 +91,8 @@ export interface RequestFrame {
 
 /** 页面脚本发出的一个请求：方法、地址、类型（CDP 的 ResourceType：XHR、Fetch、Script、Image、Ping 等）、发出时的调用栈、请求头与正文 */
 export interface NetworkRequestInfo {
+  /** 哪个 Worker、跨站 iframe 发的 */
+  target?: TargetInfo;
   requestId: string;
   method: string;
   url: string;
@@ -126,7 +134,14 @@ export interface NetworkRequestInfo {
   loaderId?: string;
   /** 2026-12-06 spa14：服务器重定向（301、302……）之后浏览器跟着发的这一次：重定向之前那一次的地址、重定向的状态码（同一个 requestId） */
   redirectFrom?: { url: string; status: number };
+  /**
+   * 2026-12-26（功能缺口第 3 步）：这不是一次请求，是 WebSocket / SSE 的一条消息（面板自己造的，见 devtools/panel/messages.ts）。
+   * 发出的：正文就是 postData；收到的：内容由 messages.ts 的 bodyOf 给
+   */
+  message?: import('../../core/socket-messages.js').SocketMessage;
 }
+/** 一个 WebSocket 连接的状态变了 */
+export interface SocketState { requestId: string; time: number; status?: number; closed?: true; error?: string }
 
 /** Background → Panel 消息 */
 export interface DebuggerPanelMessage {
@@ -135,6 +150,10 @@ export interface DebuggerPanelMessage {
     | { kind: 'status-changed'; status: DebuggerConnectionStatus; error?: string }
     | { kind: 'paused'; info: DebuggerPausedInfo }
     | { kind: 'resumed' }
+    /** 还有几处停着、在排队（主页面的是 null）；一处都没有的是空的 */
+    | { kind: 'pause-waiting'; waiting: (TargetInfo | null)[] }
+    /** 一个 Worker、跨站 iframe 没了（gone），或者 iframe 自己换了网页：它的脚本编号作废 */
+    | { kind: 'target-reset'; target: TargetInfo; gone: boolean }
     | { kind: 'script-parsed'; info: ScriptParsedInfo }
     | { kind: 'context-created'; context: any }
     | { kind: 'log'; level: 'info' | 'warn' | 'error'; message: string }
@@ -151,6 +170,9 @@ export interface DebuggerPanelMessage {
     | { kind: 'script-discovered'; script: DiscoveredScript }
     /** 2026-12-02 路线第 1 项：页面脚本发出的请求（XHR、fetch、JSONP、打点等）与发出时的调用栈（不含请求体） */
     | { kind: 'network-request'; request: NetworkRequestInfo }
+    /** 2026-12-26：WebSocket、SSE 的消息。来得密的攒在一起给（见 socket-feed.ts）；dropped：面板来不及收、丢掉的条数 */
+    | { kind: 'socket-messages'; list: import('../../core/socket-messages.js').SocketMessage[]; dropped?: number }
+    | { kind: 'socket-state'; state: SocketState }
     /** 2026-12-03 路线第 8 项：返回头到了（状态码与类型） */
     /** cached：2026-12-06 同花顺，浏览器从缓存里拿的（没有发到服务器，没带 Cookie） */
     | { kind: 'network-response'; requestId: string; status: number; mimeType: string; cached?: boolean }
@@ -273,13 +295,16 @@ export interface CallRecordWatch {
    * subtle-*（2026-12-14 《加密位置从值出发》S5）：浏览器自带的 crypto.subtle 的 encrypt / sign / digest / importKey（只记 raw 格式的密钥）：读调用处的实参（算法参数、数据的字节、原始密钥）。
    * 2026-12-17 起也有 decrypt：收到的就是返回内容里那段密文的，调用它的那一行是解密位置
    */
-  what: 'xhr-open' | 'fetch' | 'set-header' | 'cookie' | 'btoa' | 'subtle-encrypt' | 'subtle-decrypt' | 'subtle-sign' | 'subtle-digest' | 'subtle-import';
+  /** ws-send（2026-12-26）：WebSocket.prototype.send。Chrome 不给发消息的调用栈，从这里拿；实参按内容对上是哪一条消息 */
+  what: 'xhr-open' | 'fetch' | 'set-header' | 'cookie' | 'btoa' | 'ws-send' | 'subtle-encrypt' | 'subtle-decrypt' | 'subtle-sign' | 'subtle-digest' | 'subtle-import';
   /** set-header：只在这几个请求头名上停；cookie：只在写这几个 Cookie 时停 */
   names?: string[];
+  /** ws-send：要看的那种消息里有的几段文字（字段名），有它的照样停，别的在用户正在用页面时不停；不给的都停 */
   /** 2026-12-18 lark：xhr-open / fetch：这次请求的路径。地址里有它的照样停；别的地址在用户正在用页面时不停（见 call-recorder.ts 的 USER_IDLE） */
   urls?: string[];
 }
-export interface CallRecordPlan { points: CallRecordPoint[]; maxRows: number; maxMs: number; watches?: CallRecordWatch[] }
+/** target：正在看的请求是第几个子目标（Worker、跨站 iframe）发的 */
+export interface CallRecordPlan { points: CallRecordPoint[]; maxRows: number; maxMs: number; watches?: CallRecordWatch[]; target?: number }
 export interface CallRecordFrame {
   functionName: string; scriptId: string; url: string; lineNumber: number; columnNumber: number;
   /** 这一帧的函数从哪里开始（V8 给的；同一段函数代码造出的几个函数位置相同） */
@@ -390,6 +415,8 @@ export type PanelCommand =
   /** 2026-12-10 同上：正文超过 32 KB 时面板只存了前一部分，复制时要整个正文（netRequestId：浏览器的请求编号；requestId 是这次问答的编号） */
   | { type: 'network-get-post-data'; tabId: number; requestId: number; netRequestId: string }
   | { type: 'debugger-get-source'; tabId: number; scriptId: string; id?: number }
+  /** 取一个脚本的 source map。内容分几条 source-map-part 回，最后一条带 end（没取成的带 why） */
+  | { type: 'debugger-load-map'; tabId: number; id: number; url: string; scriptId: string }
   | { type: 'debugger-get-status'; tabId: number }
   | { type: 'debugger-list-scripts'; tabId: number }
   | { type: 'manual-capture-get-records'; tabId: number }
@@ -429,7 +456,7 @@ export type PanelCommand =
   | { type: 'call-record-resolve'; tabId: number; point: number; resolve: string[] }
   | { type: 'call-record-stop'; tabId: number }
   /** 2026-12-06 同花顺：现在 XMLHttpRequest 的方法、fetch 是不是页面换上去的函数（定义位置），不用记录也能问 */
-  | { type: 'call-record-hooks'; tabId: number; id: number }
+  | { type: 'call-record-hooks'; tabId: number; id: number; target?: number }
   | { type: 'ping'; probe?: number };
 
 /** Background → Panel 命令响应 */

@@ -84,7 +84,11 @@ export interface CallRecorderHooks {
   script?(scriptId: string): { source: string | null; startLine: number; startColumn: number; hash?: string; url?: string; from?: { scriptId: string; lineNumber: number; columnNumber: number } } | null;
   /** 2026-12-16：现在这份文档里，这个地址的脚本（写在网页里的几段共用网页的地址），给编号 */
   scriptsAt?(url: string): string[];
+  /** 2026-12-26：在 Worker 里。没有 Page 域，「新文档的第一句」由 recorder-group.ts 让新建的 Worker 停在它的第一句代替 */
+  worker?: boolean;
 }
+/** Worker 里代替「加在新文档最前面的那句」的编号 */
+const WORKER_FIRST = 'worker';
 
 /**
  * 2026-12-06 用户（spa14.scrape.center）：「接口地址：…/api/movie/?limit=10&offset=0&sign=598859561 插件没有分析出来，继续改进」。
@@ -456,6 +460,7 @@ const WATCH_EXPR: Record<CallRecordWatch['what'], string> = {
   'set-header': 'XMLHttpRequest.prototype.setRequestHeader',
   cookie: "Object.getOwnPropertyDescriptor(Document.prototype, 'cookie').set",
   btoa: 'btoa',
+  'ws-send': 'WebSocket.prototype.send',
   'subtle-encrypt': 'SubtleCrypto.prototype.encrypt',
   'subtle-decrypt': 'SubtleCrypto.prototype.decrypt',
   'subtle-sign': 'SubtleCrypto.prototype.sign',
@@ -463,7 +468,7 @@ const WATCH_EXPR: Record<CallRecordWatch['what'], string> = {
   'subtle-import': 'SubtleCrypto.prototype.importKey',
 };
 export const WATCH_LABEL: Record<CallRecordWatch['what'], string> = {
-  'xhr-open': 'XMLHttpRequest.open', fetch: 'fetch', 'set-header': 'XMLHttpRequest.setRequestHeader', cookie: 'document.cookie 的写入', btoa: 'btoa',
+  'xhr-open': 'XMLHttpRequest.open', fetch: 'fetch', 'set-header': 'XMLHttpRequest.setRequestHeader', cookie: 'document.cookie 的写入', btoa: 'btoa', 'ws-send': 'WebSocket.send',
   'subtle-encrypt': 'crypto.subtle.encrypt', 'subtle-decrypt': 'crypto.subtle.decrypt', 'subtle-sign': 'crypto.subtle.sign', 'subtle-digest': 'crypto.subtle.digest', 'subtle-import': 'crypto.subtle.importKey',
 };
 /** 停下时看这几个现在是不是页面自己的函数（换掉了没有） */
@@ -539,6 +544,7 @@ function watchStop(w: CallRecordWatch): string {
   const only = watchCondition(w), parts = only ? ['(' + only + ')'] : [];
   const urls = (w.urls ?? []).filter((u) => u.length > 0 && u.length <= 300).slice(0, 4);
   if ((w.what === 'xhr-open' || w.what === 'fetch') && urls.length) parts.push('(' + urlHas(w.what === 'fetch' ? 0 : 1, urls) + ' || ' + USER_IDLE + ')');
+  else if (w.what === 'ws-send') { if (urls.length) parts.push('(' + urlHas(0, urls) + ' || ' + USER_IDLE + ')'); }
   else if (w.what === 'xhr-open' || w.what === 'fetch' || w.what === 'set-header' || w.what === 'cookie') parts.push(USER_IDLE);
   parts.push(UNLESS_REFOCUS);
   return parts.join(' && ');
@@ -997,6 +1003,10 @@ export class CallRecorder {
   }
 
   isActive(): boolean { return this.active; }
+  /** 要记的函数有几个（含往上找到的）：下一个加进来的就是第几个 */
+  get size(): number { return this.plan?.points.length ?? 0; }
+  /** 新文档（新建的 Worker）要停在第一句，等着重新盯浏览器自带的函数 */
+  wantsFirst(): boolean { return this.active && this.watches.length > 0 && this.firstStmt !== null; }
 
   async start(plan: CallRecordPlan): Promise<{ points: { ok: boolean; entry?: boolean; ret?: boolean; error?: string }[]; watches: { ok: boolean; native?: boolean; error?: string }[]; wasm: { label: string; ok: boolean; error?: string }[] }> {
     // 调试器断开、刷新以后自己结束的（见 reset）没有停止可等：等还在下断点的收了尾再开始，不然它们看到 active 又是真的，会接着往新的一次里下
@@ -1096,7 +1106,8 @@ export class CallRecorder {
     let watches: { ok: boolean; native?: boolean; error?: string }[] = [];
     if (this.watches.length && this.active) {
       // 先在新文档最前面加暂停（之后刷新页面时在新文档里重新下），再在现在这份文档里下
-      try {
+      if (this.hooks.worker) this.firstStmt = WORKER_FIRST;
+      else try {
         // Page 域要打开，新文档最前面的脚本才会执行（Blink 的页面代理打开后才接到「新文档」的通知）；别处不用 Page 域，停止记录时关掉
         await this.send('Page.enable', {});
         const r = await this.send('Page.addScriptToEvaluateOnNewDocument', { source: 'debugger;\n//# sourceURL=' + FIRST_STATEMENT_URL });
@@ -1113,7 +1124,8 @@ export class CallRecorder {
     const wasm = await this.armWasm();
     this.starting = false;
     // 开始的时候停止了的不再记起来：等着它的那次停止接着收尾
-    this.active &&= this.bps.size > 0 || this.wbps.size > 0 || this.wasmBps.size > 0 || (this.watches.length > 0 && this.firstStmt !== null);
+    // ebps：函数在 eval 出来的脚本里，断点下在执行 eval 的那一句上，等它再执行
+    this.active &&= this.bps.size > 0 || this.ebps.size > 0 || this.wbps.size > 0 || this.wasmBps.size > 0 || (this.watches.length > 0 && this.firstStmt !== null);
     if (!this.active) await this.dropFirstStmt();
     if (this.active) this.stopTimer = setTimeout(() => { void this.stop('到了时间上限（' + Math.round(plan.maxMs / 60000) + ' 分钟）'); }, plan.maxMs);
     if (this.active) await this.setCache(true);
@@ -1318,7 +1330,7 @@ export class CallRecorder {
   private async dropFirstStmt(): Promise<void> {
     const identifier = this.firstStmt;
     this.firstStmt = null;
-    if (identifier) {
+    if (identifier && identifier !== WORKER_FIRST) {
       await this.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => undefined);
       await this.send('Page.disable', {}).catch(() => undefined);
     }
@@ -2791,7 +2803,7 @@ export class CallRecorder {
       });
       // 停在浏览器自带的函数上：第 0 帧这次调用写的实参（闭包里的变量也读得到）放在最前
       if (h.native) {
-        const call = subtle ? await this.subtleArgs(top, gen).catch(() => [] as CallRecordValue[]) : await this.callSiteValues(top, w.what, gen).catch(() => [] as CallRecordValue[]);
+        const call = subtle || w.what === 'ws-send' ? await this.subtleArgs(top, gen).catch(() => [] as CallRecordValue[]) : await this.callSiteValues(top, w.what, gen).catch(() => [] as CallRecordValue[]);
         const seen = new Set(call.map((v) => v.s));
         row.args.push(...call);
         for (const g of got) row.args.push(...g.filter((v) => !(v.frame === 0 && v.s !== undefined && seen.has(v.s))));

@@ -2,6 +2,7 @@
  * Phase 2 — Script Collector
  * 管理通过 CDP 发现的所有脚本，自动去重、获取源码、分析
  */
+import { targetNo } from './target-ids.js';
 import type { DiscoveredScript, ScriptParsedInfo } from './types.js';
 
 /**
@@ -34,10 +35,17 @@ export class ScriptCollector {
       isDynamic,
       source: null,
       analyzed: false,
+      ...(info.target ? { target: info.target } : {}),
     };
 
     this.scripts.set(info.scriptId, script);
     return script;
+  }
+
+  /** 第 n 个子目标（Worker、跨站 iframe）没了、换了网页：它的脚本都不留 */
+  dropTarget(n: number): void {
+    for (const id of [...this.scripts.keys()]) if (targetNo(id) === n) this.scripts.delete(id);
+    for (const [hash, id] of [...this.sourceHashMap]) if (targetNo(id) === n) this.sourceHashMap.delete(hash);
   }
 
   /** 忘掉一个没取过源码的脚本（很短的匿名脚本太多时的旧副本，见 tiny-scripts.ts） */

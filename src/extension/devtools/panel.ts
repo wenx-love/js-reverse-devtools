@@ -20,7 +20,7 @@ import { lineStartOffsets } from '../../core/generator.js';
 import { startDrag } from './drag-shield.js';
 import { type WireField } from '../../core/semantic-names.js';
 import { setBudgetLog } from './worker-budget.js';
-import { btnCopyOriginal, btnCopyRecovered, btnRecover, btnRtClear, btnRtConnect, btnRtDisconnect, btnRtResume, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered, exportCode, exportDialog, formatRespBox, inspectedTabId, minConfSel, observedBox, panelOriginal, panelRecovered, readableBox, reportScopeEl, reqBodyEl, reqFilterEl, reqListColEl, reqRailEl, reqSplitEl, resizePanels, resizeSidebar, rtLogEl, rtTabIdEl, scriptListEl, scriptSearchEl, sidebarEl, skipDebuggerBox, tipPosSel, transformListEl } from './panel/dom.js';
+import { btnCopyOriginal, btnCopyRecovered, btnRecover, btnRtClear, btnRtConnect, btnRtDisconnect, btnRtResume, codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopySocket, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered, exportCode, exportDialog, formatRespBox, inspectedTabId, minConfSel, observedBox, panelOriginal, panelRecovered, readableBox, reportScopeEl, reqBodyEl, reqFilterEl, reqListColEl, reqRailEl, reqSplitEl, resizePanels, resizeSidebar, rtLogEl, rtTabIdEl, scriptListEl, scriptSearchEl, sidebarEl, skipDebuggerBox, tipPosSel, transformListEl } from './panel/dom.js';
 import { shortUrl } from './panel/text.js';
 import { rtLog, setStatus } from './panel/log.js';
 import { session } from './panel/session.js';
@@ -38,7 +38,9 @@ import { minConfidence, resolveSelectedRuntimeScript, wireConfidenceSelect } fro
 import { clearPauseRows, pauseDebug, pauseLog, pauseResizeObserver, pendingPauseScroll, trackUserInput } from './panel/pause-rows.js';
 import { alignPaneTo, alignToSearch, clearSearch, closeSearchBox, doSearch, navigateSearch, openSearchWithSelection, originsOf, paneAnchor, renderCodeWithLineNumbers, rowOrigin, searchStates, searchedQuery, watchWordSelection, trackOriginalFocus, trackRecoveredFocus } from './panel/code-panes.js';
 import { respDone } from './panel/decrypt-sites.js';
-import { copyRequestAs, ctxBpLine, ctxBpRemoveMode, ctxPane, handleContextMenu } from './panel/context-menu.js';
+import { openMessage, sentStack, socketStates, sockets } from './panel/message-store.js';
+import { wireMappedView } from './panel/mapped-view.js';
+import { copyMessage, copyRequestAs, copySocket, ctxBpLine, ctxBpRemoveMode, ctxPane, handleContextMenu } from './panel/context-menu.js';
 import { holdRefresh, noteLoadValues, openSearch, recordGlobalValues, recordPauseValues, refreshRestoredView, scheduleSemanticRefresh, validateAndDryRun, viewCache, viewCacheBytes, viewCacheStats } from './panel/restored-view.js';
 import { setupResize } from './panel/resize.js';
 import { callRec, cryptoCalls, nativeCalls, primCalls, recChannel, recPoints, stopCallRecording } from './panel/recording-store.js';
@@ -201,7 +203,7 @@ document.addEventListener('mousedown', (e) => { if (!selTip.hidden && !selTip.co
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideSelTip(); });
 dropStaleSelectionEval();
 // 在代码栏里按下鼠标：清掉这一栏的定位高亮
-for (const pre of [codeOriginal, codeRecovered]) {
+for (const pre of [codeOriginal, codeRecovered, codeMapped]) {
   pre.addEventListener('mousedown', () => { pre.querySelectorAll('tr.code-row.jump-line').forEach((r) => r.classList.remove('jump-line')); clearLocate(pre); });
 }
 // 点下方的「手动断点」标签：断点暂停着就回到断点位置
@@ -286,6 +288,7 @@ formatRespBox?.addEventListener('change', () => {
 formatRespBox?.addEventListener('change', () => respDone.clear());
 pauseResizeObserver.observe(codeOriginal);
 pauseResizeObserver.observe(codeRecovered);
+pauseResizeObserver.observe(codeMapped);
 trackUserInput();
 watchWordSelection();
 (globalThis as any).__obAlignToSearch = alignToSearch;
@@ -340,7 +343,7 @@ for (const [id, state] of Object.entries(searchStates)) {
 {
   document.addEventListener('mousedown', (e: MouseEvent) => {
     const row = (e.target as Element | null)?.closest?.('tr.code-row');
-    if (e.button !== 0 || !row || !(codeOriginal.contains(row) || codeRecovered.contains(row))) return;
+    if (e.button !== 0 || !row || !(codeOriginal.contains(row) || codeRecovered.contains(row) || codeMapped.contains(row))) return;
     for (const [id, st] of Object.entries(searchStates)) {
       if (!st.input.closest('.code-panel')?.classList.contains('searching')) continue;
       st.input.value = '';
@@ -374,6 +377,8 @@ setupResize(resizeSidebar, () => sidebarEl, 'width', 120, 600);
 setupResize(resizePanels, () => panelOriginal, 'flex', 100, 2000, panelRecovered);
 codeOriginal.addEventListener('contextmenu', handleContextMenu);
 codeRecovered.addEventListener('contextmenu', handleContextMenu);
+codeMapped.addEventListener('contextmenu', handleContextMenu);
+wireMappedView();
 ctxBpSet.addEventListener('click', () => { contextMenu.classList.remove('visible'); void setBreakpointAtLine(ctxPane, ctxBpLine); });
 ctxBpRemove.addEventListener('click', () => {
   contextMenu.classList.remove('visible');
@@ -382,6 +387,8 @@ ctxBpRemove.addEventListener('click', () => {
 });
 ctxCopyPython.addEventListener('click', () => { void copyRequestAs('python'); });
 ctxCopyFetch.addEventListener('click', () => { void copyRequestAs('fetch'); });
+ctxCopyMessage.addEventListener('click', () => { void copyMessage(); });
+ctxCopySocket.addEventListener('click', () => { void copySocket(); });
 // 点菜单时不让选区丢掉（复制、定位都要用到选区）
 contextMenu.addEventListener('mousedown', (e) => e.preventDefault());
 document.addEventListener('click', () => { contextMenu.classList.remove('visible'); });
@@ -400,7 +407,7 @@ ctxToRecovered.addEventListener('click', () => {
 });
 ctxToOriginal.addEventListener('click', () => {
   contextMenu.classList.remove('visible');
-  if (ctxPane === codeRecovered) void locateInOtherPane(codeRecovered);
+  if (ctxPane && ctxPane !== codeOriginal) void locateInOtherPane(ctxPane);
 });
 document.getElementById('export-close')!.addEventListener('click', closeExport);
 exportDialog.addEventListener('mousedown', (e) => { if (e.target === exportDialog) closeExport(); });
@@ -554,6 +561,8 @@ session.manualPanel = initManualPanel({
   setCookieNames: () => Object.fromEntries([...cookieSetters.keys()].map((k) => [k, cookieSetBy(k)])),
   // 列表现在列哪些类型（设置里勾的），每个请求算哪一类
   requestTypes: () => ({ shown: [...reqTypes], cats: requests.map((r) => ({ url: r.url.slice(0, 160), type: r.type, cat: reqCatOf(r), initiator: r.initiatorType ?? '', ...(r.held ? { held: r.held } : {}), ...(r.stops?.length ? { stops: r.stops } : {}) })) }),
+  // 2026-12-26：套接字：每个连接留着几条、点开的是哪一条（不含内容）
+  sockets: () => ({ conns: requests.filter((r) => sockets.list(r.requestId).length).map((r) => ({ id: r.requestId, type: r.type, url: r.url, kept: sockets.list(r.requestId).length, ...sockets.count(r.requestId), closed: !!socketStates.get(r.requestId)?.closed, sentWithStack: sockets.list(r.requestId).filter((m) => sentStack(m)).length })), chars: sockets.chars(), open: openMessage.at?.message?.no ?? null }),
   // 记录加密调用：状态与每次调用的概况（只含函数、时间、读用了多久、各有几个值，不含值本身）
   /** 核对用：最新一条地址里有 pat 的请求、它的参数 name，和每次停在 open / fetch 上时各帧的字符串对不对得上（只有是非和长度，没有值） */
   nativeProbe: (pat: string, name: string) => {

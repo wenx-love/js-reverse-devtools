@@ -15,6 +15,17 @@ export interface Script {
   startLine?: number;
   startColumn?: number;
 }
+/** 右栏盖着「原始源码」时别的模块要问的（mapped-view.ts 填上）。行从 0 数，offset 是脚本原文里的位置，没有对应的给 -1 */
+export interface MappedPane {
+  showing(sc: Script): boolean;
+  /** turn：在别的文件里时翻到那个文件 */
+  lineOf(offset: number, turn: boolean): number;
+  offsetOf(line: number, column: number): number;
+  /** 跳到了脚本原文里的一处：原始源码也到那一处 */
+  follow(sc: Script, offset: number, sticky: boolean): void;
+  /** 接着要看这个脚本的原始源码（现在选中的就是它时马上打开） */
+  want(sc: Script, offset: number): void;
+}
 // 2026-11-28（L1 j-20261128-04）：onNavigated 在同一文档内的地址变化（history.pushState、hash）也会触发，
 // 而 qccqcc 的「下一页」正是 pushState。文档和脚本都没变，旧代码却清空了列表和选中，运行器因此在面板内预检之前停止。
 // 现在先读被检查页面的文档身份（performance.timeOrigin 与 location.href）。只有读取成功、location.href 等于 onNavigated 报告的新地址、

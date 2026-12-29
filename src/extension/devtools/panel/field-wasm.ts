@@ -15,6 +15,7 @@ import { frameScriptOffset, wireFieldsOf } from './field-origin.js';
 import { recomputeHint, requests } from './requests.js';
 import { codeSpot } from './code-links.js';
 import { startCallRecording } from './call-recording.js';
+import { recentSent } from './message-store.js';
 
 interface WasmModuleFacts { builders: WasmBuilder[]; glue: Script; calls: GlueCall[] }
 const wasmFactsBy = new Map<string, WasmModuleFacts>();
@@ -54,7 +55,7 @@ export function wasmLeadFor(f: WireField): WasmLead | null {
   const mods = session.wasmPanel?.modules() ?? [];
   if (!mods.length) return null;
   // 同一个字段（同一处、同名）在各次请求里的值：够长、不会碰巧在内存里出现的
-  const vals = [...new Set(requests.flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value)))].filter((v) => v.length >= 8).slice(-200);
+  const vals = [...new Set([...requests, ...recentSent(200)].flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value)))].filter((v) => v.length >= 8).slice(-200);
   const leads: WasmLead[] = [];
   for (const m of mods) {
     const facts = wasmModuleFacts(m);

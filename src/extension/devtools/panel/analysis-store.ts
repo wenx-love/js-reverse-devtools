@@ -33,15 +33,16 @@ function put<T>(m: Map<string, T>, k: string, v: T, max = NOTES_MAX): void {
   for (const old of m.keys()) { if (m.size <= max) break; m.delete(old); }
 }
 /** 重算出来的摘要：换掉这个字段以前记的 */
-export function noteRecipe(r: NetworkRequestInfo, f: WireField, recipe: DigestRecipe): void { const k = signKey(r, f); signLater.delete(k); put(signNotes, k, { r, f, recipe }); }
+export function noteRecipe(r: NetworkRequestInfo, f: WireField, recipe: DigestRecipe): void { if (r.message) return; const k = signKey(r, f); signLater.delete(k); put(signNotes, k, { r, f, recipe }); }
 /** 全都逐字对上的管线 */
 export function notePipe(r: NetworkRequestInfo, f: WireField, root: IrNode, samples: IrSample[], clocks: readonly (number | undefined)[] = []): void {
+  if (r.message) return;
   const k = signKey(r, f), had = signNotes.get(k), at = new Map<string, number>();
   signLater.delete(k);
   samples.forEach((s, i) => { if (clocks[i] !== undefined) at.set(s.value.trim(), clocks[i]!); });
   put(signNotes, k, { r, f, ...(had?.recipe ? { recipe: had.recipe } : {}), pipe: { root, clocks: at } });
 }
 /** 记录加密调用时核对到的 RSA 公钥加密 */
-export function noteRsa(r: NetworkRequestInfo, f: WireField, rsa: RsaRecipe, plain: Map<string, string>): void { const k = signKey(r, f); signLater.delete(k); put(signNotes, k, { r, f, rsa: { ...rsa, plain } }); }
-export function noteLater(r: NetworkRequestInfo, f: WireField, run: LaterNote['run']): void { const k = signKey(r, f); if (!signNotes.has(k)) put(signLater, k, { r, f, run }, LATER_MAX); }
-export function noteDecrypt(r: NetworkRequestInfo, path: string, value: string, hit: CipherHit): void { put(decryptNotes, where(r) + ' ' + path, { r, path, value, hit }); }
+export function noteRsa(r: NetworkRequestInfo, f: WireField, rsa: RsaRecipe, plain: Map<string, string>): void { if (r.message) return; const k = signKey(r, f); signLater.delete(k); put(signNotes, k, { r, f, rsa: { ...rsa, plain } }); }
+export function noteLater(r: NetworkRequestInfo, f: WireField, run: LaterNote['run']): void { if (r.message) return; const k = signKey(r, f); if (!signNotes.has(k)) put(signLater, k, { r, f, run }, LATER_MAX); }
+export function noteDecrypt(r: NetworkRequestInfo, path: string, value: string, hit: CipherHit): void { if (r.message) return; put(decryptNotes, where(r) + ' ' + path, { r, path, value, hit }); }

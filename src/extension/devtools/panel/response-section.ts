@@ -26,6 +26,8 @@ import { callRec, cryptoCalls } from './recording-store.js';
 import { type DecryptCall, type RecordedKeyHit, keyLayerLines, keyOrigin, keySiteUses, keyTester, localDecrypt, recordedKeyDecrypt } from './decrypt-local.js';
 import { frameScriptOffset } from './field-origin.js';
 import { requests } from './requests.js';
+import { bodyOf, sockets } from './message-store.js';
+import { placeFirst } from './targets.js';
 import { exportFunctionAt, showExport, tryDecryptCands } from './function-export.js';
 import { codePlaceRows } from './code-links.js';
 import { noteDecrypt } from './analysis-store.js';
@@ -40,8 +42,10 @@ let respSeq = 0;
 // 老师给的解密位置是两层：f（里面调用 AES.decrypt）和 d（var e = f(t.data)）。
 // 这里没有记录到这次调用，写的是脚本里写着的调用关系（call-chain.ts）：解密调用所在的函数、调用它的地方、再往外；
 // 有几处调用的都列出来，这次经过的是哪一处照实说看不出来
-export function renderResponseSection(r: NetworkRequestInfo): HTMLElement {
-  const { box, body } = reqSection('返回内容', '原始返回内容；加密的先用脚本里、解密函数闭包里找到的密钥在本地按标准算法解，解不出再在页面里找解密函数解一次');
+export const renderResponseSection = (r: NetworkRequestInfo): HTMLElement => responseBox(r, '返回内容');
+/** title：收到的一条消息写「消息内容」 */
+export function responseBox(r: NetworkRequestInfo, title: string): HTMLElement {
+  const { box, body } = reqSection(title, '原始返回内容；加密的先用脚本里、解密函数闭包里找到的密钥在本地按标准算法解，解不出再在页面里找解密函数解一次');
   box.classList.add('req-resp');
   const out = document.createElement('div');
   out.className = 'req-prov';
@@ -81,12 +85,12 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   dropLocalJobs('resp');
   const doneKey = r.requestId + '\n' + r.url;
   // 请求列表清空过：留着的结果对应的请求已经不在了，放掉
-  for (const [k, d] of respDone) if (!requests.includes(d.r)) respDone.delete(k);
+  for (const [k, d] of respDone) if (d.r.message ? !sockets.list(d.r.message.conn).includes(d.r.message) : !requests.includes(d.r)) respDone.delete(k);
   const done = respDone.get(doneKey);
   if (done && (done.final || done.world === respWorld(r))) { out.replaceChildren(...done.lines); if (done.enc) ensureRecBar(out); return; }
   if (!session.manualPanel) { out.replaceChildren(provLine('warn', '没有连接调试器')); return; }
   out.replaceChildren(provLine('info', '正在读取返回内容…'));
-  let got = await session.manualPanel.responseBody(r.requestId, r.url);
+  let got = await bodyOf(r);
   if (seq !== respSeq) return;
   // 刚发出的请求还没收完时读不到（真实站点上点得快就会遇到）：等一等自己再读，不用再点一次；老的请求读不到就是读不到，不等
   for (const wait of [800, 1500, 2500, 3500]) {
@@ -94,7 +98,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
     out.replaceChildren(provLine('info', '正在等返回内容（请求还没收完）…'));
     await new Promise<void>((res) => setTimeout(res, wait));
     if (seq !== respSeq) return;
-    got = await session.manualPanel.responseBody(r.requestId, r.url);
+    got = await bodyOf(r);
     if (seq !== respSeq) return;
   }
   if ('error' in got) { out.replaceChildren(provLine('warn', '读不到返回内容：' + got.error.split('\n')[0].slice(0, 160) + '（请求还没完成；XHR 要等处理函数执行完浏览器才交出，停在处理函数里时继续执行后再看；或者浏览器已经丢掉了较早的返回内容）')); return; }
@@ -124,7 +128,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   const sha = await sha256Hex(bin ?? body);
   if (seq !== respSeq) return;
   lines.push(provLine('info', [r.status ? '状态 ' + r.status : '', r.mimeType || '', (bin ? '二进制 ' + bin.length + ' 个字节' : body.length + ' 个字符') + (got.truncated ? '（只取了前 2 MB）' : ''), 'SHA-256 ' + sha.slice(0, 16) + '…'].filter(Boolean).join(' · ')));
-  if (got.via) lines.push(provLine('info', '返回内容：' + got.via));
+  if (got.via) lines.push(provLine('info', (r.message ? '' : '返回内容：') + got.via));
   if (got.base64Encoded && !bin && body === got.body) { lines.push(provLine('warn', '二进制内容，调试器给的 Base64 解不开')); finish(true); return; }
   if (fmt) { lines.push(provLine('info', '二进制内容：' + fmt + '，不是密文，不在这里解')); finish(true); return; }
   let info: ReturnType<typeof classifyPayload>;
@@ -149,7 +153,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   const near: Script[] = [];
   for (const fr of r.frames) { const at = frameScriptOffset(fr); if (at && !near.includes(at.sc)) near.push(at.sc); }
   if (session.activeScript && !near.includes(session.activeScript)) near.push(session.activeScript);
-  const others = scripts.filter((s) => !near.includes(s) && s.source.length <= 3_000_000);
+  const others = placeFirst(scripts.filter((s) => !near.includes(s) && s.source.length <= 3_000_000), r);
   // 对最长的那一段解
   const value = info.encoded[0].value;
   // 断点时页面算出的明文与解出来的配对

@@ -7,7 +7,7 @@ import { FN_SOURCE_MAX } from '../../debugger/capture-types.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { mapRange, pickedSpots, type PickedSpots } from '../../../core/pos-map.js';
 import type { Script } from './types.js';
-import { codeOriginal, codeRecovered, tipPosSel } from './dom.js';
+import { codeMapped, codeOriginal, codeRecovered, tipPosSel } from './dom.js';
 import { session } from './session.js';
 import { discoveredScripts } from './script-store.js';
 import { selectionToOriginal } from './locate.js';
@@ -134,6 +134,7 @@ export function selectionOriginalRange(pre: HTMLPreElement): { sc: Script; s: nu
   const fs0 = sel.fromOffset + lead;
   const fe0 = sel.toOffset - trail;
   if (pre === codeOriginal && sel.code === sc.source) return { sc, s: fs0, e: fe0, exact: true };
+  if (pre === codeMapped) { const s = session.mapped?.offsetOf(sel.from.line, sel.from.col + lead) ?? -1; return s < 0 ? null : { sc, s, e: s + 1, exact: false }; }
   const pm = pre === codeOriginal ? formattedPosOf.get(sc) : restoredPosOf.get(sc);
   const current = pre === codeOriginal ? sel.code === (sc as any)._formatted : sel.code === sc.recovered;
   if (pm && current) {

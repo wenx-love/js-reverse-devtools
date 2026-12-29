@@ -17,7 +17,10 @@ import { ScriptCollector } from './debugger/script-collector.js';
 import { isTinyAnonymous, tinyKey, RecentTiny, TinyForward } from './debugger/tiny-scripts.js';
 import { ManualCapture } from './debugger/manual-capture.js';
 import { VmTracer } from './debugger/vm-tracer.js';
-import { CallRecorder, isFirstStatementPause } from './debugger/call-recorder.js';
+import { isFirstStatementPause } from './debugger/call-recorder.js';
+import { RecorderGroup } from './debugger/recorder-group.js';
+import { targetNo } from './debugger/target-ids.js';
+import { loadResource } from './debugger/resource-load.js';
 import { CallFinisher, type FinishHooks } from './debugger/finish-call.js';
 import { CallWatcher } from './debugger/watch-call.js';
 import { LiveReader } from './debugger/live-read.js';
@@ -75,9 +78,11 @@ function getOrCreateManualCapture(tabId: number): ManualCapture {
 // ── 2026-12-06 spa14：页面里的 WASM 模块（调试器报的脚本编号、地址、字节）──
 // 虚拟机记录、记录加密调用按字节里的位置在导出函数的入口、出口下断点（原来查堆找 WebAssembly.Instance，spa14 上这个命令一直不返回）
 const wasmMods = new Map<number, Map<string, { url: string; bytes: Uint8Array; funcs?: WasmFunc[] | null; key?: string }>>();
-function wasmExportsOf(tabId: number): WasmModuleFuncs[] {
+/** n：第几个子目标（Worker、跨站 iframe）里的；主页面是 0 */
+function wasmExportsOf(tabId: number, n: number): WasmModuleFuncs[] {
   const out: WasmModuleFuncs[] = [];
   for (const [scriptId, m] of wasmMods.get(tabId) ?? []) {
+    if (targetNo(scriptId) !== n) continue;
     // 第一次要用时才读导出函数（页面加载时不占后台）
     if (m.funcs === undefined) { try { m.funcs = exportedFunctions(m.bytes); } catch { m.funcs = null; } }
     // 哪一份模块：有网址的是网址；data: 地址（整个模块的 Base64）和没有网址的按字节认（刷新后同样的字节再编译一次还认得）
@@ -89,14 +94,19 @@ function wasmExportsOf(tabId: number): WasmModuleFuncs[] {
 
 // ── 2026-12-04 路线第 6 项：虚拟机记录（用户点「开始记录」才设断点；每个 tab 一个）──
 const vmTracers = new Map<number, VmTracer>();
+/** 这一次跟踪在哪个会话里（按要跟踪的脚本定；主页面是 ''） */
+const tracerSids = new Map<number, string>();
+/** 要跟踪的脚本的编号 */
+const tracerIds = new Map<number, string>();
+const tracerSid = (tabId: number): string => tracerSids.get(tabId) ?? '';
 function getOrCreateTracer(tabId: number): VmTracer {
   let vt = vmTracers.get(tabId);
   if (!vt) {
-    vt = new VmTracer((method, params) => cdp.sendCommand(tabId, method, params), {
+    vt = new VmTracer((method, params) => cdp.sendCommand(tabId, method, params, undefined, tracerSid(tabId)), {
       emit: (event) => postPanel(tabId, { type: 'debugger-event', event }),
       quiet: (method, stop) => cdp.sendQuiet(tabId, method, stop),
       panelAlive: () => panelPorts.has(tabId),
-      wasm: () => wasmExportsOf(tabId),
+      wasm: () => wasmExportsOf(tabId, targetNo(tracerIds.get(tabId))),
     });
     vmTracers.set(tabId, vt);
   }
@@ -104,15 +114,17 @@ function getOrCreateTracer(tabId: number): VmTracer {
 }
 
 // ── 2026-12-05 记录加密调用（用户点「记录加密调用」才设断点；每个 tab 一个）──
-const callRecorders = new Map<number, CallRecorder>();
-function getOrCreateRecorder(tabId: number): CallRecorder {
+const callRecorders = new Map<number, RecorderGroup>();
+function getOrCreateRecorder(tabId: number): RecorderGroup {
   let cr = callRecorders.get(tabId);
   if (!cr) {
-    cr = new CallRecorder((method, params) => cdp.sendCommand(tabId, method, params), {
+    cr = new RecorderGroup({
+      send: (sid, method, params) => cdp.sendCommand(tabId, method, params, undefined, sid),
+      targets: () => cdp.targetsOf(tabId),
       emit: (event) => postPanel(tabId, { type: 'debugger-event', event }),
       quiet: (method, stop) => cdp.sendQuiet(tabId, method, stop),
       log: (level, message) => postPanel(tabId, { type: 'debugger-event', event: { kind: 'log', level, message } }),
-      wasm: () => wasmExportsOf(tabId),
+      wasm: (n) => wasmExportsOf(tabId, n),
       script: (scriptId) => {
         const x = scriptCollectors.get(tabId)?.getScript(scriptId);
         const from = cdp.scriptFrom(tabId, scriptId);
@@ -193,11 +205,15 @@ cdp.setHooks({
     // 「复现代码」等结果下的临时断点：读完再交回来（去掉它自己的断点编号）
     if (callFinishers.get(tabId)?.onPaused(params) || callWatchers.get(tabId)?.onPaused(params)) return true;
     // 虚拟机记录自己的断点：读完立刻继续，不交给面板
-    if (vmTracers.get(tabId)?.onPaused(params)) return true;
+    if (String(params.obSid ?? '') === tracerSid(tabId) && vmTracers.get(tabId)?.onPaused(params)) return true;
     // 记录加密调用自己的断点：同样读完立刻继续
     if (callRecorders.get(tabId)?.onPaused(params)) return true;
     // 记录加密调用加在新文档最前面的那句 debugger：记录已经不在了（后台重启过）也直接继续，不交给面板
     if (isFirstStatementPause(params)) { void cdp.sendQuiet(tabId, 'Debugger.resume', params.obStop).catch(() => undefined); return true; }
+    // 返回 false，让暂停事件继续转发到面板（不自动 resume）
+    return false;
+  },
+  onShown: (tabId, params) => {
     const mc = getOrCreateManualCapture(tabId);
     if (mc.isEnabled()) {
       void mc.onManualPause(params).then((result) => {
@@ -211,19 +227,29 @@ cdp.setHooks({
         });
       });
     }
-    // 返回 false，让暂停事件继续转发到面板（不自动 resume）
-    return false;
   },
-  onResumed: (tabId) => {
-    manualCaptures.get(tabId)?.onResumed();
-    callFinishers.get(tabId)?.onResumed();
-    callWatchers.get(tabId)?.onResumed();
+  onResumed: (tabId, sid, shown) => {
+    // 面板上看着的不是这一处（两个会话同时停着）：手动断点、「复现代码」的照旧
+    if (shown) {
+      manualCaptures.get(tabId)?.onResumed();
+      callFinishers.get(tabId)?.onResumed();
+      callWatchers.get(tabId)?.onResumed();
+    }
     // 2026-12-15：页面被别人继续了（用户在 DevTools 里按了继续）：记录加密调用那次暂停算放行过了，读完、到时都不再发「继续」（call-recorder.ts onResumed）
-    callRecorders.get(tabId)?.onResumed();
+    callRecorders.get(tabId)?.onResumed(sid);
+  },
+  onTargetReady: (tabId, target) => callRecorders.get(tabId)?.onTargetReady(target),
+  onTargetReset: (tabId, target, gone) => {
+    // 它的脚本编号作废：源码、WASM 模块都不留
+    scriptCollectors.get(tabId)?.dropTarget(target.n);
+    for (const id of [...(wasmMods.get(tabId)?.keys() ?? [])]) if (targetNo(id) === target.n) wasmMods.get(tabId)!.delete(id);
+    if (tracerSid(tabId) === target.sid) { vmTracers.get(tabId)?.reset(gone ? '所在的 Worker 或 iframe 没了，记录结束' : 'iframe 刷新或跳转，记录结束'); tracerSids.delete(tabId); tracerIds.delete(tabId); }
+    callRecorders.get(tabId)?.onTargetReset(target, gone);
   },
   onReset: (tabId, reason) => {
     // 页面刷新/导航：旧 scriptId 全部失效，清理脚本收集器（Phase 2 要求刷新后清理旧脚本状态）
     if (reason.startsWith('page')) scriptCollectors.get(tabId)?.clear();
+    childChars.delete(tabId);
     forgetTiny(tabId);
     // 手动模式保存的暂停调用栈随页面重置 / 调试器断开一并失效
     manualCaptures.get(tabId)?.onReset();
@@ -311,12 +337,16 @@ cdp.addEventListener((tabId, msg) => {
       t.forward.push(key, msg);
       return;
     }
+    // 2026-12-26：跨站 iframe（多半是广告）里的脚本可能很多很大：一个页面里一共只自动取这么多，再多的等停到它那里时再取
+    if (script && info.target && !childRoom(tabId, info.length ?? 0)) return;
     if (script) {
       // 新脚本，自动获取源码
       cdp.getScriptSource(tabId, script.scriptId)
         .then(source => {
           collector.setScriptSource(script.scriptId, source);
           script.source = source;
+          // 取的时候那个 Worker、iframe 没了（换了网页）：不交
+          if (info.target && collector.getScript(script.scriptId) !== script) return;
           // 通知 panel
           if (port) {
             port.postMessage({
@@ -356,6 +386,19 @@ cdp.addEventListener((tabId, msg) => {
 
   postPanel(tabId, msg);
 });
+
+/** Worker、跨站 iframe 里的脚本：这个页面自动取了多少个字符的源码 */
+const CHILD_CHARS_MAX = 24_000_000;
+const childChars = new Map<number, number>();
+function childRoom(tabId: number, chars: number): boolean {
+  const had = childChars.get(tabId) ?? 0;
+  if (had + chars <= CHILD_CHARS_MAX) { childChars.set(tabId, had + chars); return true; }
+  if (had <= CHILD_CHARS_MAX) {
+    childChars.set(tabId, CHILD_CHARS_MAX + 1);
+    postPanel(tabId, { type: 'debugger-event', event: { kind: 'log', level: 'warn', message: 'Worker、跨站 iframe 里的脚本一共超过 ' + CHILD_CHARS_MAX / 1e6 + ' 百万个字符，后面的不自动取源码（断点停到里面时会取）' } });
+  }
+  return false;
+}
 
 /** 补取源码期间到达的事件排队，按到达顺序转发 */
 const forwardChain = new Map<number, Promise<void>>();
@@ -467,6 +510,18 @@ async function handlePanelCommand(
 
       case 'debugger-set-skip-statements': {
         cdp.setSkipDebuggerStatements(msg.tabId, msg.enabled);
+        break;
+      }
+
+      case 'debugger-load-map': {
+        // Worker 的会话没有「取文件」这个功能：和主页面一样取
+        const t = cdp.targetsOf(msg.tabId).find((x) => x.n === targetNo(msg.scriptId) && x.type === 'iframe');
+        const send = (method: string, params: Record<string, unknown>): Promise<any> => cdp.sendCommand(msg.tabId, method, params, 30_000, t?.sid ?? '');
+        const say = (more: Record<string, unknown>): void => port.postMessage({ type: 'source-map-part', id: msg.id, ...more });
+        if (!/^https?:/i.test(msg.url)) { say({ end: true, why: '不是网站上的地址' }); break; }
+        const frame = (await send('Page.getFrameTree', {}).catch(() => null))?.frameTree?.frame?.id ?? null;
+        const why = await loadResource(send, msg.url, frame, (text) => say({ text }));
+        say({ end: true, ...(why === null ? {} : { why }) });
         break;
       }
 
@@ -635,7 +690,14 @@ async function handlePanelCommand(
 
       case 'vm-trace-start': {
         let data: any;
-        try { data = { success: true, ...(await getOrCreateTracer(msg.tabId).start(msg.plan)) }; }
+        try {
+          // 先停上一次（可能在别的会话里），再换会话
+          await vmTracers.get(msg.tabId)?.stop('重新开始');
+          const id = msg.plan.ops[0]?.scriptId ?? '';
+          tracerIds.set(msg.tabId, id);
+          tracerSids.set(msg.tabId, cdp.sidOf(msg.tabId, id) ?? '');
+          data = { success: true, ...(await getOrCreateTracer(msg.tabId).start(msg.plan)) };
+        }
         catch (e: any) { data = { success: false, error: String(e?.message ?? e) }; }
         port.postMessage({ type: 'vm-trace-start-response', ok: true, data });
         break;
@@ -680,7 +742,7 @@ async function handlePanelCommand(
 
       case 'call-record-hooks': {
         let data: any;
-        try { data = { success: true, hooks: await getOrCreateRecorder(msg.tabId).hooksNow() }; }
+        try { data = { success: true, hooks: await getOrCreateRecorder(msg.tabId).hooksNow(msg.target) }; }
         catch (e: any) { data = { success: false, error: String(e?.message ?? e) }; }
         port.postMessage({ type: 'call-record-hooks-response', ok: true, id: msg.id, data });
         break;

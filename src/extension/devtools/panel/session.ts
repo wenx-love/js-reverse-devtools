@@ -7,7 +7,7 @@ import { initWasmPanel } from '../wasm-panel.js';
 import type { ViewSpot } from '../../../core/pos-map.js';
 import { type RoundSample } from '../../../core/ruishu-round.js';
 import type { DebuggerConnectionStatus, DebuggerPausedInfo, CallRecordWatch } from '../../debugger/types.js';
-import type { DocIdentity, LoadRec, PageDoc, ReportRow, Script, TraceSeed } from './types.js';
+import type { DocIdentity, LoadRec, MappedPane, PageDoc, ReportRow, Script, TraceSeed } from './types.js';
 import { randomId } from './text.js';
 
 export interface PanelSession {
@@ -76,6 +76,8 @@ export interface PanelSession {
   rtIsPaused: boolean;
   /** 这次暂停（记录加密调用时，记录栏和「源代码」侧栏据此说是谁停的） */
   rtPauseInfo: DebuggerPausedInfo | null;
+  /** 除了显示着的这一处，还有哪几处停着排队（主页面、Worker、iframe） */
+  pausesWaiting: string[];
   /** 用户点了「连接」、还没连上（见下面 requestConnect 的说明）。connectPort 里要读，声明在第一次调用它之前 */
   connectWanted: boolean;
   /** 用户自己断开了（点「断开」，或在 Chrome 的提示条上点「取消」）：不再自动连，点「连接」再连（见 autoConnect） */
@@ -84,6 +86,7 @@ export interface PanelSession {
   portRetry: number | null;
   // Phase 4.5：手动断点模式的求值记录（解码值、页面缓存、沙箱）
   manualPanel: ManualPanel | null;
+  mapped: MappedPane | null;
 }
 
 export const session: PanelSession = {
@@ -123,9 +126,11 @@ export const session: PanelSession = {
   rtStatus: 'disconnected',
   rtIsPaused: false,
   rtPauseInfo: null,
+  pausesWaiting: [],
   connectWanted: false,
   connectOff: false,
   linkNotice: null,
   portRetry: null,
   manualPanel: null,
+  mapped: null,
 };

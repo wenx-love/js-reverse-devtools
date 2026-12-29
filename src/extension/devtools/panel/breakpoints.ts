@@ -5,13 +5,14 @@ import { refreshGutterMarks, paneRow } from '../code-reading.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import type { DiscoveredScript } from '../../debugger/types.js';
 import type { Script } from './types.js';
-import { codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
+import { codeMapped, codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
 import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
 import { cdpHashOf, discoveredScripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
 import { lineForOffset } from './semantic-store.js';
+import { preferLive } from './targets.js';
 
 // ── 2026-12-04 用户：「右键行号可以选择放开断点和下断点」 ──
 // 断点下在插件自己的调试会话里：命中时和在「源代码」里下的断点一样暂停，手动断点流程自动分析这一处。
@@ -47,18 +48,22 @@ export function gutterLineAt(pre: HTMLPreElement, e: MouseEvent): number {
 /** 这一栏每一行对应的原文偏移（与断点行标记同一套映射） */
 function paneOrigins(pre: HTMLPreElement, sc: Script): number[] | undefined {
   const s: any = sc;
+  if (pre === codeMapped) return undefined;
   if (pre === codeOriginal) return s._formatted ? s._formattedOrigins : lineStartOffsets(sc.source);
   return typeof sc.recovered === 'string' ? s._recoveredOrigins : undefined;
 }
+const paneLineOf = (pre: HTMLPreElement, origins: number[] | undefined, off: number): number => (pre === codeMapped ? session.mapped?.lineOf(off, false) ?? -1 : lineForOffset(origins, off));
 /** 这一栏第 ln 行对应的原文偏移；插件加的注释行等没有位置的，取后面最近的有位置的行 */
 export function paneLineOffset(pre: HTMLPreElement, sc: Script, ln: number): number {
+  // 原始源码：这一行没有留下代码的（空行、注释、类型声明），也取后面最近的
+  if (pre === codeMapped) { for (let i = ln; i < ln + 8; i++) { const at = session.mapped?.offsetOf(i, 0) ?? -1; if (at >= 0) return at; } return -1; }
   const origins = paneOrigins(pre, sc);
   if (!origins) return -1;
   for (let i = ln; i < Math.min(origins.length, ln + 8); i++) if (origins[i] >= 0) return origins[i];
   return -1;
 }
 export function runtimeOf(sc: Script): DiscoveredScript | undefined {
-  return [...discoveredScripts.values()].find((d) => !retiredScriptIds.has(d.scriptId) && d.url === sc.url && d.source === sc.source);
+  return preferLive([...discoveredScripts.values()].filter((d) => !retiredScriptIds.has(d.scriptId) && d.url === sc.url && d.source === sc.source));
 }
 /** 断点在这个脚本原文里的偏移；不属于这个脚本返回 -1 */
 function bpOffset(sc: Script, b: UserBreakpoint, d: DiscoveredScript | undefined, starts: number[]): number {
@@ -72,29 +77,29 @@ function bpOffset(sc: Script, b: UserBreakpoint, d: DiscoveredScript | undefined
 }
 export function bpsOnPaneLine(pre: HTMLPreElement, sc: Script, ln: number): UserBreakpoint[] {
   const origins = paneOrigins(pre, sc);
-  if (!origins || !userBreakpoints.length) return [];
+  if ((!origins && pre !== codeMapped) || !userBreakpoints.length) return [];
   const d = runtimeOf(sc);
   const starts = lineStartOffsets(sc.source);
-  return userBreakpoints.filter((b) => { const off = bpOffset(sc, b, d, starts); return off >= 0 && lineForOffset(origins, off) === ln; });
+  return userBreakpoints.filter((b) => { const off = bpOffset(sc, b, d, starts); return off >= 0 && paneLineOf(pre, origins, off) === ln; });
 }
 /** 两栏行号上标出插件下的断点（代码栏重新渲染后由 applyPauseMark 调用） */
 export function markBreakpointRows(script: Script | null): void {
-  for (const pre of [codeOriginal, codeRecovered]) pre.querySelectorAll('tr.code-row.bp-line').forEach((r) => r.classList.remove('bp-line'));
+  const panes = [codeOriginal, codeRecovered, codeMapped];
+  for (const pre of panes) pre.querySelectorAll('tr.code-row.bp-line').forEach((r) => r.classList.remove('bp-line'));
   if (script && script === session.activeScript && userBreakpoints.length) {
     const d = runtimeOf(script);
     const starts = lineStartOffsets(script.source);
     const offs = userBreakpoints.map((b) => bpOffset(script, b, d, starts)).filter((o) => o >= 0);
-    for (const pre of [codeOriginal, codeRecovered]) {
+    for (const pre of panes) {
       const origins = paneOrigins(pre, script);
-      if (!origins) continue;
+      if (pre === codeMapped ? !session.mapped?.showing(script) : !origins) continue;
       for (const off of offs) {
-        const ln = lineForOffset(origins, off);
+        const ln = paneLineOf(pre, origins, off);
         if (ln >= 0) paneRow(pre, ln)?.classList.add('bp-line');
       }
     }
   }
-  refreshGutterMarks(codeOriginal);
-  refreshGutterMarks(codeRecovered);
+  for (const pre of panes) refreshGutterMarks(pre);
 }
 /** 原文偏移 → CDP 的行列（内联脚本加上它在文档里的起点） */
 export function cdpPosOf(sc: Script, off: number, d: DiscoveredScript | undefined): { lineNumber: number; columnNumber: number } | null {

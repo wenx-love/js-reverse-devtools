@@ -16,12 +16,15 @@ import { ANALYSIS_IDLE_MS, CLEAR_SITE_LABEL, DEFER_SELECT_BYTES, HUGE_LINE_CHARS
 import { allCaptures, currentValidationScripts, retiredScriptIds, scheduleDecoderList } from './decoder-list.js';
 import { evalEvidenceByUrl, loadStoreKey } from './semantic-store.js';
 import { clearSemanticEvidence } from './inline-values.js';
-import { resolveSelectedRuntimeScript, tryDecodeWithoutPause } from './runtime-script.js';
+import { tryDecodeWithoutPause } from './runtime-script.js';
 import { applyPauseMark, pauseScrolled } from './pause-rows.js';
 import { renderCodeWithLineNumbers } from './code-panes.js';
 import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, validateAndDryRun, viewInFlight } from './restored-view.js';
 import { callRec, restoreRecordingDispatch, scanAheadSoon, wasmDataTokenCache, wasmMemTokens } from './recording-store.js';
 import { formatOriginal, scriptLi } from './jump.js';
+import { offerSourceMap } from './mapped-view.js';
+import { isGoneId, narrowTarget, pickCopy, scriptTarget, targetTitle, targetWord } from './targets.js';
+import { plainId } from '../../debugger/target-ids.js';
 
 const analysisSlot: BudgetSlot = panelBudget.open('分析脚本的 Worker', () => analysisClient.dropIdleWorker());
 export const analysisClient = new DecoderAnalysisClient({
@@ -171,6 +174,7 @@ export function resetForNewDocument(): void {
   shownBefore = session.activeScript ?? shownBefore;
   scripts.length = 0;
   session.activeScript = null;
+  offerSourceMap(null);
   userPicked = false;
   scriptListEl.innerHTML = '';
   scriptCountEl.textContent = '0';
@@ -205,6 +209,16 @@ export function carryOn(scriptId: string): boolean {
   setStatus('页面已刷新，停在断点上');
   return true;
 }
+/** 只在 Worker、跨站 iframe 里运行的，这一行标出来（主页面也加载了它的不标） */
+export function markTarget(script: Script, li: HTMLElement | undefined = scriptLi(script)): void {
+  if (!li) return;
+  const t = scriptTarget(script);
+  let tag = li.querySelector<HTMLElement>('.script-target');
+  if (!t) { tag?.remove(); return; }
+  if (!tag) { tag = document.createElement('span'); tag.className = 'script-target'; li.querySelector('.script-size')?.before(tag); }
+  tag.textContent = targetWord(t);
+  tag.title = targetTitle(t);
+}
 /** 加进「文件」列表：列表里的一行 */
 function listScript(script: Script, labelText?: string): HTMLLIElement {
   if (!scripts.includes(script)) scripts.push(script);
@@ -212,12 +226,13 @@ function listScript(script: Script, labelText?: string): HTMLLIElement {
   scriptCountEl.textContent = String(scripts.length);
   const li = document.createElement('li');
   // 2026-12-01 政采云：eval / new Function 动态执行的脚本没有地址，按 DevTools 的叫法显示成 VM 编号
-  const label = labelText ?? (script.url ? shortUrl(script.url) : 'VM' + (script.scriptId ?? '?') + '（动态执行）');
+  const label = labelText ?? (script.url ? shortUrl(script.url) : 'VM' + (plainId(script.scriptId) || '?') + '（动态执行）');
   li.innerHTML = `<span class="script-name">${esc(label)}</span><span class="script-size">${formatBytes(script.source.length)}</span>`;
   li.title = script.url || label;
   (li as any).__obScript = script;
   li.addEventListener('click', () => pickScript((li as any).__obScript, li));
   scriptListEl.appendChild(li);
+  markTarget(script, li);
   return li;
 }
 export function addScript(url: string, source: string, dynamicId?: string, labelText?: string): Script {
@@ -291,10 +306,9 @@ export function selectPausedScript(scriptId: string): void {
  */
 function restoreIfCaptured(script: Script): void {
   if (session.activeScript !== script || typeof script.recovered === 'string' || applying) return;
-  const r = resolveSelectedRuntimeScript(script);
-  if (r.kind !== 'ok') return;
-  const id = r.runtime.scriptId;
-  if (!allCaptures().some((c) => c.scriptId === id && c.captureStatus === 'success')) return;
+  // 有几份一样的、所在的 Worker 已经没了的，只要取到过值就写得出来
+  const ids = new Set(currentValidationScripts().filter((s) => s.url === script.url && s.source === script.source).map((s) => s.scriptId));
+  if (!allCaptures().some((c) => ids.has(c.scriptId) && c.captureStatus === 'success')) return;
   void applyVerified(script).then(() => {
     if (typeof script.recovered === 'string') rtLog('info', '这个脚本已有断点处取得的解码值：右栏已自动生成');
   }).catch(() => undefined);
@@ -361,6 +375,7 @@ export function selectScript(script: Script, li?: HTMLElement): void {
 
   btnRecover.disabled = false;
   btnCopyOriginal.disabled = false;
+  offerSourceMap(script);
 }
 
 // ── 设置页：清理这个网站的缓存（2026-11-30 用户要求） ──
@@ -541,7 +556,9 @@ export async function waitAnalyzed(d: DiscoveredScript, alive: () => boolean, li
 export function liveScriptOf(sc: Script): { d: any | null; why: string } {
   if (session.rtStatus !== 'connected') return { d: null, why: '先点「连接」' };
   const live = [...discoveredScripts.values()].filter((d) => !retiredScriptIds.has(d.scriptId) && d.url === sc.url && d.source === sc.source);
-  if (live.length === 1) return { d: live[0], why: '' };
+  const now = narrowTarget(live.filter((d) => !isGoneId(d.scriptId)));
+  if (now.length === 1) return { d: now[0], why: '' };
+  if (live.length && !now.length) return { d: null, why: '它所在的 Worker 或 iframe 已经没了，等它再出现（或者刷新页面）' };
   return { d: null, why: live.length ? '当前文档里有 ' + live.length + ' 个 URL 与源码都相同的脚本，无法确定是哪一个' : '调试器还没在当前文档里看到这个脚本（必要时刷新页面）' };
 }
 // Phase 4: 应用已验证的替换（断点自动解码后调用）
@@ -572,16 +589,15 @@ export async function applyVerified(target?: Script): Promise<string> {
     const tA1 = performance.now();
     const tA2 = tA1;
 
-    // script.scriptId 按 URL 回填，存在竞态，页面刷新后也会过期：这里在当前有效的已发现脚本里按 URL + 源码完全相等重新解析，恰好命中一个才继续，否则不做任何替换
-    const resolvedScripts = scripts.filter((s) => s.url === script.url && s.source === script.source);
-    if (resolvedScripts.length !== 1) {
-      return resolvedScripts.length === 0
-        ? '当前选中的脚本没有对应的运行时脚本（URL 与源码都相同的已发现脚本）：可能还没点「连接」、页面已刷新，或脚本内容与运行时不一致。不做任何替换，请点「连接」并刷新页面后重试。'
-        : `当前选中的脚本对应 ${resolvedScripts.length} 个运行时脚本（URL 与源码都相同），无法唯一确定，不做任何替换。`;
+    // script.scriptId 按 URL 回填，存在竞态，页面刷新后也会过期：这里在当前有效的已发现脚本里按 URL + 源码完全相等重新解析。
+    // 几个 Worker、iframe 用同一个脚本时有几份：用停着的那一份、取到过值的那一份（pickCopy），只写在那一份里取的值
+    const runtime = pickCopy(scripts.filter((s) => s.url === script.url && s.source === script.source), allCaptures(), script.scriptId);
+    if (!runtime) {
+      return '当前选中的脚本没有对应的运行时脚本（URL 与源码都相同的已发现脚本）：可能还没点「连接」、页面已刷新，或脚本内容与运行时不一致。不做任何替换，请点「连接」并刷新页面后重试。';
     }
-    script.scriptId = resolvedScripts[0].scriptId;
-    script.startLine = resolvedScripts[0].startLine;
-    script.startColumn = resolvedScripts[0].startColumn;
+    script.scriptId = runtime.scriptId;
+    script.startLine = runtime.startLine;
+    script.startColumn = runtime.startColumn;
 
     // 找到当前脚本对应的候选
     const scriptCandidates = dryRunResult.candidates.filter((c) => c.scriptId === script.scriptId);

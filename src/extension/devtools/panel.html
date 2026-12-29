@@ -30,6 +30,7 @@
         <button id='btn-recover' class='btn btn-primary' disabled>还原</button>
         <button id='btn-copy-original' class='btn btn-ghost' title='复制原始代码' disabled><span class='ic'>⎘</span><span class='lbl-long'>复制</span>原始</button>
         <button id='btn-copy-recovered' class='btn btn-ghost' title='复制还原代码' disabled><span class='ic'>⎘</span><span class='lbl-long'>复制</span>还原</button>
+        <button id='btn-mapped' class='btn btn-ghost' title='看打包之前的原始源码（source map）' aria-pressed='false' disabled>原始源码</button>
         <span class='tb-sep'></span>
         <button id='tb-file' class='tb-file' title='点击查看完整文件名'></button>
         <div id='tb-file-full' class='tb-file-full' hidden></div>
@@ -120,6 +121,16 @@
               <span class='code-stats' id='stats-recovered'></span>
             </div>
             <pre id='code-recovered' class='code-content'></pre>
+            <!-- 2026-12-29 source map：打包之前的原始源码，盖在还原后代码上面 -->
+            <div id='mapped' class='mapped' hidden>
+              <div class='mapped-bar'>
+                <span class='mapped-title'>原始源码</span>
+                <select id='mapped-file' title='source map 里带着的文件'></select>
+                <span id='mapped-note' class='mapped-note'></span>
+                <button id='mapped-back' class='btn btn-sm' title='收起原始源码，看还原后代码的同一处'>回到还原后代码</button>
+              </div>
+              <pre id='code-mapped' class='code-content' title=''></pre>
+            </div>
           </div>
         </div>
       </div>
@@ -304,7 +315,7 @@
             <label class='settings-opt' title='图片（img、背景图、图片打点）'><input type='checkbox' data-req-type='img'> 图片</label>
             <label class='settings-opt' title='音频、视频'><input type='checkbox' data-req-type='media'> 媒体</label>
             <label class='settings-opt' title='Web 应用清单（manifest）'><input type='checkbox' data-req-type='manifest'> 清单</label>
-            <label class='settings-opt' title='WebSocket 连接（建连接时的地址和调用栈）'><input type='checkbox' data-req-type='ws'> 套接字</label>
+            <label class='settings-opt' title='WebSocket 连接（地址、建连接时的调用栈、收发的每条消息）'><input type='checkbox' data-req-type='ws'> 套接字</label>
             <label class='settings-opt' title='返回的是 WebAssembly 模块（application/wasm）'><input type='checkbox' data-req-type='wasm'> Wasm</label>
             <label class='settings-opt' title='别的类型（预取、CORS 预检、文本轨道……）'><input type='checkbox' data-req-type='other'> 其他</label>
           </div>
@@ -331,6 +342,9 @@
     <!-- 2026-12-10 用户：「右键请求，可以选择复制 Python 请求或者复制 Fetch 发请求」 -->
     <div class='context-item' id='ctx-copy-python' hidden title='写成 Python 的 requests：请求头、Cookie、地址参数、正文都写好，最后打印返回的内容'>⎘ 复制为 Python 请求</div>
     <div class='context-item' id='ctx-copy-fetch' hidden title='写成 fetch：在页面的控制台里粘贴就能再发一次（Cookie 由浏览器带上），打印返回的内容'>⎘ 复制为 fetch 请求</div>
+    <!-- 2026-12-26：套接字、SSE 的消息 -->
+    <div class='context-item' id='ctx-copy-message' hidden title='文字照原样，二进制的写成十六进制'>⎘ 复制消息</div>
+    <div class='context-item' id='ctx-copy-socket' hidden title='写成 Python 的 websockets：连上这个地址、发这条消息、打印收到的'>⎘ 复制为 Python（websockets）</div>
   </div>
 
   <!-- 2026-12-02 路线第 4 项：导出这个函数 -->

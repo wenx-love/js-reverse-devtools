@@ -25,6 +25,7 @@ import type { Binding, NodePath } from '@babel/traverse';
 import type { File } from '@babel/types';
 import { traverse } from './transforms/_common.js';
 import { boundInside, LightPath, lightPathsTo, NeedScope, traverseLight, traverseWhere, walk } from './quick-walk.js';
+import { stringStarts } from './brace-scopes.js';
 import { detectCryptoConstants, fnName, publishedNames } from './crypto-detect.js';
 import { type Bytes, utf8Bytes, utf16leBytes, hexOf, hexBytes, base64Of, base64Bytes, DIGESTS, type DigestName } from './algo-kit.js';
 import { isBinaryString } from './binary-payload.js';
@@ -439,6 +440,58 @@ export function explainText(text: string, atoms: { label: string; text: string }
 }
 
 /**
+ * 2026-12-28：密钥 'worker-hmac-key-2026' 的前 6 个字符碰巧和请求体字段 source 的值一样，explainText 就写成「source + "-hmac-key-2026"」。
+ * 代码里有一个字符串正好是「这个值 + 旁边的几个字符」的，那几个字符是写死的，不是请求里的值：换成那个字符串（不带说明，照对不上的一段去找写在哪里）。
+ * 只在它把标了来历的那几段整个包住时换；短的（8 个字符以下）不换
+ */
+export function preferLiterals(text: string, parts: TextPart[], codes: readonly string[]): TextPart[] {
+  let out = parts;
+  for (let round = 0; round < 8; round++) {
+    let at = 0, next: TextPart[] | null = null;
+    for (let i = 0; i < out.length && !next; at += out[i++].text.length) {
+      if (!out[i].label || out.length === 1) continue;
+      for (const k of [at, at + out[i].text.length]) {
+        if (k <= 0 || k >= text.length) continue;
+        const span = literalAcross(text, k, codes);
+        if (span && span[0] <= at && span[1] >= at + out[i].text.length) { next = recut(text, out, span); if (next) break; }
+      }
+    }
+    if (!next) return out;
+    out = next;
+  }
+  return out;
+}
+/** 代码里写着的一个字符串，是 text 里跨过位置 k 的一段：这一段的起止 */
+function literalAcross(text: string, k: number, codes: readonly string[]): [number, number] | null {
+  const from = Math.max(0, k - 4), probe = text.slice(from, k + 4);
+  if (probe.length < 5) return null;
+  for (const code of codes) {
+    for (let p = code.indexOf(probe), n = 0; p >= 0 && n < 50; p = code.indexOf(probe, p + 1), n++) {
+      let a = 0, b = probe.length;
+      while (from - a > 0 && code[p - a - 1] === text[from - a - 1] && !/["'`]/.test(code[p - a - 1])) a++;
+      while (from + b < text.length && code[p + b] === text[from + b] && !/["'`]/.test(code[p + b])) b++;
+      const q = code[p - a - 1];
+      if (a + b >= 8 && q !== undefined && /["'`]/.test(q) && code[p + b] === q && stringStarts(code).has(p - a - 1)) return [from - a, from + b];
+    }
+  }
+  return null;
+}
+/** 把 [a, b) 换成没有说明的一段。标了来历的被切开一半的不换 */
+function recut(text: string, parts: TextPart[], [a, b]: [number, number]): TextPart[] | null {
+  const out: TextPart[] = [];
+  let at = 0, put = false;
+  for (const p of parts) {
+    const s = at, e = at += p.text.length, cut = s < b && e > a;
+    if (!cut) { out.push(p); continue; }
+    if (p.label && (s < a || e > b)) return null;
+    if (s < a) out.push({ text: text.slice(s, a) });
+    if (!put) { out.push({ text: text.slice(a, b) }); put = true; }
+    if (e > b) out.push({ text: text.slice(b, e) });
+  }
+  return out;
+}
+
+/**
  * 2026-12-06 nhsa 的 signData：签名原文里的 data={"pageNum":"1","pageSize":"10","queryDataSource":"es","regnCode":"330100"}
  * 是业务参数 {"addr":"","regnCode":"330100",…,"pageNum":1,…}（也就是 SM4 加密的明文）按键排序、去掉空值、值都写成字符串之后的 JSON。
  * 按值切的话，这一段只剩零碎的几个字符对得上（330100 还碰巧与一个 Cookie 相同）。签名、摘要之前把参数这样规整一遍很常见
@@ -589,7 +642,7 @@ function isImmediate(p: NodePath<t.Function>): boolean {
   return false;
 }
 /** fp 里调用的函数。focus：写入位置的范围（没有就看返回值）——在它里面的调用、它用到的变量是怎么算的，排在前面 */
-function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number } | null): { list: string[]; more: number } {
+function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number } | null, fnNames: ReadonlySet<string>): { list: string[]; more: number } {
   const f = fp.node;
   const cands: { text: string; pos: number }[] = [];
   const defs: { name: string; start: number; end: number }[] = [];
@@ -619,23 +672,22 @@ function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number
       if (t.isMemberExpression(c) && !c.computed && t.isIdentifier(c.property) && /^(call|apply)$/.test(c.property.name)) c = c.object;
       if (t.isFunction(c)) return;
       if (t.isMemberExpression(c) && !c.computed && t.isIdentifier(c.property) && NATIVE_ONLY.has(c.property.name)) return;
-      const text = readableCallee(c);
-      if (text === null || text === 'this') return;
       // 在立即执行的函数里：它自己声明的名字（参数、变量）、它的 this，在外面这一帧里求不到
       const home = cp.getFunctionParent();
-      if (home && home.node !== f) {
+      const reachable = (text: string): boolean => {
+        if (!home || home.node === f) return true;
         const root = /^[A-Za-z_$][\w$]*/.exec(text)?.[0] ?? '';
-        if (root === 'this' && !home.isArrowFunctionExpression()) return;
-        if ((cp as unknown) instanceof LightPath) {
-          if (root !== 'this' && boundInside(cp as unknown as LightPath, root, f)) return;
-          cands.push({ text, pos: cp.node.start });
-          return;
-        }
+        if (root === 'this' && !home.isArrowFunctionExpression()) return false;
+        if ((cp as unknown) instanceof LightPath) return root === 'this' || !boundInside(cp as unknown as LightPath, root, f);
         const b = root === 'this' ? undefined : cp.scope.getBinding(root);
         const owner = b ? (b.scope.getFunctionParent()?.block ?? b.scope.block) : null;
-        if (owner && owner !== f && owner.start != null && f.start != null && f.end != null && owner.start > f.start && owner.start < f.end) return;
-      }
-      cands.push({ text, pos: cp.node.start });
+        return !(owner && owner !== f && owner.start != null && f.start != null && f.end != null && owner.start > f.start && owner.start < f.end);
+      };
+      const text = readableCallee(c);
+      if (text !== null && text !== 'this' && reachable(text)) cands.push({ text, pos: cp.node.start });
+      // 2026-12-28：把函数当参数交出去的，被调用的可能是它：混淆器的代理函数 o.xx(hmac, key, msg)（function (f, a, b) { return f(a, b); }）、包了一层的 retry(sign, data)。
+      // 只收这份脚本里有同名函数的名字；真是不是函数，停下来时在当场求
+      for (const a of cp.node.arguments) if (t.isIdentifier(a) && a.start != null && fnNames.has(a.name) && reachable(a.name)) cands.push({ text: a.name, pos: a.start });
     },
   } as any);
   // 要看的范围：写入位置（或各个 return 的值），加上它们用到的变量是怎么算出来的（按名字往回找三层）
@@ -671,6 +723,20 @@ function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number
  * 一共 14.6 秒），语法树留着就只收一次。语法树是解析出来没改过的
  */
 const fnsBy = new WeakMap<File, t.Function[]>();
+/** 这份脚本里有名字的函数（函数声明、f = function / 箭头函数）叫什么 */
+const fnNamesBy = new WeakMap<File, Set<string>>();
+function functionNames(ast: File): Set<string> {
+  let names = fnNamesBy.get(ast);
+  if (!names) {
+    const list = names = new Set<string>();
+    const take = (id: t.Node, v: t.Node | null | undefined): void => { if (t.isIdentifier(id) && v && t.isFunction(v)) list.add(id.name); };
+    walk(ast, (n: t.Node) => {
+      if (t.isFunctionDeclaration(n)) { if (n.id) list.add(n.id.name); } else if (t.isVariableDeclarator(n)) take(n.id, n.init); else if (t.isAssignmentExpression(n)) take(n.left, n.right);
+    });
+    fnNamesBy.set(ast, names);
+  }
+  return names;
+}
 function functionsOf(ast: File): t.Function[] {
   let fns = fnsBy.get(ast);
   if (!fns) {
@@ -696,7 +762,7 @@ export function traceFns(ast: File, at: { offset: number; end?: number; mode: 'w
     const f = picks[i], p = f && paths.get(f);
     if (!f || !p) return null;
     const a = at[i];
-    const c = calleesOf(p, a.mode === 'write' ? { start: a.offset, end: Math.max(a.end ?? 0, a.offset + 1) } : null);
+    const c = calleesOf(p, a.mode === 'write' ? { start: a.offset, end: Math.max(a.end ?? 0, a.offset + 1) } : null, functionNames(ast));
     return { start: f.start!, end: f.end!, bodyStart: f.body.start!, name: fnName(p), callees: c.list, more: c.more };
   };
   try { return picks.map((_, i) => of(i)); } catch (e) {

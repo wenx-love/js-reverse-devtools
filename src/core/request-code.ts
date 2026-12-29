@@ -50,6 +50,8 @@ export interface CopyRequestIn {
    * 不给（没判断）的照用户最初的例子两行都写
    */
   responseJson?: boolean;
+  /** 返回的是事件流（SSE）：连接不会自己结束，写成一行一行收 */
+  stream?: boolean;
 }
 
 /**
@@ -472,6 +474,7 @@ export function pythonCode(r: CopyRequestIn): string {
     }
   }
   if (lost) L.push('# 这个地址 requests 发不出原样：' + lost);
+  if (r.stream) args.push('stream=True');
   if (rewrite === null) {
     const simple = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'].includes(method);
     const call = simple ? 'requests.' + method.toLowerCase() + '(' + pyStr(url, "'") : 'requests.request(' + pyStr(method, "'") + ', ' + pyStr(url, "'");
@@ -482,11 +485,12 @@ export function pythonCode(r: CopyRequestIn): string {
     L.push('# requests 发之前会改写这个地址（' + rewrite + '），和浏览器发的不一样：先照常准备好请求，再把地址换回原样，并让 urllib3 不再转义');
     L.push('urllib3.util.url._encode_invalid_chars = lambda component, *args, **kwargs: component');
     L.push('session = requests.Session()');
-    L.push('prepared = session.prepare_request(requests.Request(' + pyStr(method, "'") + ', url' + (args.length ? ', ' + args.join(', ') : '') + '))');
+    L.push('prepared = session.prepare_request(requests.Request(' + pyStr(method, "'") + ', url' + (args.some((a) => a !== 'stream=True') ? ', ' + args.filter((a) => a !== 'stream=True').join(', ') : '') + '))');
     L.push('prepared.url = url');
-    L.push('response = session.send(prepared)');
+    L.push('response = session.send(prepared' + (r.stream ? ', stream=True' : '') + ')');
   }
-  if (r.responseJson === undefined) L.push('', '#如果返回的是JSON格式的', 'print(response.json())', '# 如果返回的不是JSON格式的', 'print(response.text)', '');
+  if (r.stream) L.push('', '# 事件流（SSE）：连接一直开着，来一行读一行。chunk_size=1：不等攒够一块', 'for line in response.iter_lines(chunk_size=1):', '    if line:', '        print(line.decode("utf-8"))', '');
+  else if (r.responseJson === undefined) L.push('', '#如果返回的是JSON格式的', 'print(response.json())', '# 如果返回的不是JSON格式的', 'print(response.text)', '');
   else L.push('', r.responseJson ? 'print(response.json())' : 'print(response.text)', '');
   return [...(useJson ? ['import json', ''] : []), 'import requests', ...(rewrite === null ? [] : ['import urllib3.util.url']), '', '', ...L].join('\n');
 }
@@ -526,6 +530,7 @@ export function fetchCode(r: CopyRequestIn): string {
   L.push('  "method": ' + JSON.stringify(method) + ',');
   L.push('  "mode": "cors",');
   L.push('  "credentials": "include"');
-  L.push(r.responseJson ? '}).then((res) => res.json()).then((data) => console.log(data));' : '}).then((res) => res.text()).then((text) => console.log(text));');
+  if (r.stream) L.push('}).then(async (res) => {', '  // 事件流（SSE）：连接一直开着，来一段读一段', '  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();', '  for (;;) {', '    const { done, value } = await reader.read();', '    if (done) break;', '    console.log(value);', '  }', '});');
+  else L.push(r.responseJson ? '}).then((res) => res.json()).then((data) => console.log(data));' : '}).then((res) => res.text()).then((text) => console.log(text));');
   return L.join('\n') + '\n';
 }

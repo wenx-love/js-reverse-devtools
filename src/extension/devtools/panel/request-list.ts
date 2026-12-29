@@ -17,6 +17,9 @@ import { analysisClient } from './script-flow.js';
 import { REQ_MAX, archiveLoad, challengeBefore, listedOne, listedRequests, pendingCookies, reqCatOf, reqEmpty, reqPaneVisible, reqRowOf, reqTypeLabel, reqTypes, requests, shortReqUrl, updateRequestCounts } from './requests.js';
 import { scheduleExpand, updateCallRecBar } from './call-recording.js';
 import { cookiesCameLate, renderRequestDetail } from './request-detail.js';
+import { goneConns, pruneMessages, sockets } from './message-store.js';
+import { forgetGone } from './target-gone.js';
+import { targetTitle, targetWord } from './targets.js';
 
 let reqDirty = false;
 let reqTimer: number | null = null;
@@ -61,9 +64,10 @@ export function onNetworkRequest(r: NetworkRequestInfo): void {
   if (callRec.active && (reqCatOf(r) === 'xhr' || r.postData !== undefined)) scheduleExpand();
   if (requests.length > REQ_MAX) {
     // 超出上限先删最早的、设置里没勾选列出的那类请求（图片、字体、样式这些多）：不把列着的接口请求挤掉
-    const i = requests.findIndex((x) => !listedOne(x));
+    // 收发过消息的套接字没勾选也留着：删了它的消息就没有地方看
+    const i = requests.findIndex((x) => !listedOne(x) && !sockets.list(x.requestId).length);
     if (i >= 0 && i < requests.length - 1) { requests.splice(i, 1); scheduleRequests(); return; }
-    requests.splice(0, requests.length - REQ_MAX);
+    for (const x of requests.splice(0, requests.length - REQ_MAX)) if (sockets.list(x.requestId).length) { sockets.drop(x.requestId); goneConns.add(x.requestId); }
   }
   scheduleRequests();
 }
@@ -75,6 +79,7 @@ export function clearRequests(keepFrom?: NetworkRequestInfo): void {
   const kept = at >= 0 ? requests.slice(at) : [];
   requests.length = 0;
   requests.push(...kept);
+  pruneMessages();
   pendingCookies.clear();
   session.reqSelected = null;
   // 2026-12-04 用户：右边不放提示字
@@ -93,7 +98,8 @@ export function renderRequestList(): void {
     const d = document.createElement('div');
     d.className = 'req-hidden-note';
     // 2026-12-05 用户：「（设置 → 请求）这几个字删掉」。去哪里改写在悬停说明里
-    d.textContent = '已隐藏 ' + hidden + ' 个请求（这些类型没勾选）';
+    const talk = requests.filter((x) => x.type === 'WebSocket' && !listedOne(x)).reduce((n, x) => { const c = sockets.count(x.requestId); return n + c.sent + c.received; }, 0);
+    d.textContent = '已隐藏 ' + hidden + ' 个请求（这些类型没勾选）' + (talk ? '，其中的套接字收发了 ' + talk.toLocaleString() + ' 条消息：要看的话勾上「套接字」' : '');
     d.title = '点这里打开设置（设置 → 请求 → 列出哪些类型的请求）';
     d.addEventListener('click', () => document.getElementById('btn-settings')?.click());
     return [d];
@@ -126,6 +132,7 @@ export function requestRow(r: NetworkRequestInfo): HTMLElement {
     made.append(m);
     const kind = reqTypeLabel(r.type, r.mimeType);
     if (kind) { const k = document.createElement('span'); k.className = 'req-kind'; k.textContent = kind; made.append(k); }
+    if (r.target) { const k = document.createElement('span'); k.className = 'req-kind'; k.textContent = targetWord(r.target); k.title = targetTitle(r.target); made.append(k); }
     // 2026-12-06 同花顺：挑战页之后重新打开的文档（没勾「文档」也列出，标出来为什么列着）
     if (r.type === 'Document' && challengeBefore(r)) { const k = document.createElement('span'); k.className = 'req-kind'; k.textContent = '挑战后'; k.title = '打开这个地址时先返回了挑战页，这是之后重新打开的那一次（点开看挑战页）'; made.append(k); }
     else if (riverDoc(r)) made.append(riverTag());
@@ -184,6 +191,7 @@ export function handlePageReset(reason: string): void {
   session.wasmPanel?.onPageReset();
   analysisClient.cancelAll('页面已刷新，分析任务已取消');
   discoveredScripts.clear();
+  forgetGone();
   overflowWaiting.clear();
   anonSourceFirst.clear();
   session.anonDuplicates = 0;

@@ -30,6 +30,7 @@ import { EMPTY_DIGESTS, type FieldOrigin, SERVER_HTML, SERVER_HTML_NOTE, type Uu
 import { fieldHistory, jsonpEarlier, rememberServerGave, requests, siteOfLoad } from './requests.js';
 import { scriptLabel } from './native-calls.js';
 import { codeSpot } from './code-links.js';
+import { bodyOf, earlierReceived, nameOf, peersOf } from './message-store.js';
 
 /**
  * 2026-12-08 用户（birdreport）：「RSA 公钥密文不要尝试私钥解密，明确写“公钥加密，无明文”」。点「(正文)」、没有记录到加密它的调用时：
@@ -180,22 +181,23 @@ export async function fieldOriginLines(r: NetworkRequestInfo, f: WireField, aliv
     progress('正在核对「' + f.path + '」的加密方式：看它是不是更早的返回内容里给的…');
     const t0 = Date.now();
     const plainish = (x: NetworkRequestInfo): boolean => !/^(image|font|media|stylesheet)$/i.test(x.type) && !/^(image|font|video|audio)\//i.test(x.mimeType ?? '');
-    const earlier = requests.filter((x) => x !== r && x.time <= r.time && plainish(x)).slice(-30).reverse();
+    // 2026-12-26：更早收到的 WebSocket、SSE 消息也看（内容就在面板里，不用向浏览器要）
+    const earlier = [...earlierReceived(r), ...requests.filter((x) => x !== r && x.time <= r.time && plainish(x)).slice(-30).reverse()];
     // 刷新前那次页面加载里的（2026-12-07 93，酷狗刷新后的 dfid：注册设备的 POST 只在第一次加载时发，之后从 Cookie kg_dfid 读）。
     // 浏览器多半已经不给那次的返回内容了，取不到就跳过
     const before = (pastLoads[pastLoads.length - 1] ?? []).filter(plainish).slice(-30).reverse();
     for (const [x, prior] of [...earlier.map((x) => [x, false] as const), ...before.map((x) => [x, true] as const)]) {
       if (Date.now() - t0 > 2500) break;
       if (carries(x, v)) continue;
-      const got = await session.manualPanel.responseBody(x.requestId, x.url);
+      const got = await bodyOf(x);
       if (!alive()) return null;
       if ('error' in got || got.base64Encoded) continue;
       res.looked++;
       if (inCode(got.body) < 0) continue;
-      const label = requestLabel({ method: x.method, url: x.url });
+      const label = nameOf(x);
       rememberServerGave(v, label, r);
-      out.push(provHead('ok', '加密方式', '页面没有算，是' + (prior ? '刷新前那次页面加载里' : '') + '更早的返回内容给的（' + label + '）' + keptIn(r, f)));
-      out.push(provEvidence('这个值原样出现在那次的返回内容里：是服务器给的，页面原样带上'));
+      out.push(provHead('ok', '加密方式', '页面没有算，是' + (prior ? '刷新前那次页面加载里' : '') + (x.message ? '更早收到的消息给的（' : '更早的返回内容给的（') + label + '）' + keptIn(r, f)));
+      out.push(provEvidence('这个值原样出现在' + (x.message ? '那条消息里：' : '那次的返回内容里：') + '是服务器给的，页面原样带上'));
       return settled();
     }
     // 刷新前点这个字段时已经查到是哪次返回内容给的：这次页面加载没有再发那个请求，值是存着读出来的。
@@ -221,7 +223,7 @@ export async function uuidVerdictLines(r: NetworkRequestInfo, f: WireField, prep
   // 随机 UUID 再取摘要的（md5(uuid())）：摘要输出的长度（MD5 32 个、SHA-1 40 个、SHA-224 56 个、SHA-256 / SM3 64 个、SHA-512 128 个）
   if (!/^[0-9a-fA-F-]+$/.test(v) || ![32, 40, 56, 64, 128].includes(v.replace(/-/g, '').length)) return [];
   const label = requestLabel({ method: r.method, url: r.url });
-  const vals = [...new Set([v, ...requests.filter((x) => requestLabel({ method: x.method, url: x.url }) === label).flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value.trim()))])];
+  const vals = [...new Set([v, ...peersOf(r).filter((x) => requestLabel({ method: x.method, url: x.url }) === label).flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value.trim()))])];
   for (const p of prepared.slice(0, 8)) {
     if (!p.writers.length) continue;
     progress('正在核对「' + f.path + '」的加密方式：看写进去的值是不是生成 UUID 的函数给的…');
@@ -397,15 +399,15 @@ export async function rsaLines(rsa: RsaVerdict, c: CallRecordRow, r: NetworkRequ
   }
   if (!keyLine && session.manualPanel) {
     const t0 = Date.now();
-    const earlier = requests.filter((x) => x !== r && x.time <= r.time && !/^(image|font|media|stylesheet|script)$/i.test(x.type) && !/^(image|font|video|audio)\//i.test(x.mimeType ?? '')).slice(-30).reverse();
+    const earlier = [...earlierReceived(r), ...requests.filter((x) => x !== r && x.time <= r.time && !/^(image|font|media|stylesheet|script)$/i.test(x.type) && !/^(image|font|video|audio)\//i.test(x.mimeType ?? '')).slice(-30).reverse()];
     for (const x of earlier) {
       if (Date.now() - t0 > 2500) break;
-      const got = await session.manualPanel.responseBody(x.requestId, x.url);
+      const got = await bodyOf(x);
       if (!alive()) return null;
       if ('error' in got || got.base64Encoded || got.body.length > 3_000_000) continue;
       const spot = await localTry<{ start: number; end: number; how: 'der' | 'hex' } | null>({ job: 'rsa-key-spot', code: got.body, n: rsa.n }, 'field', '加密方式核对：在返回内容里找公钥出错');
       if (!alive()) return null;
-      if (spot) { keyLine = provLine('info', '公钥：是更早的返回内容给的（' + requestLabel({ method: x.method, url: x.url }) + '；' + (spot.how === 'der' ? '里面 Base64 的公钥解开后的模' : '里面十六进制的模') + '与记录到的模相同）'); break; }
+      if (spot) { keyLine = provLine('info', '公钥：是更早的返回内容给的（' + nameOf(x) + '；' + (spot.how === 'der' ? '里面 Base64 的公钥解开后的模' : '里面十六进制的模') + '与记录到的模相同）'); break; }
     }
   }
   out.push(keyLine ?? provLine('info', '公钥：脚本的字面量和更早的返回内容里都没找到这个模（是运行时拼出来或算出来的）'));

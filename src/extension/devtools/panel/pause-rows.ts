@@ -5,7 +5,7 @@ import { revealLine, refreshGutterMarks, paneRow } from '../code-reading.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { CODE_CHUNK_ROWS, HIGHLIGHT_MAX_LINES } from '../highlight.js';
 import type { Script } from './types.js';
-import { codeOriginal, codeRecovered } from './dom.js';
+import { codeMapped, codeOriginal, codeRecovered } from './dom.js';
 import { session } from './session.js';
 import { lineForOffset } from './semantic-store.js';
 import { markBreakpointRows } from './breakpoints.js';
@@ -15,7 +15,7 @@ import { decorateInline } from './inline-values.js';
 export const isPauseScript = (script: Script | null): boolean =>
   !!session.pauseMark && !!script && script.url === session.pauseMark.url && script.source === session.pauseMark.source;
 export function clearPauseRows(): void {
-  for (const pre of [codeOriginal, codeRecovered]) {
+  for (const pre of [codeOriginal, codeRecovered, codeMapped]) {
     pre.querySelectorAll('.code-row.pause-line').forEach((r) => r.classList.remove('pause-line'));
     refreshGutterMarks(pre);
   }
@@ -121,6 +121,8 @@ export const pauseResizeObserver = new ResizeObserver((entries) => {
 /** 当前显示的脚本若是断点所在脚本：在两栏标出断点行（scroll 时同时滚过去）。返回两栏各自是否标出 */
 export function applyPauseMark(script: Script | null, scroll: boolean | 'soft'): { original: boolean; recovered: boolean } {
   clearPauseRows();
+  // 盖着原始源码：先翻到断点所在的文件，再标断点
+  const mappedLine = session.pauseMark && script && script === session.activeScript && isPauseScript(script) && session.mapped?.showing(script) ? session.mapped.lineOf(session.pauseMark.offset, !!scroll) : -1;
   markBreakpointRows(script);
   const none = { original: false, recovered: false };
   if (!session.pauseMark || !script || script !== session.activeScript || !isPauseScript(script)) return none;
@@ -132,6 +134,7 @@ export function applyPauseMark(script: Script | null, scroll: boolean | 'soft'):
   else leftLine = lineForOffset(lineStartOffsets(script.source), offset);
   const rightLine = typeof script.recovered === 'string' ? lineForOffset(s._recoveredOrigins, offset) : -1;
   const marked = { original: markPauseRow(codeOriginal, leftLine, scroll), recovered: markPauseRow(codeRecovered, rightLine, scroll) };
+  markPauseRow(codeMapped, mappedLine, scroll);
   decorateInline();
   return marked;
 }

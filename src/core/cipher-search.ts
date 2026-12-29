@@ -274,7 +274,7 @@ const PADDINGS: Padding[] = ['PKCS7', 'ANSI X.923', 'ISO 10126', 'Zero', 'None']
 
 type Finished = { plain: Bytes; text: string | null; padding: Padding; compressed?: 'gzip' | 'zlib'; inflated?: Bytes };
 /** 解出来的是压缩数据：真的解压一遍，校验和对得上、压缩数据正好到去掉填充后的末尾才算 */
-function inflated(u: Bytes): { kind: 'gzip' | 'zlib'; out: Bytes } | null {
+export function inflated(u: Bytes): { kind: 'gzip' | 'zlib'; out: Bytes } | null {
   const kind = compression(u);
   if (!kind) return null;
   const r = kind === 'gzip' ? gunzip(u) : zlibInflate(u);

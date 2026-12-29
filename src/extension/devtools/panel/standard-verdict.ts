@@ -27,6 +27,7 @@ import { dropLocalJobs, localTry } from './local-worker.js';
 import { type LocalDecrypt, codeKey, liveScriptId, siteJobs } from './decrypt-sites.js';
 import { cryptoVectorsFor } from './restored-view.js';
 import { callRec, cryptoCalls, recGone, wasmMemTokens } from './recording-store.js';
+import { tagOrigin } from './source-maps.js';
 import { localDecrypt, pumpSites } from './decrypt-local.js';
 import { wasmDataSaltsFor } from './script-flow.js';
 import { DIGEST_MARK, DIGEST_PAIRS, type FieldOrigin, HASH_CALL, bodyPlainAtoms, bodyRsaNote, charArithLines, cryptoBy, cryptoOf, customEnvelopeLines, digestVectorsOf, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
@@ -40,6 +41,8 @@ import { goneLines, startCallRecording } from './call-recording.js';
 import { noteRecipe, signKey, signNotes } from './analysis-store.js';
 import { type FoundWriter, btoaInCode, cipherPipe, digestPipe, encodedPipe, fieldSamples, leadWith, searchLeadFor, searchLeadLines, writerScripts } from './field-custom.js';
 import { type WasmLead, wasmModuleMatcher } from './field-wasm.js';
+import { plainId } from '../../debugger/target-ids.js';
+import { placeFirst } from './targets.js';
 
 type Prepared = { sc: Script; restored: boolean; code: string; writers: FieldWriter[] };
 type SaltSpot = { sc: Script; code: string; at: number; restored: boolean };
@@ -168,7 +171,7 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   // 2026-12-08 birdreport：正文是加密的、记录到了加密它的调用时，它的明文也算这次请求里的值（排在整段的值最前，三段的拼法里用得上）
   const atoms = [...bodyPlainAtoms(r, f), ...requestAtoms(fields, { method: r.method, url: r.url, ...(r.postData !== undefined ? { postData: r.postData } : {}) }, f)];
   // 值像密文的，第 ⑤ 步多半要找脚本里加密的调用：重算摘要的时候就在另一个 Worker 里先找着（localDecrypt 取用）
-  const cipherList = (): Script[] => [...prepared.map((p) => p.sc), ...scripts.filter((sc) => !prepared.some((p) => p.sc === sc) && sc.source.length <= 3_000_000)];
+  const cipherList = (): Script[] => [...prepared.map((p) => p.sc), ...placeFirst(scripts.filter((sc) => !prepared.some((p) => p.sc === sc) && sc.source.length <= 3_000_000), r)];
   let verifying = true;
   if (!wasmOnly && shape.bytes && shape.bytes.length >= 8) void pumpSites(siteJobs(cipherList(), 'encrypt'), 'encrypt', 'scan', () => verifying && alive(), true);
   const salts: Atom[] = [];
@@ -498,7 +501,7 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
   // 不在列表里的（最新的在前）排在列表前面：每次请求重新 eval 一份的，列表里可能已经有旧的一份，只差几个字面量的只写最新的那一份
   const pool = [...prepared.map((p) => p.sc), ...(session.rtStatus === 'connected' ? unlistedScripts(true) : []), ...scripts];
   // 只差几个字面量的几份里留脚本编号最大的（最新 eval 的）
-  const idOf = (sc: Script): number => Number(sc.scriptId ?? liveScriptId(sc) ?? 0) || 0;
+  const idOf = (sc: Script): number => Number(plainId(sc.scriptId ?? liveScriptId(sc))) || 0;
   const newest = new Map<string, Script>();
   const lit = (src: string): string => src.replace(/(['"])(?:\\.|(?!\1)[^\\\n])*\1/g, '""').replace(/\d+/g, '0');
   const libs = pool.filter((sc, i) => pool.indexOf(sc) === i && sc.source.length <= 3_000_000 && DIGEST_MARK.test(sc.source))
@@ -558,6 +561,7 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
     el.title = '在源代码里定位这一行';
     el.addEventListener('click', spot.jump);
     spot.follow(loc);
+    tagOrigin(el, sc, at);
     return el;
   };
   for (const h of located.slice(0, 2)) {

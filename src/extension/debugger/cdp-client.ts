@@ -9,6 +9,8 @@ import { isTinyAnonymous, tinyKey, RecentTiny, FloodMeter } from './tiny-scripts
 import { setCookieExpiry } from '../../core/value-history.js';
 import { heldBefore, stopsBefore } from '../../core/held-time.js';
 import { createRoundCapture } from './round-capture.js';
+import { SocketFeed } from './socket-feed.js';
+import { Tagger, tagOf, targetKey, targetNo, untag } from './target-ids.js';
 import type {
   DebuggerConnectionStatus,
   DebuggerPausedInfo,
@@ -16,6 +18,7 @@ import type {
   DebuggerPanelMessage,
   NetworkRequestInfo,
   RequestFrame,
+  TargetInfo,
 } from './types.js';
 
 // ── 全局状态（Service Worker 生命周期内有效）──
@@ -46,13 +49,22 @@ function rejectPending(tabId: number, reason: string): void {
 
 // ── 暂停、恢复、页面重置钩子（由 background 注册）──
 export interface CaptureHooks {
-  /** 返回 true 表示这次暂停已被处理，不再转发给面板 */
+  /** 返回 true 表示这次暂停已被处理，不再转发给面板。params.obSid：子目标的会话（主页面的没有这一项） */
   onPaused?: (tabId: number, params: any) => boolean;
-  onResumed?: (tabId: number) => void;
+  /** 这次暂停要给用户看了（排着队的，轮到时才来） */
+  onShown?: (tabId: number, params: any) => void;
+  /** shown：继续的是面板上显示着的那一处 */
+  onResumed?: (tabId: number, sid: string, shown: boolean) => void;
   onReset?: (tabId: number, reason: string) => void;
   /** 2026-12-18：要停收脚本通知了（见 stopScriptNotices）：记录加密调用、跟踪这些先收尾 */
   onScriptFlood?: (tabId: number) => Promise<void> | void;
+  /** 2026-12-26：连上了一个子目标（Worker、跨站 iframe），还没放行：要赶在它的第一句之前下的断点在这里下 */
+  onTargetReady?: (tabId: number, target: ChildTarget) => Promise<void> | void;
+  /** 子目标没了（gone），或者 iframe 自己换了网页（会话还在，里面的脚本都没了） */
+  onTargetReset?: (tabId: number, target: ChildTarget, gone: boolean) => void;
 }
+/** 一个子目标。n：第几个（编号的前缀，见 target-ids.ts）；full：和主页面一样收脚本、请求、暂停的（别的种类只跳过 debugger 语句） */
+export interface ChildTarget { sid: string; n: number; type: string; url: string; targetId: string; full: boolean }
 let hooks: CaptureHooks = {};
 // ── 2026-12-01 无限 debugger：自动跳过页面里的 debugger 语句（见 src/core/debugger-statement.ts）──
 // 2026-12-04（mashangpa 第 8 题）：也管 worker、跨站 iframe——自动连上这些子目标，每个子目标一个会话 sid（主页面的 sid 是 ''）；
@@ -81,10 +93,10 @@ function noteMeta(metas: Map<string, ScriptMetaInfo>, params: any): void {
 function metaOf(tabId: number, sid: string, scriptId: string): ScriptMetaInfo | undefined {
   return sid ? childMeta.get(tk(tabId, sid))?.get(scriptId) : scriptMeta.get(tabId)?.get(scriptId);
 }
-/** 主页面里一份脚本内容的哈希（调试器报脚本时给的）；没有的 undefined */
-export const scriptHash = (tabId: number, scriptId: string): string | undefined => metaOf(tabId, '', scriptId)?.hash;
-/** 主页面里一份没有地址的脚本是在哪里生成的（eval 的那一处）；不知道的 undefined */
-export const scriptFrom = (tabId: number, scriptId: string): ScriptMetaInfo['from'] => metaOf(tabId, '', scriptId)?.from;
+/** 一份脚本内容的哈希（调试器报脚本时给的）；没有的 undefined */
+export const scriptHash = (tabId: number, scriptId: string): string | undefined => metaOf(tabId, sidOf(tabId, scriptId) ?? '', scriptId)?.hash;
+/** 一份没有地址的脚本是在哪里生成的（eval 的那一处）；不知道的 undefined */
+export const scriptFrom = (tabId: number, scriptId: string): ScriptMetaInfo['from'] => metaOf(tabId, sidOf(tabId, scriptId) ?? '', scriptId)?.from;
 /** 已设的「这里不再暂停」断点：key → 断点编号与所在会话 */
 const mutedDebugger = new Map<number, Map<string, { id: string; sid: string }>>();
 /** 匿名脚本按内容：上次停下的时刻、是否紧挨着反复停过（递归、死循环：不设「不再暂停」）、设过的「不再暂停」、设了以后新建的时刻 */
@@ -92,7 +104,26 @@ const anonByHash = new Map<string, { last?: number; storm: boolean; mute?: { key
 /** 已确认是 debugger 语句的位置（按内容哈希记：同样内容的脚本再停时不用取源码） */
 const debuggerAt = new Set<string>();
 /** 子目标会话：tabId → sid → 类型、地址 */
-const childSessions = new Map<number, Map<string, { type: string; url: string }>>();
+const childSessions = new Map<number, Map<string, ChildTarget & { tagger: Tagger }>>();
+/** 每个标签页给过的编号：刷新以后同类型、同地址的子目标还用原来的编号（正用着的不给第二个），记录加密调用的断点才对得上 */
+const targetNos = new Map<number, string[]>();
+/** 每个标签页里 iframe 的地址（frameId → 地址）：附加上的时候 Chrome 还不给地址，从父页面报的文档请求里拿 */
+const frameUrls = new Map<number, Map<string, string>>();
+const childOf = (tabId: number, sid: string): (ChildTarget & { tagger: Tagger }) | undefined => (sid ? childSessions.get(tabId)?.get(sid) : undefined);
+/** 编号是哪个会话的：主页面 ''；那个子目标已经没了的 null */
+export function sidOf(tabId: number, id: unknown): string | null {
+  const n = targetNo(id);
+  if (!n) return '';
+  for (const c of childSessions.get(tabId)?.values() ?? []) if (c.n === n) return c.sid;
+  return null;
+}
+/** 现在连着的 Worker、跨站 iframe */
+export const targetsOf = (tabId: number): ChildTarget[] => [...(childSessions.get(tabId)?.values() ?? [])].filter((c) => c.full);
+const infoOf = (c: ChildTarget | undefined): { target?: TargetInfo } => (c ? { target: { n: c.n, type: c.type, url: c.url } } : {});
+/** 收到过这个请求的返回的是哪个子目标（Worker 的主脚本、iframe 的文档是父页面报的请求、子目标报的返回）：要返回内容、正文时送到它那里 */
+const reqOwner = new Map<number, Map<string, string>>();
+/** 用过这个对象组的子目标：释放的命令里没有编号，照这里送 */
+const groupSids = new Map<string, Set<string>>();
 /** 最近暂停过的脚本源码（每个 tab 最多 8 段）：你自己的断点再次命中时不用每次重新取源码 */
 const pausedSourceCache = new Map<string, Map<string, string>>();
 async function pausedSource(tabId: number, sid: string, scriptId: string): Promise<string> {
@@ -139,27 +170,27 @@ const skippedDebugger = new Map<number, number>();
 const stopNow = new Map<string, number>();
 let stopCount = 0;
 /** 我们自己发的 resume 带来的 resumed 事件不转给面板（面板没收到那次暂停） */
-const swallowResumed = new Map<number, number>();
+const swallowResumed = new Map<string, number>();
 /**
  * 2026-12-18（8e，match/1）：主会话每次停下到继续的各段（core/held-time.ts）：发请求时算出这之前页面停着多久（NetworkRequestInfo.held），认时间那一步从差里去掉。
  * 谁停的都算：记录加密调用的断点、用户的断点、被跳过的 debugger、DevTools 的插桩、单步；插件自己放行、不转给面板的那次 resumed 也照样结束一段。
  * 两头都取后台收到事件的时间（和请求的事件同一条通道、同样的先后），段的长短里消息的延迟差不多抵掉。
  * heldSpans 平铺成 [起, 止, 起, 止, …]，留最近的 HELD_SPANS_MAX～2×HELD_SPANS_MAX 段；heldSince：现在停着的这一次从什么时候起
  */
-const heldSpans = new Map<number, number[]>();
-const heldSince = new Map<number, number>();
+const heldSpans = new Map<string, number[]>();
+const heldSince = new Map<string, number>();
 const HELD_SPANS_MAX = 4000;
 /** 停下了。前一次没收到继续就又停了的（不该有）：前一次什么时候结束的不知道，不记，免得多算 */
-function heldOpen(tabId: number): void { heldSince.set(tabId, Date.now()); }
+function heldOpen(k: string): void { heldSince.set(k, Date.now()); }
 /** 继续了（收到 Debugger.resumed，或者页面换了、关了 Debugger 也算这一次结束） */
-function heldClose(tabId: number): void {
-  const a = heldSince.get(tabId);
+function heldClose(k: string): void {
+  const a = heldSince.get(k);
   if (a === undefined) return;
-  heldSince.delete(tabId);
+  heldSince.delete(k);
   const b = Date.now();
   if (!(b > a)) return;
-  let s = heldSpans.get(tabId);
-  if (!s) { s = []; heldSpans.set(tabId, s); }
+  let s = heldSpans.get(k);
+  if (!s) { s = []; heldSpans.set(k, s); }
   s.push(a, b);
   // 攒到两倍再一次删掉旧的一半：反调试的页面一秒能停几百次，每次都挪一遍太费
   if (s.length > HELD_SPANS_MAX * 4) s.splice(0, s.length - HELD_SPANS_MAX * 2);
@@ -169,7 +200,8 @@ export function setSkipDebuggerStatements(tabId: number, enabled: boolean): void
   if (enabled) {
     skipDebuggerOff.delete(tabId);
     // 已经连上的 worker、iframe：现在才打开它们的 Debugger
-    for (const sid of childSessions.get(tabId)?.keys() ?? []) {
+    for (const { sid, full } of childSessions.get(tabId)?.values() ?? []) {
+      if (full) continue;
       void sendCommand(tabId, 'Debugger.enable', {}, SEND_TIMEOUT_MS, sid)
         .then(() => sendCommand(tabId, 'Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }, SEND_TIMEOUT_MS, sid))
         .catch(() => undefined);
@@ -188,23 +220,37 @@ export function setSkipDebuggerStatements(tabId: number, enabled: boolean): void
 // 关掉插件这个会话的 Debugger，不再收脚本通知。实测那个网站每秒 1.2 万段：Chrome 每段都报给插件，浏览器主进程越积越多，45～90 秒后
 // DevTools、面板、网页都不答；关掉以后浏览器、面板、网页都恢复。代价：插件的断点、记录加密调用、自动解码在这一页用不了
 // （DevTools 自己的会话不受影响，页面也照常执行原始脚本）。页面刷新、跳转时重新打开 ──
-const floodMeters = new Map<number, FloodMeter>();
+const floodMeters = new Map<string, FloodMeter>();
 /** 主会话现在停着的那一次是插件自己的（命中了插件的断点，或是单步）：停收时由插件放行；DevTools 自己的暂停留给用户 */
-const pauseOurs = new Map<number, boolean>();
+const pauseOurs = new Map<string, boolean>();
 const floodOff = new Set<number>();
 /** 这个标签页停收了脚本通知 */
 export const scriptNoticesOff = (tabId: number): boolean => floodOff.has(tabId);
 export const FLOOD_OFF_WHY = '这一页的主页面每秒新建上千段脚本（反调试），插件停收了脚本通知，断点和记录加密调用用不了；刷新页面后重新开始';
-function noteFlood(tabId: number, params: any): void {
-  if (floodOff.has(tabId) || !isTinyAnonymous(params)) return;
-  let m = floodMeters.get(tabId);
-  if (!m) { m = new FloodMeter(); floodMeters.set(tabId, m); }
+function noteFlood(tabId: number, sid: string, params: any): void {
+  if ((!sid && floodOff.has(tabId)) || !isTinyAnonymous(params)) return;
+  const k = tk(tabId, sid);
+  let m = floodMeters.get(k);
+  if (!m) { m = new FloodMeter(); floodMeters.set(k, m); }
   if (!m.add()) return;
+  if (sid) { void stopChildNotices(tabId, sid, m.total()); return; }
   floodOff.add(tabId);
   void stopScriptNotices(tabId, m.total());
 }
+/** 子目标里刷脚本：关掉它自己的 Debugger（主页面和别的子目标照旧）。它刷新、重建以后重新打开 */
+async function stopChildNotices(tabId: number, sid: string, count: number): Promise<void> {
+  const c = childOf(tabId, sid), k = tk(tabId, sid);
+  if (!c?.full) return;
+  c.full = false;
+  log(tabId, 'warn', whereOf(c) + ' 5 秒内新建了 ' + count + ' 段很短的匿名脚本（反调试），插件停收它的脚本通知，里面的断点和记录加密调用用不了');
+  hooks.onTargetReset?.(tabId, c, true);
+  if ((stopNow.get(k) ?? 0) > 0 && pauseOurs.get(k)) await sendCommand(tabId, 'Debugger.resume', {}, SEND_TIMEOUT_MS, sid).catch(() => undefined);
+  await sendCommand(tabId, 'Debugger.disable', {}, SEND_TIMEOUT_MS, sid).catch(() => undefined);
+  stopNow.set(k, 0);
+  pauseGone(tabId, sid);
+}
 async function stopScriptNotices(tabId: number, count: number): Promise<void> {
-  // 只数主页面的（主会话的 scriptParsed）：跨站 iframe、worker 里刷的不在这里停
+  // 只数主页面的（主会话的 scriptParsed）：跨站 iframe、worker 里刷的见 stopChildNotices
   log(tabId, 'warn', '主页面 5 秒内新建了 ' + count + ' 段很短的匿名脚本（反调试），插件停收这个页面的脚本通知，免得 DevTools 卡死');
   // 记录加密调用、跟踪这些先收尾：它们要撤自己的断点
   try { await hooks.onScriptFlood?.(tabId); } catch { /* 收尾出错也照样停 */ }
@@ -213,17 +259,17 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
   // 停着的时候关（2026-12-18 8e 在 Node 的调试接口里实测，V8 的调试代码和 Chrome 同一份）：只有插件一个会话时页面自己接着走，插件收不到 Debugger.resumed；
   // DevTools 也开着时页面接着停着，成了 DevTools 的暂停。插件自己的暂停（记录、用户在面板下的断点、反调试风暴里留着的那一次）先放行；
   // 关掉以后还标着停着的，插件的再放一次（resume 不看 Debugger 开没开），再照收到 resumed 那样告诉面板
-  const key = tk(tabId, ''), paused = (): boolean => (stopNow.get(key) ?? 0) > 0, ours = heldForStorm.has(tabId) || pauseOurs.get(tabId) === true;
+  const key = tk(tabId, ''), paused = (): boolean => (stopNow.get(key) ?? 0) > 0, ours = heldForStorm.has(tabId) || pauseOurs.get(key) === true;
   if (paused() && ours) await sendCommand(tabId, 'Debugger.resume', {}).catch(() => undefined);
   await sendCommand(tabId, 'Debugger.disable', {}).catch(() => undefined);
   if (!attachedTabs.has(tabId)) return;
   if (paused()) {
     if (ours) await sendCommand(tabId, 'Debugger.resume', {}).catch(() => undefined);
     stopNow.set(key, 0);
-    heldClose(tabId);
-    pauseOurs.delete(tabId);
+    heldClose(key);
+    pauseOurs.delete(key);
     if (heldForStorm.delete(tabId)) emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } });
-    else { hooks.onResumed?.(tabId); emit(tabId, { type: 'debugger-event', event: { kind: 'resumed' } }); }
+    else resumedNow(tabId, '');
   }
   // 关的时候页面换了：resumeScriptNotices 已经重新打开，新页面不挂横幅、不清断点
   if (!floodOff.has(tabId)) return;
@@ -236,7 +282,7 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
 }
 /** 页面刷新、跳转了：停收的重新打开（新页面再刷，再停） */
 async function resumeScriptNotices(tabId: number): Promise<void> {
-  floodMeters.delete(tabId);
+  floodMeters.delete(tk(tabId, ''));
   if (!floodOff.delete(tabId) || !attachedTabs.has(tabId)) return;
   try {
     await sendCommand(tabId, 'Debugger.enable', {});
@@ -251,7 +297,13 @@ async function resumeScriptNotices(tabId: number): Promise<void> {
 /** 又停了一次：给它一个编号 */
 function markPaused(tabId: number, sid: string, params: any): void {
   stopNow.set(tk(tabId, sid), ++stopCount);
-  if (params) params.obStop = stopCount;
+  if (params) { params.obStop = stopCount; if (sid) params.obSid = sid; }
+}
+/** 第 stop 次暂停是哪个会话的；已经过去了、不知道的算主页面（发不发由 stillPaused 决定） */
+function sidOfStop(tabId: number, stop: number | undefined): string {
+  const head = tabId + '|';
+  if (stop !== undefined) for (const [k, v] of stopNow) if (v === stop && k.startsWith(head)) return k.slice(head.length);
+  return '';
 }
 
 /** 这一次暂停（stop：暂停参数里的 obStop；没有的只看现在停着没有）还在不在 */
@@ -266,8 +318,9 @@ function clearDebuggerSkipState(tabId: number, keepMutes: boolean): void {
   scriptMeta.delete(tabId);
   for (const k of [...childMeta.keys()]) if (k.startsWith(tabId + '|')) childMeta.delete(k);
   for (const k of [...pausedSourceCache.keys()]) if (k.startsWith(tabId + '|')) pausedSourceCache.delete(k);
-  childSessions.delete(tabId);
   if (!keepMutes) {
+    for (const m of [childSessions, targetNos, frameUrls, reqOwner, userBps, shownPause, waitingPauses]) m.delete(tabId);
+    for (const m of [groupSids, startPauses, firstStmtScripts, ownInstr, socketFeeds, resetAwaitingDocument]) for (const k of [...m.keys()]) if (k.startsWith(tabId + '|')) m.delete(k);
     mutedDebugger.delete(tabId);
     for (const k of [...anonByHash.keys()]) if (k.startsWith(tabId + '|')) anonByHash.delete(k);
   } else {
@@ -277,12 +330,12 @@ function clearDebuggerSkipState(tabId: number, keepMutes: boolean): void {
     for (const [k, st] of anonByHash) if (k.startsWith(tabId + '|')) { st.last = undefined; st.parsed = []; if (k.slice(String(tabId).length + 1).split('|')[0] !== '') anonByHash.delete(k); }
   }
   skippedDebugger.delete(tabId);
-  swallowResumed.delete(tabId);
+  for (const k of [...swallowResumed.keys()]) if (k.startsWith(tabId + '|')) swallowResumed.delete(k);
   anonDebuggerTimes.delete(tabId);
   stormNotified.delete(tabId);
   anonNotified.delete(tabId);
   heldForStorm.delete(tabId);
-  if (!keepMutes) { floodOff.delete(tabId); floodMeters.delete(tabId); pauseOurs.delete(tabId); heldSpans.delete(tabId); heldSince.delete(tabId); }
+  if (!keepMutes) { floodOff.delete(tabId); for (const m of [floodMeters, pauseOurs, heldSpans, heldSince]) for (const k of [...m.keys()]) if (k.startsWith(tabId + '|')) m.delete(k); }
   reqMeta.delete(tabId);
 }
 
@@ -320,7 +373,7 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
   // 判断期间别人已经让它继续了、网页换了：不再恢复，也不交给面板
   if (!stillPaused(tabId, sid, params.obStop)) return true;
   const anonymous = !meta?.url;
-  const where = sid ? '（' + (childSessions.get(tabId)?.get(sid)?.type ?? '子目标') + '）' : '';
+  const where = sid ? '（' + whereOf(childOf(tabId, sid)) + '）' : '';
   let muted = mutedDebugger.get(tabId);
   if (!muted) { muted = new Map(); mutedDebugger.set(tabId, muted); }
   if (anonymous) {
@@ -391,16 +444,31 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
       ? `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；Function/eval 生成的匿名脚本 第 ${(loc.lineNumber ?? 0) + 1} 行，直接继续运行）；设置里可关`
       : `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；${meta?.url} 第 ${(loc.lineNumber ?? 0) + 1} 行）。这个位置以后不再暂停；设置里可关`);
   }
-  if (!sid) swallowResumed.set(tabId, (swallowResumed.get(tabId) ?? 0) + 1);
+  const k = tk(tabId, sid);
+  swallowResumed.set(k, (swallowResumed.get(k) ?? 0) + 1);
   try {
     await sendCommand(tabId, 'Debugger.resume', {}, SEND_TIMEOUT_MS, sid);
   } catch {
-    if (!sid) swallowResumed.set(tabId, Math.max(0, (swallowResumed.get(tabId) ?? 1) - 1));
+    swallowResumed.set(k, Math.max(0, (swallowResumed.get(k) ?? 1) - 1));
   }
   return true;
 }
 
-// ── 2026-12-04：子目标（worker、跨站 iframe）。它们各有自己的 V8，页面放在里面的 debugger 原来插件看不到，DevTools 一停就停住 ──
+// ── 子目标（Worker、跨站 iframe）。它们各有自己的 V8 会话 ──
+// 2026-12-04：只跳过里面的 debugger 语句。2026-12-26（功能缺口第 4 步）：Worker 和跨站 iframe 和主页面一样收脚本、请求、暂停，编号加前缀（target-ids.ts）。
+// Service Worker、Shared Worker、Worklet 照旧只跳过 debugger 语句
+
+const whereOf = (c: ChildTarget | undefined): string => (!c ? '子目标' : c.type === 'worker' ? 'Worker' : c.type === 'iframe' ? '跨站 iframe' : c.type || '子目标');
+/** 给一个新的子目标编号：以前同类型、同地址的用过、现在空着的接着用 */
+function takeNo(tabId: number, key: string): number {
+  let keys = targetNos.get(tabId);
+  if (!keys) { keys = []; targetNos.set(tabId, keys); }
+  const busy = new Set([...(childSessions.get(tabId)?.values() ?? [])].map((c) => c.n));
+  const free = keys.findIndex((k, i) => k === key && !busy.has(i + 1));
+  return free >= 0 ? free + 1 : keys.push(key);
+}
+/** 放行之前最多等这么久（下用户的断点、记录加密调用的断点）：等不到也放行，不让页面卡住 */
+const READY_MS = 4000;
 
 /** 自动连上了一个子目标：打开它的 Debugger（忽略匿名脚本），让它继续往下连自己的子目标，然后让它开始运行 */
 function handleAttachedChild(tabId: number, params: any): void {
@@ -409,13 +477,26 @@ function handleAttachedChild(tabId: number, params: any): void {
   if (!sid) return;
   let m = childSessions.get(tabId);
   if (!m) { m = new Map(); childSessions.set(tabId, m); }
-  m.set(sid, { type: String(info.type ?? ''), url: String(info.url ?? '') });
+  const type = String(info.type ?? ''), targetId = String(info.targetId ?? ''), url = String(info.url || frameUrls.get(tabId)?.get(targetId) || '');
+  const n = takeNo(tabId, targetKey(type, url)), full = type === 'worker' || type === 'iframe';
+  const c = { sid, n, type, url, targetId, full, tagger: new Tagger(n) };
+  m.set(sid, c);
+  // 第一份网页还没来：它来的时候报的「清空了」不算换网页
+  if (type === 'iframe') resetAwaitingDocument.add(tk(tabId, sid));
   const send = (method: string, p: Record<string, unknown> = {}) => sendCommand(tabId, method, p, SEND_TIMEOUT_MS, sid);
   void (async () => {
     try {
-      if (!skipDebuggerOff.has(tabId)) {
+      if (full || !skipDebuggerOff.has(tabId)) {
         await send('Debugger.enable');
         await send('Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }).catch(() => undefined);
+      }
+      if (full) {
+        // 放行以前不能对 Worker 求值：2026-12-26 在 Chrome 159 里实测，读了 location 的表达式让整个渲染进程崩了
+        await Promise.all([send('Runtime.enable'), send('Debugger.setAsyncCallStackDepth', { maxDepth: 16 }), send('Network.enable', { maxPostDataSize: 65536 })].map((p) => p.catch(() => undefined)));
+        await Promise.all([...(userBps.get(tabId)?.values() ?? [])].map((b) => placeUserBp(tabId, b, sid)));
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([Promise.resolve(hooks.onTargetReady?.(tabId, c)).catch(() => undefined), new Promise((r) => { timer = setTimeout(r, READY_MS); })]);
+        clearTimeout(timer);
       }
       await send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => undefined);
     } catch {
@@ -426,46 +507,109 @@ function handleAttachedChild(tabId: number, params: any): void {
   })();
 }
 
-/** 子目标会话的事件：只管 debugger 语句（你在 worker 里下的断点、其他暂停交给 DevTools） */
-function handleChildEvent(tabId: number, sid: string, method: string, params: any): void {
-  if (method === 'Debugger.scriptParsed') {
-    let m = childMeta.get(tk(tabId, sid));
-    if (!m) { m = new Map(); childMeta.set(tk(tabId, sid), m); }
-    noteMeta(m, params);
-    guardMutedStorm(tabId, sid, params.hash);
-  } else if (method === 'Debugger.paused') {
-    const p = params;
-    markPaused(tabId, sid, p);
-    if (!skipDebuggerOff.has(tabId) && p?.reason === 'other' && !(Array.isArray(p.hitBreakpoints) && p.hitBreakpoints.length)) void skipIfDebuggerStatement(tabId, sid, p).catch(() => false);
-  } else if (method === 'Debugger.resumed') {
-    stopNow.set(tk(tabId, sid), 0);
-  } else if (method === 'Target.attachedToTarget') {
-    handleAttachedChild(tabId, params);
-  } else if (method === 'Target.detachedFromTarget') {
-    forgetChild(tabId, String(params?.sessionId ?? ''));
-  }
+/** 一个会话里的脚本、停着的都作废（子目标没了，或 iframe 自己换了网页） */
+function dropSession(tabId: number, sid: string): void {
+  const k = tk(tabId, sid);
+  childMeta.delete(k);
+  pausedSourceCache.delete(k);
+  heldClose(k);
+  pauseOurs.delete(k);
+  swallowResumed.delete(k);
+  floodMeters.delete(k);
+  firstStmtScripts.delete(k);
+  startPauses.delete(k);
+  socketFeeds.get(k)?.reset();
 }
 
 function forgetChild(tabId: number, sid: string): void {
-  if (!sid) return;
+  const c = childOf(tabId, sid);
+  if (!c) return;
   childSessions.get(tabId)?.delete(sid);
-  childMeta.delete(tk(tabId, sid));
-  stopNow.delete(tk(tabId, sid));
-  pausedSourceCache.delete(tk(tabId, sid));
-  for (const k of [...anonByHash.keys()]) if (k.startsWith(tk(tabId, sid) + '|')) anonByHash.delete(k);
+  const k = tk(tabId, sid);
+  dropSession(tabId, sid);
+  for (const m of [stopNow, heldSpans, ownInstr, socketFeeds]) m.delete(k);
+  resetAwaitingDocument.delete(k);
+  for (const a of [...anonByHash.keys()]) if (a.startsWith(k + '|')) anonByHash.delete(a);
   const m = mutedDebugger.get(tabId);
-  if (m) for (const [k, b] of [...m]) if (b.sid === sid) m.delete(k);
+  if (m) for (const [key, b] of [...m]) if (b.sid === sid) m.delete(key);
+  for (const b of userBps.get(tabId)?.values() ?? []) b.ids.delete(sid);
+  if (c.full) hooks.onTargetReset?.(tabId, c, true);
+  pauseGone(tabId, sid);
+  if (c.full) emit(tabId, { type: 'debugger-event', event: { kind: 'target-reset', target: infoOf(c).target!, gone: true } });
 }
+/** iframe 自己刷新、跳转了（还在同一个会话里） */
+function childReloaded(tabId: number, sid: string): void {
+  const c = childOf(tabId, sid), k = tk(tabId, sid);
+  if (!c || resetAwaitingDocument.has(k)) return;
+  resetAwaitingDocument.add(k);
+  c.url = frameUrls.get(tabId)?.get(c.targetId) || c.url;
+  dropSession(tabId, sid);
+  if (c.full) hooks.onTargetReset?.(tabId, c, false);
+  pauseGone(tabId, sid);
+  if (c.full) emit(tabId, { type: 'debugger-event', event: { kind: 'target-reset', target: infoOf(c).target!, gone: false } });
+}
+
+// ── 面板一次只看一处暂停。主页面、Worker、跨站 iframe 可以同时停着：先停的先看，别的排队，看完继续了再轮到 ──
+
+/** 面板上显示着的那一处 */
+const shownPause = new Map<number, { sid: string; stop: number }>();
+/** 排着队的，按先后 */
+const waitingPauses = new Map<number, { sid: string; params: any }[]>();
+/** 还没放行的 Worker 要停在第一句（记录加密调用盯浏览器自带的函数用，见 recorder-group.ts）：它发过 Debugger.pause，下一次停下就是它的 */
+const startPauses = new Set<string>();
+/** 面板现在看的是哪个会话停着的（没有停着的是主页面） */
+export const shownSid = (tabId: number): string => shownPause.get(tabId)?.sid ?? '';
 
 /** 普通暂停：捕获钩子先处理，不属于它的交给面板 */
 function deliverPaused(tabId: number, params: any): void {
+  const sid = String(params?.obSid ?? '');
+  if (sid && !childOf(tabId, sid)?.full) return;
   if (hooks.onPaused && hooks.onPaused(tabId, params)) return;
-  handlePaused(tabId, params as any);
+  const cur = shownPause.get(tabId);
+  if (cur && cur.sid !== sid && stillPaused(tabId, cur.sid, cur.stop)) {
+    const list = (waitingPauses.get(tabId) ?? []).filter((x) => x.sid !== sid);
+    list.push({ sid, params });
+    waitingPauses.set(tabId, list);
+    tellWaiting(tabId);
+    return;
+  }
+  showPause(tabId, sid, params);
+}
+function showPause(tabId: number, sid: string, params: any): void {
+  shownPause.set(tabId, { sid, stop: Number(params?.obStop ?? 0) });
+  hooks.onShown?.(tabId, params);
+  handlePaused(tabId, params);
+}
+/** 告诉面板还有几处排着队 */
+function tellWaiting(tabId: number): void {
+  const list = waitingPauses.get(tabId) ?? [];
+  emit(tabId, { type: 'debugger-event', event: { kind: 'pause-waiting', waiting: list.map((x) => infoOf(childOf(tabId, x.sid)).target ?? null) } });
+}
+/** 一个会话继续了（或者没了）：是面板上那一处的，告诉面板，再轮到下一处；是排着队的，从队里去掉 */
+function resumedNow(tabId: number, sid: string): void {
+  const cur = shownPause.get(tabId), list = waitingPauses.get(tabId) ?? [], left = list.filter((x) => x.sid !== sid);
+  // 没见过面板显示哪一处的（后台重启过）：主页面的照旧转给面板
+  const shown = cur ? cur.sid === sid : !sid;
+  waitingPauses.set(tabId, left);
+  hooks.onResumed?.(tabId, sid, shown);
+  if (!shown) { if (left.length !== list.length) tellWaiting(tabId); return; }
+  shownPause.delete(tabId);
+  emit(tabId, { type: 'debugger-event', event: { kind: 'resumed' } });
+  for (let next = left.shift(); next; next = left.shift()) {
+    if (!stillPaused(tabId, next.sid, next.params?.obStop)) continue;
+    showPause(tabId, next.sid, next.params);
+    break;
+  }
+  if (list.length) tellWaiting(tabId);
+}
+/** 停着的那一次随会话、网页一起没了：Chrome 不报 Debugger.resumed */
+function pauseGone(tabId: number, sid: string): void {
+  if (shownPause.get(tabId)?.sid === sid || waitingPauses.get(tabId)?.some((x) => x.sid === sid)) resumedNow(tabId, sid);
 }
 
 /** 2026-12-16 「复现代码」等 await 的结果时自己拿着的那次停（finish-call.ts），读完交回正常流程；页面已经继续了的不交 */
 export function redeliver(tabId: number, params: any): void {
-  if (attachedTabs.has(tabId) && stillPaused(tabId, '', params?.obStop)) deliverPaused(tabId, params);
+  if (attachedTabs.has(tabId) && stillPaused(tabId, String(params?.obSid ?? ''), params?.obStop)) deliverPaused(tabId, params);
 }
 
 export function setHooks(h: CaptureHooks): void {
@@ -486,69 +630,120 @@ export function setHooks(h: CaptureHooks): void {
  * 不用「之后有没有新脚本」作边界（没有脚本的页面连续导航两次会少算，2026-11-28 Codex 独立复核），
  * 也不按 globalObjectCleared / executionContextsCleared 配对（真实事件流里同一种事件连发两次，会多算）。
  */
-const resetAwaitingDocument = new Set<number>();
-/** 记录加密调用加在新文档最前面的那句 debugger 所在的脚本（按标签页） */
-const firstStmtScripts = new Map<number, Set<string>>();
-/** 主页面会话上本插件自己设着的插桩断点（Debugger.setInstrumentationBreakpoint 给的编号，见 sendCommand） */
-const ownInstr = new Map<number, Set<string>>();
+const resetAwaitingDocument = new Set<string>();
+/** 记录加密调用加在新文档最前面的那句 debugger 所在的脚本（按会话） */
+const firstStmtScripts = new Map<string, Set<string>>();
+/** 本插件自己设着的插桩断点（按会话；Debugger.setInstrumentationBreakpoint 给的编号，见 sendCommand） */
+const ownInstr = new Map<string, Set<string>>();
+
+/** 2026-12-26：每个会话的 WebSocket、SSE 消息（socket-feed.ts） */
+const socketFeeds = new Map<string, SocketFeed>();
+function socketFeedOf(tabId: number, sid: string): SocketFeed {
+  const k = tk(tabId, sid);
+  let f = socketFeeds.get(k);
+  if (!f) {
+    f = new SocketFeed((event) => emit(tabId, { type: 'debugger-event', event }), (method, params) => sendCommand(tabId, method, params, SEND_TIMEOUT_MS, sid), () => stopsNow(k));
+    socketFeeds.set(k, f);
+  }
+  return f;
+}
+/** 到现在为止页面停着多久、停着的各段（没停过的什么都没有） */
+function stopsNow(k: string): { held?: number; stops?: number[] } {
+  const spans = heldSpans.get(k);
+  if (!spans?.length) return {};
+  const now = Date.now(), held = heldBefore(spans, now), stops = stopsBefore(spans, now);
+  return { ...(held > 0 ? { held } : {}), ...(stops.length ? { stops } : {}) };
+}
+
+/** 请求的事件：记下 iframe 的地址、返回是哪个子目标收到的 */
+function noteRequest(tabId: number, sid: string, method: string, p: any): void {
+  const id = p?.requestId;
+  if (method === 'Network.requestWillBeSent' && p?.type === 'Document' && p.frameId && p.request?.url) {
+    const m = frameUrls.get(tabId) ?? new Map<string, string>();
+    m.set(String(p.frameId), String(p.request.url));
+    if (m.size > 500) m.delete(m.keys().next().value as string);
+    frameUrls.set(tabId, m);
+  }
+  if (sid && typeof id === 'string' && /requestWillBeSent$|responseReceived$|loadingFinished$|webSocketCreated$/.test(method)) {
+    const m = reqOwner.get(tabId) ?? new Map<string, string>();
+    m.set(id, sid);
+    if (m.size > 3000) for (const k of [...m.keys()].slice(0, 1000)) m.delete(k);
+    reqOwner.set(tabId, m);
+  }
+}
 
 function pageResetEvent(tabId: number): void {
-  if (resetAwaitingDocument.has(tabId)) return;
-  resetAwaitingDocument.add(tabId);
+  const k = tk(tabId, '');
+  if (resetAwaitingDocument.has(k)) return;
+  socketFeeds.get(k)?.reset();
+  resetAwaitingDocument.add(k);
+  reqOwner.delete(tabId);
   // 「这里不再暂停」断点按哈希、URL 设，刷新后仍然有效（同样内容的脚本）；脚本编号作废
   clearDebuggerSkipState(tabId, true);
   void resumeScriptNotices(tabId);
   hooks.onReset?.(tabId, 'page navigated or reloaded');
+  // 停着的时候换了网页：Chrome 不报 resumed，那一处不算停着了，排着队的 Worker、iframe 轮上来（2026-12-29 DeepSeek 复核 R5-C1）
+  pauseGone(tabId, '');
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const tabId = source.tabId;
   if (tabId === undefined || !attachedTabs.has(tabId)) return;
   // 2026-12-04：worker、跨站 iframe 的会话（自动连上的子目标）
-  const sid = (source as any).sessionId as string | undefined;
-  if (sid) { handleChildEvent(tabId, sid, method, params as any); return; }
+  const sid = String((source as any).sessionId ?? ''), child = childOf(tabId, sid), k = tk(tabId, sid);
   if (method === 'Target.attachedToTarget') { handleAttachedChild(tabId, params as any); return; }
   if (method === 'Target.detachedFromTarget') { forgetChild(tabId, String((params as any)?.sessionId ?? '')); return; }
 
+  if (sid) {
+    // 已经断开的子目标晚到的事件
+    if (!child) return;
+    child.tagger.event(method, params);
+  }
+
+  if (method.startsWith('Network.')) {
+    noteRequest(tabId, sid, method, params);
+    if (socketFeedOf(tabId, sid).event(method, params)) return;
+  }
+
   if (method === 'Debugger.paused') {
-    markPaused(tabId, '', params);
-    heldOpen(tabId);
-    pauseOurs.set(tabId, (Array.isArray((params as any)?.hitBreakpoints) && (params as any).hitBreakpoints.length > 0) || (params as any)?.reason === 'step');
+    markPaused(tabId, sid, params);
+    heldOpen(k);
+    pauseOurs.set(k, (Array.isArray((params as any)?.hitBreakpoints) && (params as any).hitBreakpoints.length > 0) || (params as any)?.reason === 'step');
     // 插桩暂停：不是用户的断点，不交给面板。DevTools 等其他客户端设的（例如为 source map 布断点）由设它的客户端恢复。
     // 2026-12-18：记录加密调用跟进每次重新 eval 的脚本时自己也设（call-recorder.ts 的 evalSites）：这时交给记录器，它不要的也放行，不然页面一直停着
     if ((params as any)?.reason === 'instrumentation') {
-      if (ownInstr.get(tabId)?.size) { const p = params as any; p.obInstrumentation = true; if (!hooks.onPaused?.(tabId, p)) void sendQuiet(tabId, 'Debugger.resume', p.obStop).catch(() => undefined); }
+      if (ownInstr.get(k)?.size) { const p = params as any; p.obInstrumentation = true; if (!hooks.onPaused?.(tabId, p)) void sendQuiet(tabId, 'Debugger.resume', p.obStop).catch(() => undefined); }
       return;
     }
     // 2026-12-01 无限 debugger：暂停在页面的 debugger 语句上（不是本插件的断点）→ 这里不再暂停、继续运行，不交给面板
     const p = params as any;
     // 记录加密调用自己加在新文档最前面的那句 debugger（call-recorder.ts）：不是页面的，不按反调试处理。
     // 认脚本编号：暂停给的帧没有地址（CallFrame.url 已经不填了），脚本解析时给的地址是它的 sourceURL
-    if (p?.reason === 'other' && firstStmtScripts.get(tabId)?.has(String(p.callFrames?.[0]?.location?.scriptId ?? ''))) { p.obFirstStatement = true; deliverPaused(tabId, p); return; }
+    if (startPauses.delete(k) || (p?.reason === 'other' && firstStmtScripts.get(k)?.has(String(p.callFrames?.[0]?.location?.scriptId ?? '')))) { p.obFirstStatement = true; deliverPaused(tabId, p); return; }
     // 2026-12-07 gdtv.cn：停在 WASM 里的（WASM 没有 debugger 语句）不用看是不是 debugger：原来要取一遍这个脚本的源码，
     // WASM 脚本给的是整个模块的字节（几百 KB），每次都取
     if (!skipDebuggerOff.has(tabId) && p?.reason === 'other' && !(Array.isArray(p.hitBreakpoints) && p.hitBreakpoints.length) && !isWasmFrame(p.callFrames?.[0])) {
-      void skipIfDebuggerStatement(tabId, '', p).catch(() => false).then((skipped) => {
+      void skipIfDebuggerStatement(tabId, sid, p).catch(() => false).then((skipped) => {
         // 看的时候已经过去了的（用户点了继续、网页换了）不再交给面板：面板会一直显示停着
-        if (!skipped && attachedTabs.has(tabId) && stillPaused(tabId, '', p.obStop)) deliverPaused(tabId, p);
+        if (!skipped && attachedTabs.has(tabId) && stillPaused(tabId, sid, p.obStop)) deliverPaused(tabId, p);
       });
       return;
     }
     deliverPaused(tabId, p);
   } else if (method === 'Debugger.resumed') {
-    stopNow.set(tk(tabId, ''), 0);
-    pauseOurs.delete(tabId);
-    heldClose(tabId);
+    stopNow.set(k, 0);
+    pauseOurs.delete(k);
+    heldClose(k);
     // 因为风暴停着的那一次被继续了（用户点了面板上的「继续运行」，或在 DevTools 里按了继续）：这次不是面板知道的暂停，不转给面板
-    if (heldForStorm.delete(tabId)) { emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } }); return; }
-    const sw = swallowResumed.get(tabId) ?? 0;
-    if (sw > 0) { swallowResumed.set(tabId, sw - 1); return; }
-    hooks.onResumed?.(tabId);
-    emit(tabId, { type: 'debugger-event', event: { kind: 'resumed' } });
+    if (!sid && heldForStorm.delete(tabId)) { emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } }); return; }
+    const sw = swallowResumed.get(k) ?? 0;
+    if (sw > 0) { swallowResumed.set(k, sw - 1); return; }
+    if (sid && !child!.full) return;
+    resumedNow(tabId, sid);
   } else if (method === 'Debugger.globalObjectCleared' || method === 'Runtime.executionContextsCleared') {
-    stopNow.set(tk(tabId, ''), 0);
-    heldClose(tabId);
-    pageResetEvent(tabId);
+    stopNow.set(k, 0);
+    heldClose(k);
+    if (sid) childReloaded(tabId, sid); else pageResetEvent(tabId);
   } else if (method === 'Network.requestServedFromCache') {
     const p = params as any;
     if (p?.requestId) { servedFromCache.add(tabId + '|' + String(p.requestId)); if (servedFromCache.size > 300) servedFromCache.delete(servedFromCache.values().next().value as string); }
@@ -557,22 +752,25 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     const p = params as any;
     if (p && p.response) {
       const status = Number(p.response.status) || 0;
-      rounds.response(tabId, p, status);
+      if (!sid) rounds.response(tabId, p, status);
       // 2026-12-06 同花顺：浏览器从缓存里拿的（磁盘缓存、预取，或先报了 requestServedFromCache 的内存缓存）：没有发到服务器，没带 Cookie
       const ck = tabId + '|' + String(p.requestId);
       const cached = !!(p.response.fromDiskCache || p.response.fromPrefetchCache) || servedFromCache.has(ck);
       servedFromCache.delete(ck);
+      socketFeedOf(tabId, sid).response(String(p.requestId), String(p.type || ''), String(p.response.mimeType || ''));
       emit(tabId, { type: 'debugger-event', event: { kind: 'network-response', requestId: String(p.requestId), status, mimeType: String(p.response.mimeType || ''), ...(cached ? { cached: true } : {}) } });
     }
   } else if (method === 'Network.loadingFinished') {
-    rounds.finished(tabId, String((params as any)?.requestId ?? ''), Number((params as any)?.encodedDataLength) || 0);
+    if (!sid) rounds.finished(tabId, String((params as any)?.requestId ?? ''), Number((params as any)?.encodedDataLength) || 0);
+    socketFeedOf(tabId, sid).finished(String((params as any)?.requestId ?? ''));
   } else if (method === 'Network.loadingFailed') {
-    rounds.failed(tabId, String((params as any)?.requestId ?? ''), String((params as any)?.errorText ?? ''));
+    if (!sid) rounds.failed(tabId, String((params as any)?.requestId ?? ''), String((params as any)?.errorText ?? ''));
+    socketFeedOf(tabId, sid).finished(String((params as any)?.requestId ?? ''));
   } else if (method === 'Network.responseReceivedExtraInfo') {
     // 2026-12-06：每个返回（文档、412 的挑战页也算）用 Set-Cookie 设了哪些 Cookie：只要名字和 HttpOnly，不要值。
     // 「这个 Cookie 是服务器发的、页面脚本读不到」要靠它（瑞数、加速乐那种页面）；与列表显示哪些类型无关
     const p = params as any;
-    if (p?.requestId) rounds.responseExtra(tabId, p, reqMetaOf(tabId).get(String(p.requestId))?.type);
+    if (p?.requestId && !sid) rounds.responseExtra(tabId, p, reqMetaOf(tabId).get(String(p.requestId))?.type);
     const cookies = setCookieNamesOf(p?.headers);
     if (p?.requestId && cookies.length) {
       const m = reqMetaOf(tabId).get(String(p.requestId));
@@ -585,6 +783,14 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       reqMetaOf(tabId).set(String(p.requestId), { url: String(p.url), type: 'WebSocket', documentURL: '' });
       emit(tabId, { type: 'debugger-event', event: { kind: 'network-request', request: { requestId: String(p.requestId), method: 'GET', url: String(p.url), type: 'WebSocket', time: Date.now(), frames: framesOf(p.initiator?.stack), initiatorType: String(p.initiator?.type || '') } } });
     }
+  } else if (method === 'Network.webSocketWillSendHandshakeRequest') {
+    // 握手的请求头（复制成 Python 用）。Cookie 那一行不要：里面有 HttpOnly 的值，复制时再向浏览器要
+    const p = params as any;
+    const headers = Object.entries((p?.request?.headers ?? {}) as Record<string, unknown>).filter(([k]) => k && k.toLowerCase() !== 'cookie').slice(0, 80).map(([name, value]) => ({ name, value: String(value).slice(0, 8192) }));
+    if (p?.requestId && headers.length) emit(tabId, { type: 'debugger-event', event: { kind: 'network-request-extra', requestId: String(p.requestId), cookies: [], headers } });
+  } else if (method === 'Network.webSocketHandshakeResponseReceived') {
+    const p = params as any;
+    if (p?.requestId) emit(tabId, { type: 'debugger-event', event: { kind: 'network-response', requestId: String(p.requestId), status: Number(p.response?.status) || 0, mimeType: '' } });
   } else if (method === 'Network.requestWillBeSentExtraInfo') {
     // 2026-12-04 用户：「我只要加密的请求头、Cookie……」。请求实际带上的 Cookie；HttpOnly 的不带（服务器下发、页面脚本读写不到）
     const p = params as any;
@@ -602,37 +808,38 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     const sent = Object.entries((p?.headers ?? {}) as Record<string, unknown>).filter(([k]) => k && !k.startsWith(':') && k.toLowerCase() !== 'cookie').slice(0, 80)
       .map(([name, value]) => ({ name, value: String(value).slice(0, 8192) }));
     if (p?.requestId && (cookies.length || httpOnly.length || sent.length)) emit(tabId, { type: 'debugger-event', event: { kind: 'network-request-extra', requestId: String(p.requestId), cookies, ...(httpOnly.length ? { httpOnly, httpOnlyAt } : {}), ...(sent.length ? { headers: sent } : {}) } });
-    if (p?.requestId) rounds.requestExtra(tabId, p, reqMetaOf(tabId).get(String(p.requestId))?.type);
+    if (p?.requestId && !sid) rounds.requestExtra(tabId, p, reqMetaOf(tabId).get(String(p.requestId))?.type);
   } else if (method === 'Network.requestWillBeSent') {
     const p = params as any;
     // 每个请求的地址、类型、所在文档：Set-Cookie 到的时候要知道是哪个返回设的（重定向时同一个 requestId 换地址，先到的 Set-Cookie 属于前一个地址）
     if (p?.requestId && p.request) reqMetaOf(tabId).set(String(p.requestId), { url: String(p.request.url || ''), type: String(p.type || ''), documentURL: String(p.documentURL || '') });
-    rounds.request(tabId, p);
+    if (!sid) rounds.request(tabId, p);
     const req = networkRequestOf(p);
     // 2026-12-18：这之前页面停着多久（见 heldSpans）。从收到这个事件的时间往回数：这个请求发出以前的停顿，暂停、继续的事件都先到了
-    const now = Date.now(), spans = heldSpans.get(tabId) ?? [];
+    const now = Date.now(), spans = heldSpans.get(k) ?? [];
     const held = req ? heldBefore(spans, now) : 0;
     if (req && held > 0) req.held = held;
     // 停顿段本身也带上（相对发出时刻）：认时间那一步按候选的读钟时刻算整段，或者看出多出来的时间是不是停顿
     const stops = req && spans.length ? stopsBefore(spans, now) : [];
     if (req && stops.length) req.stops = stops;
+    if (req) Object.assign(req, infoOf(child));
     if (req) emit(tabId, { type: 'debugger-event', event: { kind: 'network-request', request: req } });
   } else if (method === 'Debugger.scriptParsed') {
     // 记录加密调用自己加的那句 debugger：记下编号，不当成页面的脚本
     if ((params as any)?.url === FIRST_STATEMENT_URL) {
-      const ids = firstStmtScripts.get(tabId) ?? new Set<string>();
+      const ids = firstStmtScripts.get(k) ?? new Set<string>();
       ids.add(String((params as any).scriptId));
       if (ids.size > 64) ids.delete(ids.values().next().value as string);
-      firstStmtScripts.set(tabId, ids);
+      firstStmtScripts.set(k, ids);
       return;
     }
     // 记录加密调用读值、问页面执行完没有时交给 Runtime.callFunctionOn 的函数（每调一次 V8 编译出一段，见 call-recorder.ts 的 READ_URL、OVER_URL）：不是页面的脚本
     if ((params as any)?.url === READ_URL || (params as any)?.url === OVER_URL) return;
-    handleScriptParsed(tabId, params as any);
+    if (child && !child.full) { noteMeta(metasOf(tabId, sid), params); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
   } else if (method === 'Runtime.executionContextCreated') {
     // 新文档的默认上下文（扩展的隔离世界 isDefault 为 false，不算）
-    if ((params as any)?.context?.auxData?.isDefault === true) resetAwaitingDocument.delete(tabId);
-    emit(tabId, {
+    if ((params as any)?.context?.auxData?.isDefault === true) resetAwaitingDocument.delete(k);
+    if (!sid) emit(tabId, {
       type: 'debugger-event',
       event: { kind: 'context-created', context: (params as any)?.context },
     });
@@ -647,9 +854,7 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   hooks.onReset?.(tabId, 'debugger detached: ' + reason);
   attachedTabs.delete(tabId);
   rounds.forget(tabId);
-  firstStmtScripts.delete(tabId);
-  ownInstr.delete(tabId);
-  resetAwaitingDocument.delete(tabId);
+  resetFeeds(tabId);
   clearDebuggerSkipState(tabId, false);
   rejectPending(tabId, '调试器已断开: ' + reason);
   tabStatus.set(tabId, 'disconnected');
@@ -692,7 +897,7 @@ export async function attach(tabId: number): Promise<void> {
     });
 
     attachedTabs.add(tabId);
-    resetAwaitingDocument.delete(tabId);
+    resetAwaitingDocument.delete(tk(tabId, ''));
 
     // 启用 Debugger 和 Runtime 域
     await sendCommand(tabId, 'Debugger.enable', {});
@@ -741,6 +946,7 @@ export async function detach(tabId: number): Promise<void> {
 
     attachedTabs.delete(tabId);
     rounds.forget(tabId);
+    resetFeeds(tabId);
     clearDebuggerSkipState(tabId, false);
     rejectPending(tabId, '调试器已断开（主动断开）');
     tabStatus.set(tabId, 'disconnected');
@@ -764,14 +970,27 @@ export async function sendCommand(
   method: string,
   params?: Record<string, any>,
   timeoutMs: number = SEND_TIMEOUT_MS,
-  /** 子目标（worker、iframe）的会话；不给就是主页面 */
-  sessionId?: string,
+  /** 哪个会话；不给就看参数里的编号是哪个子目标的，都没有的是主页面 */
+  session?: string,
 ): Promise<any> {
+  if (attachedTabs.has(tabId) && session === undefined && method === 'Runtime.releaseObjectGroup') {
+    // 释放对象组：用过它的子目标都要送
+    const g = tk(tabId, String(params?.objectGroup ?? '')), sids = groupSids.get(g);
+    groupSids.delete(g);
+    for (const s of sids ?? []) if (childOf(tabId, s)) void sendCommand(tabId, method, params, timeoutMs, s).catch(() => undefined);
+  }
   return new Promise((resolve, reject) => {
     if (!attachedTabs.has(tabId)) {
       reject(new Error('调试器未连接'));
       return;
     }
+    const plain = untag(params), named = plain.n === undefined ? null : sidOf(tabId, tagOf(plain.n));
+    const held = session === undefined && plain.n === undefined && method.startsWith('Network.') && typeof params?.requestId === 'string' ? reqOwner.get(tabId)?.get(params.requestId) : undefined;
+    if ((plain.n !== undefined && named === null) || (held && !childOf(tabId, held))) { reject(new Error('这个 Worker 或 iframe 已经没了')); return; }
+    const sessionId = session ?? named ?? held ?? '', child = childOf(tabId, sessionId);
+    if (session !== undefined && named !== null && named !== session) { reject(new Error('编号不是这个会话的')); return; }
+    if (child && typeof params?.objectGroup === 'string' && method !== 'Runtime.releaseObjectGroup') { const g = tk(tabId, params.objectGroup), s = groupSids.get(g) ?? new Set(); s.add(sessionId); groupSids.set(g, s); }
+    if (method === 'Debugger.pause') startPauses.add(tk(tabId, sessionId));
 
     const owner = pendingCommands.get(tabId) ?? new Set<PendingCommand>();
     pendingCommands.set(tabId, owner);
@@ -785,7 +1004,7 @@ export async function sendCommand(
     };
     owner.add(entry);
 
-    chrome.debugger.sendCommand((sessionId ? { tabId, sessionId } : { tabId }) as any, method, params || {}, (result) => {
+    chrome.debugger.sendCommand((sessionId ? { tabId, sessionId } : { tabId }) as any, method, plain.params, (result) => {
       // 先读取 lastError：即使回复已被忽略，也不留下未检查的 runtime.lastError
       const lastError = chrome.runtime.lastError;
       clearTimeout(entry.timer);
@@ -794,20 +1013,21 @@ export async function sendCommand(
       if (lastError) {
         reject(new Error(lastError.message));
       } else {
-        if (!sessionId) noteInstr(tabId, method, params, result);
+        child?.tagger.result(method, result);
+        noteInstr(tk(tabId, sessionId), method, params, result);
         resolve(result);
       }
     });
   });
 }
 
-/** 记下主页面会话上本插件设了、撤了哪些插桩断点（插桩暂停交不交给记录器，见 Debugger.paused） */
-function noteInstr(tabId: number, method: string, params: Record<string, any> | undefined, result: any): void {
+/** 记下一个会话上本插件设了、撤了哪些插桩断点（插桩暂停交不交给记录器，见 Debugger.paused） */
+function noteInstr(k: string, method: string, params: Record<string, any> | undefined, result: any): void {
   if (method === 'Debugger.setInstrumentationBreakpoint' && result?.breakpointId) {
-    const set = ownInstr.get(tabId) ?? new Set<string>();
+    const set = ownInstr.get(k) ?? new Set<string>();
     set.add(String(result.breakpointId));
-    ownInstr.set(tabId, set);
-  } else if (method === 'Debugger.removeBreakpoint') ownInstr.get(tabId)?.delete(String(params?.breakpointId ?? ''));
+    ownInstr.set(k, set);
+  } else if (method === 'Debugger.removeBreakpoint') ownInstr.get(k)?.delete(String(params?.breakpointId ?? ''));
 }
 
 /**
@@ -816,14 +1036,15 @@ function noteInstr(tabId: number, method: string, params: Record<string, any> | 
  * stop：要放行的是哪一次（暂停参数里的 obStop）。已经不在了的不发，报错（见 stopNow）；要在 swallowResumed 加一之前看
  */
 export async function sendQuiet(tabId: number, method: 'Debugger.resume' | 'Debugger.stepOver' | 'Debugger.stepOut', stop?: number): Promise<void> {
-  if (!stillPaused(tabId, '', stop)) throw new Error('要放行的那一次暂停已经结束了');
+  const sid = sidOfStop(tabId, stop), k = tk(tabId, sid);
+  if (!stillPaused(tabId, sid, stop)) throw new Error('要放行的那一次暂停已经结束了');
   // 发出去了：同一次暂停不再发第二回
-  stopNow.set(tk(tabId, ''), 0);
-  swallowResumed.set(tabId, (swallowResumed.get(tabId) ?? 0) + 1);
+  stopNow.set(k, 0);
+  swallowResumed.set(k, (swallowResumed.get(k) ?? 0) + 1);
   try {
-    await sendCommand(tabId, method, {});
+    await sendCommand(tabId, method, {}, SEND_TIMEOUT_MS, sid);
   } catch (err) {
-    swallowResumed.set(tabId, Math.max(0, (swallowResumed.get(tabId) ?? 1) - 1));
+    swallowResumed.set(k, Math.max(0, (swallowResumed.get(k) ?? 1) - 1));
     throw err;
   }
 }
@@ -837,21 +1058,47 @@ export async function setUserBreakpoint(tabId: number, at: { url?: string; scrip
   if (floodOff.has(tabId)) throw new Error(FLOOD_OFF_WHY);
   const pos = { lineNumber: Math.max(0, Math.floor(at.lineNumber)), columnNumber: Math.max(0, Math.floor(at.columnNumber)) };
   if (at.url || at.scriptHash) {
-    const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', { ...(at.url ? { url: at.url } : { scriptHash: at.scriptHash }), ...pos });
-    return { breakpointId: String(r?.breakpointId ?? ''), location: Array.isArray(r?.locations) && r.locations.length ? r.locations[0] : undefined };
+    const params = { ...(at.url ? { url: at.url } : { scriptHash: at.scriptHash }), ...pos };
+    const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', params, SEND_TIMEOUT_MS, '');
+    const breakpointId = String(r?.breakpointId ?? ''), bp: UserBp = { params, ids: new Map() }, all = userBps.get(tabId) ?? new Map<string, UserBp>();
+    all.set(breakpointId, bp);
+    userBps.set(tabId, all);
+    // 同一个地址的脚本也可能在 Worker、跨站 iframe 里：现在有的都下，以后连上的在放行之前下（handleAttachedChild）
+    const more = await Promise.all([...(childSessions.get(tabId)?.values() ?? [])].filter((c) => c.full).map((c) => placeUserBp(tabId, bp, c.sid)));
+    return { breakpointId, location: [r?.locations, ...more].find((x) => Array.isArray(x) && x.length)?.[0] };
   }
   if (!at.scriptId) throw new Error('没有脚本地址或编号');
   const r = await sendCommand(tabId, 'Debugger.setBreakpoint', { location: { scriptId: at.scriptId, ...pos } });
   return { breakpointId: String(r?.breakpointId ?? ''), location: r?.actualLocation };
 }
 
+/** 用户在面板里下的断点（按地址、内容哈希的）：面板拿着主页面那个会话给的编号，子目标里各有各的 */
+interface UserBp { params: Record<string, unknown>; ids: Map<string, string> }
+const userBps = new Map<number, Map<string, UserBp>>();
+async function placeUserBp(tabId: number, bp: UserBp, sid: string): Promise<any[] | undefined> {
+  try {
+    const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', bp.params, SEND_TIMEOUT_MS, sid);
+    if (r?.breakpointId) bp.ids.set(sid, String(r.breakpointId));
+    return r?.locations;
+  } catch { return undefined; }
+}
+/** 停在了用户的哪个断点上：子目标的编号换成面板拿着的 */
+function publicBp(tabId: number, sid: string, id: string): string {
+  if (sid) for (const [pub, b] of userBps.get(tabId) ?? []) if (b.ids.get(sid) === id) return pub;
+  return id;
+}
+
 export async function removeUserBreakpoint(tabId: number, breakpointId: string): Promise<void> {
+  const ids = userBps.get(tabId)?.get(breakpointId)?.ids;
+  userBps.get(tabId)?.delete(breakpointId);
+  if (ids) await Promise.all([...ids].map(([sid, id]) => sendCommand(tabId, 'Debugger.removeBreakpoint', { breakpointId: id }, SEND_TIMEOUT_MS, sid).catch(() => undefined)));
   await sendCommand(tabId, 'Debugger.removeBreakpoint', { breakpointId });
 }
 
+/** 继续运行：只放行面板上正看着的那一处 */
 export async function resume(tabId: number): Promise<void> {
   try {
-    await sendCommand(tabId, 'Debugger.resume', {});
+    await sendCommand(tabId, 'Debugger.resume', {}, SEND_TIMEOUT_MS, shownSid(tabId));
     log(tabId, 'info', '已恢复执行');
   } catch (err: any) {
     log(tabId, 'error', `恢复失败: ${err.message}`);
@@ -995,6 +1242,9 @@ function log(tabId: number, level: 'info' | 'warn' | 'error', message: string): 
   emit(tabId, { type: 'debugger-event', event: { kind: 'log', level, message } });
 }
 
+/** 断开了：攒着的消息先交出去 */
+function resetFeeds(tabId: number): void { for (const [k, f] of socketFeeds) if (k.startsWith(tabId + '|')) f.reset(); }
+
 function handlePaused(tabId: number, params: any): void {
   const callFrames = params.callFrames || [];
   const reason = params.reason || 'unknown';
@@ -1012,19 +1262,23 @@ function handlePaused(tabId: number, params: any): void {
       url: cf.url || '',
     })),
     // 2026-12-04：面板据此知道这次停在哪些插件断点上（放开正停着的断点时接着继续执行）
-    hitBreakpoints: Array.isArray(params.hitBreakpoints) ? params.hitBreakpoints.map(String) : [],
+    hitBreakpoints: Array.isArray(params.hitBreakpoints) ? params.hitBreakpoints.map((x: unknown) => publicBp(tabId, String(params.obSid ?? ''), String(x))) : [],
+    ...infoOf(childOf(tabId, String(params.obSid ?? ''))),
   };
 
   log(tabId, 'info', `已暂停 (${reason})`);
   emit(tabId, { type: 'debugger-event', event: { kind: 'paused', info } });
 }
 
-function handleScriptParsed(tabId: number, params: any): void {
-  noteFlood(tabId, params);
-  let metas = scriptMeta.get(tabId);
-  if (!metas) { metas = new Map(); scriptMeta.set(tabId, metas); }
-  noteMeta(metas, params);
-  guardMutedStorm(tabId, '', params.hash);
+function metasOf(tabId: number, sid: string): Map<string, ScriptMetaInfo> {
+  let m = sid ? childMeta.get(tk(tabId, sid)) : scriptMeta.get(tabId);
+  if (!m) { m = new Map(); if (sid) childMeta.set(tk(tabId, sid), m); else scriptMeta.set(tabId, m); }
+  return m;
+}
+function handleScriptParsed(tabId: number, sid: string, params: any): void {
+  noteFlood(tabId, sid, params);
+  noteMeta(metasOf(tabId, sid), params);
+  guardMutedStorm(tabId, sid, params.hash);
   const info: ScriptParsedInfo = {
     scriptId: params.scriptId,
     url: params.url || '',
@@ -1038,6 +1292,7 @@ function handleScriptParsed(tabId: number, params: any): void {
     ...(typeof params.executionContextId === 'number' ? { executionContextId: params.executionContextId } : {}),
     ...(params.hash ? { hash: String(params.hash) } : {}),
     ...(params.scriptLanguage ? { scriptLanguage: String(params.scriptLanguage) } : {}),
+    ...infoOf(childOf(tabId, sid)),
   };
 
   emit(tabId, { type: 'debugger-event', event: { kind: 'script-parsed', info } });

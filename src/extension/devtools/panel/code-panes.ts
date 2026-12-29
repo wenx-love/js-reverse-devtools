@@ -4,7 +4,7 @@
 import { codeRendered, refreshBraceHighlight, revealLine, paneSelection, paneCodeText, paneShows, chunkFilled, paneRow } from '../code-reading.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { highlightLines, highlightLinesFrom, unpackState, CODE_CHUNK_ROWS, HIGHLIGHT_MAX_LINES, HIGHLIGHT_START } from '../highlight.js';
-import { codeOriginal, codeRecovered } from './dom.js';
+import { codeMapped, codeOriginal, codeRecovered } from './dom.js';
 import { esc } from './text.js';
 import { session } from './session.js';
 import { lineForOffset, markSandboxValues } from './semantic-store.js';
@@ -474,7 +474,7 @@ function syncOn(): boolean {
 /** 这一栏每行对应的原文偏移 */
 export function originsOf(pre: HTMLPreElement): number[] | null {
   const sc: any = session.activeScript;
-  if (!sc) return null;
+  if (!sc || pre === codeMapped) return null;
   if (pre === codeOriginal) return sc._formatted ? (sc._formattedOrigins ?? null) : lineStartOffsets(sc.source);
   return typeof sc.recovered === 'string' ? (sc._recoveredOrigins ?? null) : null;
 }
@@ -586,7 +586,7 @@ export function trackOriginalFocus(): void {
   codeOriginal.addEventListener('focus', () => { lastPane = 'original'; });
 }
 export function trackRecoveredFocus(): void {
-  codeRecovered.addEventListener('focus', () => { lastPane = 'recovered'; });
+  for (const pre of [codeRecovered, codeMapped]) pre.addEventListener('focus', () => { lastPane = 'recovered'; });
 }
 export function closeSearchBox(id: string, refocus: boolean): void {
   const state = searchStates[id];
@@ -601,8 +601,8 @@ export function closeSearchBox(id: string, refocus: boolean): void {
  * 标出全部匹配但不滚动；当前匹配定为选中的这一处（计数显示它是第几个），回车从它往后找。返回是否这样处理了
  */
 export function openSearchWithSelection(): boolean {
-  for (const [id, pre] of [['original', codeOriginal], ['recovered', codeRecovered]] as const) {
-    const sel = paneSelection(pre);
+  for (const id of ['original', 'recovered'] as const) {
+    const sel = paneSelection(searchStates[id].pre);
     if (!sel) continue;
     const text = sel.text;
     if (!text.trim() || text.includes('\n') || text.length > 200) return false;

@@ -12,7 +12,7 @@ import { decodeOnly } from '../../../core/cipher-search.js';
 import { type RelatedResult, type FieldScan } from '../../../core/local-analysis.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 import type { Script, TraceSeed } from './types.js';
-import { fmtSeconds, shortUrl } from './text.js';
+import { fmtSeconds, hostOf, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { bodyBlock } from './body-block.js';
@@ -28,6 +28,8 @@ import { candHitHint, codeKey, liveScriptId, plainTextOf } from './decrypt-sites
 import { VIEW_GAIN_TEXT, viewEvidenceCheck, viewGainBy } from './view-workers.js';
 import { ensureRestoredView, ensureRestoredViews, prefetchRowView, viewInFlight } from './restored-view.js';
 import { callRec, recGone } from './recording-store.js';
+import { tagOrigin } from './source-maps.js';
+import { spotIn } from './view-spots.js';
 import { localDecrypt } from './decrypt-local.js';
 import { waitAnalyzed } from './script-flow.js';
 import { PROV_EXTRA_MAX, PROV_SCRIPT_MAX, definesWanted, fieldMention, frameScriptOffset, lineStartsOfScript, mayWriteField, wireFieldsOf, writersBy } from './field-origin.js';
@@ -47,6 +49,8 @@ import { wasmLeadFor, wasmWriterLines } from './field-wasm.js';
 import { envelopeLines, recordedVerdictLines, sm2VerdictLines, subtleVerdictLines } from './field-verdict-lines.js';
 import { encodedLines, fieldVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest } from './standard-verdict.js';
 import { noteLater } from './analysis-store.js';
+import { peersOf } from './message-store.js';
+import { placeFirst } from './targets.js';
 
 // ── WASM 写的字段 ──
 // 2026-12-07 gdtv.cn（用户：X-ITOUCHTV-Ca-Timestamp「写入位置：没找到」，要写成「WASM 导出函数 a 返回的 Map 字段」、加密方式写
@@ -69,7 +73,8 @@ export async function showFieldProvenance(r: NetworkRequestInfo, f: WireField, o
   // 2026-12-05 用户：「这里写的不好，地址就不用写了，把加密的结果显示出来；加密方式我不要推测的……我要确定的，不确定的就写着不确定，
   // 包括是魔改的算法也要确定是哪里魔改了」。开头不写接口地址，直接显示这个字段的值；加密方式在下面核对之后填进来（fieldVerdictLines）
   const label = requestLabel({ method: r.method, url: r.url });
-  const vals = requests.filter((x) => requestLabel({ method: x.method, url: x.url }) === label).flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value));
+  // 接口的名字里没有主机：两个网站（主页面和跨站 iframe）的 /api/sign 不是同一个接口
+  const vals = peersOf(r).filter((x) => hostOf(x.url) === hostOf(r.url) && requestLabel({ method: x.method, url: x.url }) === label).flatMap((x) => wireFieldsOf(x).filter((g) => g.where === f.where && g.path === f.path).map((g) => g.value));
   const shapes = fieldShapes(vals);
   // 带时间戳的：与发这个请求的时间比一比（时间戳是发请求时取的，就是每次都变的那一段）
   const vs = valueShape(f.value, r.time);
@@ -381,7 +386,7 @@ export async function showFieldProvenance(r: NetworkRequestInfo, f: WireField, o
    * 不在看过的脚本里、原文（或已有的还原后代码）里像是写了这个字段的脚本。
    * 2026-12-15：还不在列表里的内联脚本、eval 出来的脚本也算（选中了才加进列表）
    */
-  const candidateMentions = (): { sc: Script; escaped: boolean }[] => [...scripts, ...(session.rtStatus === 'connected' ? unlistedScripts() : [])]
+  const candidateMentions = (): { sc: Script; escaped: boolean }[] => placeFirst([...scripts, ...(session.rtStatus === 'connected' ? unlistedScripts() : [])], r)
     .filter((sc) => !prepared.some((p) => p.sc === sc)).map((sc) => ({ sc, m: fieldMention(sc, f.field, f.where === 'header') }))
     .filter((x) => x.m !== null).map((x) => ({ sc: x.sc, escaped: x.m === 'escaped' }));
   // 有要等还原视图的：等的时候分析字段的 Worker 闲着，先看一遍不在调用栈上、像是写了这个字段的脚本（调用栈上没有确认的写入时就要看它们，见下面的 candidates）
@@ -631,6 +636,7 @@ export async function showFieldProvenance(r: NetworkRequestInfo, f: WireField, o
     prefetchRowView(x.sc, false);
     row.addEventListener('click', spot.jump);
     spot.follow(loc);
+    if (!x.restored) tagOrigin(row, x.sc, x.w.start); else { const s = spotIn(x.sc, x.sc.recovered ?? '', x.w.start); if (s) tagOrigin(row, x.sc, s.input); }
     into(row, ...headerValueSourceLines(x));
     // 在调用栈上、但这次走没走定不了的：给一个确认的入口（记录到算出这个值的那次加密调用经过这里，就能定）
     if (toConfirm && x.w.role === 'branch') {
@@ -727,7 +733,7 @@ export async function showBodyProvenance(r: NetworkRequestInfo, f: WireField, ou
   const near: Script[] = [];
   for (const fr of r.frames) { const at = frameScriptOffset(fr); if (at && !near.includes(at.sc)) near.push(at.sc); }
   if (session.activeScript && !near.includes(session.activeScript)) near.push(session.activeScript);
-  const others = scripts.filter((s) => !near.includes(s) && s.source.length <= 3_000_000);
+  const others = placeFirst(scripts.filter((s) => !near.includes(s) && s.source.length <= 3_000_000), r);
   // ④ 本地按标准算法解
   const local = await localDecrypt(f.value, [...near.slice(0, 6), ...others], new Set(), alive, progress, 'encrypt', Date.now() + 5000);
   if (!alive() || !local) return;

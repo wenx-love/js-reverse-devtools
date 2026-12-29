@@ -17,12 +17,13 @@ import { unlistedScripts } from './decoder-list.js';
 import { actionLink, provLine, whyUnsure } from './detail-lines.js';
 import { type LocalOwner, localLanes, localTry, stopLocalWorker } from './local-worker.js';
 import { cdpPosOf, runtimeOf } from './breakpoints.js';
-import { CALL_POINTS_MAX, CRYPTO_CALLS_MAX, type CallRecordEvent, EVAL_PLAN_MAX, NATIVE_CALLS_MAX, ONE_SCRIPT_MAX, PRIM_CALLS_MAX, SHAPE_PER_SCRIPT, SHAPE_POINTS_MAX, TRACE_DEPTH_MAX, TRACE_POINTS_MAX, addWasmMem, askedFns, callRec, cryptoCalls, inRequests, moveBack, nativeCalls, nativeSeedAsked, pauseNotice, pauseWhyText, pointWhere, primCalls, recAdds, recChannel, recKey, recKeyTo, recPoints, restoreRecordingDispatch, scanBy, scanForRecord, scanWants, stopCallRecording, tracedPoint } from './recording-store.js';
+import { CALL_POINTS_MAX, CRYPTO_CALLS_MAX, type CallRecordEvent, EVAL_PLAN_MAX, NATIVE_CALLS_MAX, ONE_SCRIPT_MAX, PRIM_CALLS_MAX, SHAPE_PER_SCRIPT, SHAPE_POINTS_MAX, TRACE_DEPTH_MAX, TRACE_POINTS_MAX, addWasmMem, askedFns, callRec, cryptoCalls, inRequests, moveBack, nativeCalls, nativeSeedAsked, pauseNotice, pauseWhyText, pointWhere, primCalls, recAdds, recChannel, recKey, recKeyTo, recPoints, requestPlace, restoreRecordingDispatch, scanBy, scanForRecord, scanWants, stopCallRecording, tracedPoint } from './recording-store.js';
 import { frameScriptOffset, modifiedFindings } from './field-origin.js';
 import { recentRequestValues, requests } from './requests.js';
 import { listFrameScripts } from './page-scripts.js';
 import { WATCH_TEXT, scriptLabel, watchText, watchesFor } from './native-calls.js';
 import { settleIn } from './header-writers.js';
+import { selectedRequest } from './message-store.js';
 
 // ── 2026-12-05 记录加密调用 ──
 // 用户：「你再看看研究一下，我的老师说这个函数本质上是HMAC 算法」「反正你自己结合Skill研究一下，我要所有的网站都能找到加密位置」。
@@ -420,7 +421,7 @@ export async function startCallRecording(): Promise<void> {
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     // ③ 盯浏览器自带的函数：最近点的是请求参数、请求头、Cookie，源码里又没找到写它的位置（瑞数那种：页面换掉了 XMLHttpRequest 的方法，名字是运行时算的）
-    const selReq = session.reqSelected ? requests.find((x) => x.requestId === session.reqSelected) : undefined;
+    const selReq = selectedRequest();
     // 2026-12-07 gdtv.cn：选了请求、没点字段就开始记录时，原来认出了加密函数就不盯 setRequestHeader，签名头是谁写的一直是「没找到」。现在都盯
     const wf = session.watchFor ?? (selReq ? { field: '', watches: watchesFor(selReq) } : null);
     const watches: CallRecordWatch[] = wf && !(sf && sf.field === wf.field && sf.seeds.length) ? [...wf.watches] : [];
@@ -458,7 +459,7 @@ export async function startCallRecording(): Promise<void> {
     const allCount = seeds.length + entryList.length + shapeList.length;
     const sent = all.slice(0, CALL_POINTS_MAX);
     // 2026-12-18 lark：和这次请求无关的脚本里的（见 CallRecordPoint.far）：用户正在按键、按鼠标时不停
-    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}) };
+    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}), ...(selReq?.target ? { target: selReq.target.n } : {}) };
     say(plan.points.length ? '正在 ' + plan.points.length + ' 个函数上下断点…' : watches.length ? '正在浏览器自带的 ' + watchText(watches) + ' 上下断点…' : '正在 WASM 导出函数上下断点…');
     const data = await new Promise<any>((resolve) => {
       callRecReply = resolve;
@@ -499,6 +500,7 @@ export async function startCallRecording(): Promise<void> {
     callRec.seeds = seedOk;
     callRec.traced = 0;
     callRec.seedField = seedOk && sf ? seedField : '';
+    callRec.seedOn = seedOk && selReq ? requestPlace(selReq) : '';
     callRec.scripts = withEntries;
     callRec.startedAt = now;
     callRec.stoppedAt = 0;

@@ -4,13 +4,18 @@
 import { paneSelection } from '../code-reading.js';
 import { pythonCode, fetchCode } from '../../../core/request-code.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
-import { codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered } from './dom.js';
+import { codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopyPython, ctxCopySocket, ctxLocate, ctxToOriginal, ctxToRecovered } from './dom.js';
 import { setStatus } from './log.js';
 import { session } from './session.js';
 import { bpsOnPaneLine, gutterLineAt, paneLineOffset } from './breakpoints.js';
 import { copyInputOf } from './locate.js';
 import { hideSelTip } from './selection.js';
 import { sourceLayout } from './code-panes.js';
+import { base64ToBytes, hexOfBytes } from '../../../core/binary-payload.js';
+import { socketPython, type SocketMessage } from '../../../core/socket-messages.js';
+import { bpRequest } from './breakpoints.js';
+import { sockets } from './message-store.js';
+import { requests } from './requests.js';
 
 // ── 右键菜单：定位到源代码、复制（2026-12-01 用户：「选中后右键不要出现求值选中表达式，改成『定位到源代码』，源代码跳到最中间方便查看，
 // 包括原始代码这里也一样」）。原来的「求值选中表达式」用 inspectedWindow.eval 在页面里直接 eval 选中的文字（有副作用），已去掉；
@@ -19,8 +24,7 @@ import { sourceLayout } from './code-panes.js';
 export let ctxPane: HTMLPreElement | null = null;
 export function handleContextMenu(e: MouseEvent): void {
   const pre = e.currentTarget as HTMLPreElement;
-  ctxCopyPython.hidden = ctxCopyFetch.hidden = true;
-  ctxReq = null;
+  hideCopyItems();
   // 2026-12-04 用户：「右键行号可以选择放开断点和下断点」
   const ln = session.activeScript ? gutterLineAt(pre, e) : -1;
   ctxBpSet.hidden = ctxBpRemove.hidden = ln < 0;
@@ -56,7 +60,7 @@ export function handleContextMenu(e: MouseEvent): void {
   // 2026-12-01 用户：左栏多一项「定位到还原后代码」，右栏多一项「定位到原始代码」
   ctxToRecovered.hidden = pre !== codeOriginal;
   // 源码布局没有原始代码那一栏，不给这一项
-  ctxToOriginal.hidden = pre !== codeRecovered || sourceLayout();
+  ctxToOriginal.hidden = (pre !== codeRecovered && pre !== codeMapped) || sourceLayout();
   ctxToRecovered.classList.toggle('disabled', !(session.activeScript && typeof session.activeScript.recovered === 'string'));
   showContextMenuAt(e);
 }
@@ -71,20 +75,61 @@ export let ctxBpLine = -1;
 export let ctxBpRemoveMode: 'own' | 'sources' | 'none' = 'none';
 let ctxReq: NetworkRequestInfo | null = null;
 export function showRequestMenu(e: MouseEvent, r: NetworkRequestInfo): void {
-  // 套接字不是一次请求：用浏览器自己的菜单
-  if (r.type === 'WebSocket') return;
-  e.preventDefault();
+  onlyCopyItems(e);
   ctxReq = r;
+  // 套接字不是一次请求：写成 Python 的 websockets
+  if (r.type === 'WebSocket') ctxCopySocket.hidden = false;
+  else ctxCopyPython.hidden = ctxCopyFetch.hidden = false;
+  showContextMenuAt(e);
+}
+function hideCopyItems(): void {
+  for (const it of [ctxCopyPython, ctxCopyFetch, ctxCopyMessage, ctxCopySocket]) it.hidden = true;
+  ctxReq = null;
+  ctxMessage = null;
+}
+function onlyCopyItems(e: MouseEvent): void {
+  e.preventDefault();
+  hideCopyItems();
   ctxPane = null;
   hideSelTip();
   for (const it of [ctxLocate, ctxToRecovered, ctxToOriginal, ctxCopy, ctxBpSet, ctxBpRemove]) it.hidden = true;
-  ctxCopyPython.hidden = ctxCopyFetch.hidden = false;
+}
+let ctxMessage: SocketMessage | null = null;
+/** 右键一条 WebSocket、SSE 消息 */
+export function showMessageMenu(e: MouseEvent, m: SocketMessage): void {
+  onlyCopyItems(e);
+  ctxMessage = m;
+  ctxReq = requests.find((x) => x.requestId === m.conn) ?? null;
+  ctxCopyMessage.hidden = false;
+  ctxCopySocket.hidden = !(ctxReq?.type === 'WebSocket' && /^wss?:/i.test(ctxReq.url));
   showContextMenuAt(e);
+}
+const writeClip = async (text: string, what: string, note = ''): Promise<void> => {
+  try { await navigator.clipboard.writeText(text); setStatus('✅ 已复制' + what + '（' + text.length.toLocaleString() + ' 个字符）' + note); } catch (e: any) { setStatus('复制失败：' + String(e?.message ?? e)); }
+};
+/** 复制这条消息：文字照原样，二进制的写成十六进制 */
+export async function copyMessage(): Promise<void> {
+  contextMenu.classList.remove('visible');
+  const m = ctxMessage;
+  hideCopyItems();
+  if (m) await writeClip(m.binary ? hexOfBytes(base64ToBytes(m.data) ?? new Uint8Array(0)) : m.data, m.binary ? '消息（十六进制）' : '消息', m.truncated ? '；太长，只有前一部分' : '');
+}
+/** 复制成 Python 的 websockets。右键一条消息：发那一条（收到的：只连上、打印收到的）；右键连接：发这个连接最早的 5 条（多半是登录、订阅） */
+export async function copySocket(): Promise<void> {
+  contextMenu.classList.remove('visible');
+  const r = ctxReq, m = ctxMessage;
+  hideCopyItems();
+  if (!r) return;
+  // 这个地址现在会带上的 Cookie（含 HttpOnly 的）：只写进复制的代码，不存
+  const got = session.rtStatus === 'connected' ? await bpRequest({ type: 'network-get-cookies', url: r.url.replace(/^ws/i, 'http') }) : null;
+  const cookies: { name: string; value: string }[] = got?.ok && Array.isArray(got.data?.cookies) ? got.data.cookies.map((c: any) => ({ name: String(c.name), value: String(c.value) })) : [];
+  const sends = m ? (m.dir === 'sent' ? [m] : []) : sockets.list(r.requestId).filter((x) => x.dir === 'sent').slice(0, 5);
+  await writeClip(socketPython({ url: r.url, headers: r.sentHeaders ?? [], cookies, sends }), '为 Python 的 websockets 代码', got?.ok ? '' : '；没取到 Cookie（没连接），要的话自己补上');
 }
 export async function copyRequestAs(kind: 'python' | 'fetch'): Promise<void> {
   contextMenu.classList.remove('visible');
   const r = ctxReq;
-  ctxReq = null;
+  hideCopyItems();
   if (!r) return;
   const input = await copyInputOf(r, kind === 'python');
   const text = kind === 'python' ? pythonCode(input) : fetchCode(input);

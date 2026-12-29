@@ -17,6 +17,7 @@ import { rtLog } from './log.js';
 import { session } from './session.js';
 import { type RuntimeForView, discoveredScripts, readableNamesOn, saveScriptsToCache, scripts, viewLog, viewSeqOf } from './script-store.js';
 import { allCaptures, currentValidationScripts, retiredScriptIds } from './decoder-list.js';
+import { pickCopy, preferLive } from './targets.js';
 import { MAX_SNAPS, MAX_WIRE, ensureLoadStore, evalEvidenceByUrl, fieldObsByUrl, fixedGlobalsFor, globalLoadKey, globalValuesByUrl, hashValue, loadKeyOf, loadStatus, markSandboxValues, nameEvidenceByUrl, observedFieldsFor, observedFieldsOn, observedKeyByUrl, pageFixedDeclsOf, pauseSnaps, semanticAgain, semanticBusy, semanticPlanFor, structuralByUrl, wireRequests } from './semantic-store.js';
 import { callSandbox } from './format-worker.js';
 import { showTransforms } from './report.js';
@@ -50,17 +51,16 @@ export async function validateAndDryRun(captures: ReturnType<typeof allCaptures>
 async function runtimeForView(script: Script): Promise<RuntimeForView> {
   const live = currentValidationScripts();
   const matches = live.filter((s) => s.url === script.url && s.source === script.source);
-  if (matches.length !== 1) {
+  const captures = allCaptures(), use = pickCopy(matches, captures, script.scriptId);
+  if (!use) {
     return {
       script: { scriptId: '(无运行时脚本)', url: script.url, source: script.source },
       dry: null,
-      note: matches.length === 0
-        ? '没有对应的运行时脚本（URL 与源码都相同），视图只含静态化简'
-        : `有 ${matches.length} 个 URL 与源码都相同的运行时脚本，无法唯一确定，视图只含静态化简`,
+      note: '没有对应的运行时脚本（URL 与源码都相同），视图只含静态化简',
     };
   }
-  const { dry } = await validateAndDryRun(allCaptures(), live);
-  return { script: matches[0], dry, note: '' };
+  const { dry } = await validateAndDryRun(captures, live);
+  return { script: use, dry, note: '' };
 }
 let viewSeq = 0;
 
@@ -266,7 +266,7 @@ async function refreshRestoredViewInner(script: Script, seq: number, rt?: Runtim
   script.stats = {
     runtime: view.runtime.applied.length, static: view.changes.length - view.runtime.applied.length,
     dispatchCount: view.changes.filter(c => c.rule === 'fixed-dispatch').length,
-    note: runtime.note, excludedRules: view.excludedRules, dispatchRejections: view.dispatchRejections, objectRejections: view.objectRejections, provenObjects: view.provenObjects,
+    note: runtime.note, excludedRules: view.excludedRules, dispatchRejections: view.dispatchRejections, unpackRejections: view.unpackRejections, plainReason: view.plainReason, objectRejections: view.objectRejections, provenObjects: view.provenObjects,
   };
   saveScriptsToCache();
   if (session.activeScript === script) { renderRestoredView(script, looking); rejumpAfterView(script); }
@@ -285,7 +285,7 @@ export const cvKey = (s: Script): string => s.url + ':' + s.source.length;
 export function cryptoVectorsFor(s: Script): CryptoVectorResult[] { return cryptoVectorsBy.get(cvKey(s)) ?? []; }
 /** 调试器看到的这个脚本（与 resolveSelectedRuntimeScript 一样按 URL 与源码对，不用 Script 自己记的编号：从网络收进来的脚本没有） */
 function liveTarget(script: Script): { url: string; source: string; scriptId?: string } {
-  const live = [...discoveredScripts.values()].find((d) => !retiredScriptIds.has(d.scriptId) && d.url === script.url && d.source === script.source);
+  const live = preferLive([...discoveredScripts.values()].filter((d) => !retiredScriptIds.has(d.scriptId) && d.url === script.url && d.source === script.source));
   return { url: script.url, source: script.source, scriptId: live?.scriptId ?? script.scriptId };
 }
 async function checkHashVectorsSoon(script: Script, cands: RestoredView['hashCandidates']): Promise<void> {
@@ -373,6 +373,13 @@ export function renderRestoredView(script: Script, looking: ReturnType<typeof pa
     const reasons = st.dispatchRejections.map((r: RestoredView['dispatchRejections'][number]) =>
       `L${r.line}:${r.column} ${r.message}（${r.code}）`);
     statsRecovered.title += '\n\n保留原结构的调度循环：\n' + reasons.join('\n');
+  }
+  if (st.plainReason) {
+    statsRecovered.textContent += ' · 没有化简';
+    statsRecovered.title += '\n\n没有化简：' + st.plainReason;
+  }
+  if (st.unpackRejections?.length) {
+    statsRecovered.title += '\n\n没有解开的打包代码：\n' + st.unpackRejections.map((r: RestoredView['unpackRejections'][number]) => `L${r.line}:${r.column} ${r.reason}`).join('\n');
   }
   if (st.provenObjects?.length) {
     const first = st.provenObjects[0];

@@ -213,6 +213,13 @@ export function forgetUnlisted(): void {
   cdpHashOf.clear();
   unlistedObj.clear();
 }
+/** 脚本编号改名（target-gone.ts）：不在列表里的这几样跟着改；小脚本没要过源码的不再要 */
+export function renameUnlisted(to: (id: string) => string): void {
+  for (const [k, v] of [...tinyParsed]) if (to(v.scriptId) !== v.scriptId) tinyParsed.delete(k);
+  for (const [id, src] of [...tinySource]) if (to(id) !== id) { tinySource.delete(id); tinySource.set(to(id), src); }
+  for (const [id, sc] of [...unlistedObj]) if (to(id) !== id) { unlistedObj.delete(id); unlistedObj.set(to(id), sc); unlistedIdOf.set(sc, to(id)); if (sc.scriptId) sc.scriptId = to(sc.scriptId); }
+  for (const id of [...tinyTried]) if (to(id) !== id) tinyTried.delete(id);
+}
 export const isInlineDiscovered = (d: DiscoveredScript): boolean => !!d.url && ((d.startLine ?? 0) > 0 || (d.startColumn ?? 0) > 0);
 export function unlistedScriptOf(id: string, url: string, src: string, startLine: number, startColumn: number): Script {
   const kept = unlistedObj.get(id);

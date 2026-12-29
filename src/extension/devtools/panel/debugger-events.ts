@@ -7,6 +7,9 @@ import { IDLE_GAP_MS, PING_INTERVAL_MS, PING_TIMEOUT_MS, btnRtConnect, btnRtDisc
 import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
+import { retireTarget } from './target-gone.js';
+import { targetTitle, targetWord } from './targets.js';
+import { plainId } from '../../debugger/target-ids.js';
 import { discoveredScripts, noteScriptParsed, pauseTrail } from './script-store.js';
 import { antidebugBannerClosed, sendSkipDebuggerSetting } from './semantic-store.js';
 import { bpPending, bpRequest, bpsOnPaneLine, markBreakpointRows, userBreakpoints } from './breakpoints.js';
@@ -21,6 +24,9 @@ import { dropCallRecordStart, onCallRecordEvent, onCallRecordResponse, updateCal
 import { handlePageReset, onNetworkRequest, onRequestCookies, scheduleRequests } from './request-list.js';
 import { recheckAliasPairs, viewForPause } from './restored-view.js';
 import { carryOn } from './script-flow.js';
+import { onMapMessage } from './source-maps.js';
+import { offerSourceMap } from './mapped-view.js';
+import { onSocketMessages, onSocketState } from './messages.js';
 
 export async function removeBreakpointsAtLine(pre: HTMLPreElement | null, ln: number): Promise<void> {
   const sc = session.activeScript;
@@ -151,6 +157,8 @@ export function connectPort(): void {
       const g = hooksAsks.get(Number(msg.id));
       hooksAsks.delete(Number(msg.id));
       g?.(msg.data ?? null);
+    } else if (msg.type === 'source-map-part') {
+      onMapMessage(msg);
     } else if (msg.type === 'get-source-response' && typeof msg.id === 'number') {
       onScriptSourceResponse(msg);
     }
@@ -242,7 +250,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       if (ev.status === 'disconnected' && ev.error === 'canceled_by_user') session.connectOff = true;
       // 断点下在插件的调试会话里：会话断开，断点也就没了
       if (ev.status !== 'connected' && userBreakpoints.length) { userBreakpoints.length = 0; markBreakpointRows(session.activeScript); }
-      if (ev.status === 'connected') sendSkipDebuggerSetting(); else session.evidenceFresh = false;
+      if (ev.status === 'connected') { sendSkipDebuggerSetting(); offerSourceMap(session.activeScript); } else session.evidenceFresh = false;
       updateRtStatusUI();
       if (ev.error) rtLog('error', `状态: ${ev.status} — ${ev.error}`);
       else          rtLog('info', `状态: ${ev.status}`);
@@ -374,6 +382,16 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       break;
     }
 
+    case 'socket-messages': {
+      if (onSocketMessages(ev.list, ev.dropped)) scheduleRequests();
+      break;
+    }
+
+    case 'socket-state': {
+      onSocketState(ev.state);
+      break;
+    }
+
     case 'network-request-extra': {
       onRequestCookies(ev.requestId, ev.cookies, ev.httpOnly, ev.headers, ev.httpOnlyAt);
       break;
@@ -451,6 +469,19 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       break;
     }
 
+    // 2026-12-26：Worker、跨站 iframe 没了，或者 iframe 自己换了网页
+    case 'target-reset': {
+      retireTarget(ev.target.n);
+      break;
+    }
+
+    // 几处同时停着：面板一次看一处，别的排着队
+    case 'pause-waiting': {
+      session.pausesWaiting = ev.waiting.map((t) => (t ? targetWord(t) : '主页面'));
+      renderRtPill();
+      break;
+    }
+
     case 'manual-capture': {
       session.manualPanel?.onRecord(ev.record);
       break;
@@ -515,17 +546,18 @@ function renderRtPill(): void {
   const paused = !notice && session.rtStatus === 'connected' && session.rtIsPaused;
   const state = notice === 'silent' ? 'error' : notice === 'checking' ? 'connecting' : paused ? 'paused' : session.rtStatus;
   pill.dataset.state = state;
-  rtDebuggerEl.textContent = notice === 'silent' ? '后台无响应' : notice === 'checking' ? '正在确认连接' : labels[state];
+  const inside = paused ? targetWord(session.rtPauseInfo?.target) : '', more = paused ? session.pausesWaiting : [];
+  rtDebuggerEl.textContent = notice === 'silent' ? '后台无响应' : notice === 'checking' ? '正在确认连接' : labels[state] + (inside ? ' · ' + inside : '') + (more.length ? '（还有 ' + more.length + ' 处）' : '');
   rtDebuggerEl.className = `rt-value rt-badge ${state}`;
-  pill.title = (paused ? rtPauseEl.textContent : rtDebuggerEl.textContent) + '（点击展开详情：Script ID / 函数 / 位置 / 日志）';
+  pill.title = (paused ? rtPauseEl.textContent : rtDebuggerEl.textContent) + (more.length ? '。还停着：' + more.join('、') + '，点「恢复」以后接着显示' : '') + '（点击展开详情：Script ID / 函数 / 位置 / 日志）';
 }
 function updateRtPauseUI(info: DebuggerPausedInfo): void {
-  rtPauseEl.textContent = `已暂停 (${info.reason})`;
+  rtPauseEl.textContent = `已暂停 (${info.reason})` + (info.target ? '，' + targetTitle(info.target).replace('里运行', '里') : '');
   rtPauseEl.className = 'rt-value rt-badge paused';
 
   const topFrame = info.callFrames[0];
   if (topFrame) {
-    rtScriptIdEl.textContent = topFrame.location.scriptId || '—';
+    rtScriptIdEl.textContent = (plainId(topFrame.location.scriptId) || '—') + (info.target ? '（' + targetWord(info.target) + '）' : '');
     rtFunctionEl.textContent = topFrame.functionName || '(anonymous)';
     rtLocationEl.textContent =
       `L${(topFrame.location.lineNumber + 1)}:C${topFrame.location.columnNumber}`;
@@ -536,11 +568,11 @@ function updateRtPauseUI(info: DebuggerPausedInfo): void {
   renderRtPill();
 
   // 打印调用栈
-  rtLog('paused', `⏸ 已暂停 (${info.reason})`);
+  rtLog('paused', `⏸ 已暂停 (${info.reason})` + (info.target ? '，在' + (info.target.type === 'worker' ? ' Worker ' : '跨站 iframe ') + '里' : ''));
   info.callFrames.forEach((cf, i) => {
     const fn = cf.functionName || '(anonymous)';
     const loc = `L${cf.location.lineNumber + 1}:C${cf.location.columnNumber}`;
-    const url = cf.url ? cf.url.split('/').pop() || cf.url : `script:${cf.location.scriptId}`;
+    const url = cf.url ? cf.url.split('/').pop() || cf.url : `script:${plainId(cf.location.scriptId)}`;
     rtLog('info', `  ${i === 0 ? '▶' : ' '} ${fn} @ ${url} ${loc}`);
   });
 }

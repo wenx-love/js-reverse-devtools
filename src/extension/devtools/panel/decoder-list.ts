@@ -240,8 +240,17 @@ function decoderCardBody(cand: CandidateDecoder): HTMLElement {
 export const retiredScriptIds = new Set<string>();
 export function currentValidationScripts(): ValidationScript[] {
   const out: ValidationScript[] = [];
-  for (const s of discoveredScripts.values()) {
-    if (!s.source || retiredScriptIds.has(s.scriptId)) continue;
+  // 50 个 Worker 用同一个脚本，就有 50 份一样的：有解码值的都要，没有的只留一份（每一份都要整个送进 Worker 核对）
+  const has = new Set(allCaptures().map((c) => c.scriptId)), seen = new Map<string, Set<string>>();
+  const live = [...discoveredScripts.values()].filter((s) => s.source && !retiredScriptIds.has(s.scriptId));
+  for (const s of live) if (has.has(s.scriptId)) (seen.get(s.url) ?? seen.set(s.url, new Set()).get(s.url)!).add(s.source!);
+  for (const s of live) {
+    if (!s.source) continue;
+    if (!has.has(s.scriptId)) {
+      const same = seen.get(s.url) ?? seen.set(s.url, new Set()).get(s.url)!;
+      if (same.has(s.source)) continue;
+      same.add(s.source);
+    }
     out.push({ scriptId: s.scriptId, source: s.source, url: s.url, startLine: s.startLine, startColumn: s.startColumn });
   }
   return out;

@@ -26,7 +26,7 @@ import { retiredScriptIds } from './decoder-list.js';
 import { type ParamRow, actionLink, hitDetails, paramBox, paramsBlock, provClick, provEvidence, provHead, provLine, provLink } from './detail-lines.js';
 import { localTry } from './local-worker.js';
 import { codeKey } from './decrypt-sites.js';
-import { callRec, cryptoCalls, mayNest, nativeCalls, ranIn, recPoints, returnUnseen, unseenLabels } from './recording-store.js';
+import { callRec, cryptoCalls, mayNest, nativeCalls, ranIn, recPoints, returnUnseen, seedsElsewhere, unseenLabels } from './recording-store.js';
 import { bodyPlainAtoms, cryptoBy, frameScriptOffset, wireFieldsOf } from './field-origin.js';
 import { WHERE_LABEL, carriedOverText, keptFromBefore, recomputeHint, requests, sameFieldIn, sameThroughLoad } from './requests.js';
 import { noteRsa } from './analysis-store.js';
@@ -37,6 +37,7 @@ import { rsaLines } from './field-origin-lines.js';
 import { scriptBase64Tables } from './base64-tables.js';
 import { callStackRows, processLines } from './native-lines.js';
 import { startCallRecording } from './call-recording.js';
+import { peersOf } from './message-store.js';
 
 // ── 2026-12-05 SM2（国密）公钥加密 ──
 // 用户（知网登录 login.cnki.net 的 LoginPo，请求体的 pwd）：「请求体pwd插件分析不出来，你自己去学这些加密」。
@@ -308,7 +309,7 @@ export async function subtleVerdictLines(r: NetworkRequestInfo, f: WireField, re
  */
 async function noteRsaCalls(r: NetworkRequestInfo, f: WireField, rsa: RsaVerdict, calls: BigCall[], texts: string[]): Promise<void> {
   const plain = new Map([[r.requestId, rsa.text!]]);
-  for (const x of [...requests].reverse()) {
+  for (const x of [...peersOf(r)].reverse()) {
     if (plain.size >= 8) break;
     const v = x === r ? undefined : sameFieldIn(x, r, f)[0]?.trim();
     if (!v || v === f.value.trim()) continue;
@@ -613,8 +614,10 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
   else {
     const n = before.length;
     // 往里追的起点是不是这个字段（请求头的名字不分大小写）
-    const seedIsThis = !!callRec.seedField && callRec.seedField.toLowerCase() === (f.where === 'header' ? f.path.toLowerCase() : f.path.toLowerCase());
-    const carried = carriedOverText(r, f);
+    const elsewhere = seedsElsewhere(r);
+    const seedIsThis = !elsewhere && !!callRec.seedField && callRec.seedField.toLowerCase() === (f.where === 'header' ? f.path.toLowerCase() : f.path.toLowerCase());
+    // 追的是别处的函数时，说不出这次有没有重算它
+    const carried = elsewhere ? null : carriedOverText(r, f);
     // 参数记全了、返回值没有记到的：可能就是算它的那一次
     const unseen = before.filter((c) => !c.partial && returnUnseen(c));
     res.note = '记录到 ' + cryptoCalls.length + ' 次加密调用（发这次请求之前的 ' + n + ' 次' + (gaps ? '，其中 ' + gaps + ' 次的参数没有记全，也没有记到返回值' : '') + (unseen.length ? (gaps ? '，另有 ' : '，其中 ') + unseen.length + ' 次没有记到返回值' : '') + '）：' + (gaps || unseen.length ? '记到的返回值里没有这个值' : '没有哪一次的返回值是这个值') + (search?.kinds.length ? '，拿它们的参数按标准的 ' + search.kinds.join('、') + '（连同 HMAC）重算也算不出' : '')
@@ -626,7 +629,7 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
           : unseen.length ? '。没有记到返回值的可能就是算它的那一次（' + unseenLabels(unseen) + '）；也可能算出来之后又处理过，或者算它的函数没有记录' : '。算它的函数不在记录着的函数里（名字被压缩了、算法是页面自己写的），或者算出来之后又处理过')
           + (callRec.seeds && seedIsThis ? '；正在从写「' + callRec.seedField + '」的函数往里追（已追到 ' + recPoints.filter((m) => m.kind === 'traced' && m.depth >= 1 && m.ok).length + ' 个函数）：每发一次请求追深一层，' + (sameThroughLoad(r, f) ? recomputeHint(r, f) : '让页面再发一次，再点新请求里的这个字段')
             // 2026-12-08 birdreport：点的是 x-captcha-ticket，记录是从写 sign 的函数开始追的，原来照样说「正在从写「sign」的函数往里追」
-            : callRec.seeds ? '；这次记录是从写「' + callRec.seedField + '」的函数往里追的，追不到这个字段' + (callRec.active ? '：要从这个字段追，先点「停止记录」，再点这个字段下面的「记录加密调用」' : '：点「再记录」会从这个字段的写入位置所在的函数往里追')
+            : callRec.seeds ? '；这次记录是从' + (elsewhere ? '另一个接口的「' + callRec.seedField + '」往里追的' : '写「' + callRec.seedField + '」的函数往里追的') + '，追不到这个字段' + (callRec.active ? '：要从这个字段追，先点「停止记录」，再点这个字段下面的「记录加密调用」' : '：点「再记录」会从这个字段的写入位置所在的函数往里追')
             : callRec.active ? '' : '；点「再记录」会从这个字段的写入位置所在的函数往里追'));
   }
   if (shown) {

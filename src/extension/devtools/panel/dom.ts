@@ -12,6 +12,12 @@ export const btnCopyRecovered = document.getElementById('btn-copy-recovered') as
 export const statusEl = document.getElementById('status') as HTMLSpanElement;
 export const codeOriginal = document.getElementById('code-original') as HTMLPreElement;
 export const codeRecovered = document.getElementById('code-recovered') as HTMLPreElement;
+/** 原始源码（source map）：工具栏的按钮，和盖在右栏上的那一层 */
+export const btnMapped = document.getElementById('btn-mapped') as HTMLButtonElement;
+export const mappedBox = document.getElementById('mapped') as HTMLElement;
+export const mappedFile = document.getElementById('mapped-file') as HTMLSelectElement;
+export const mappedNote = document.getElementById('mapped-note') as HTMLElement;
+export const codeMapped = document.getElementById('code-mapped') as HTMLPreElement;
 export const statsOriginal = document.getElementById('stats-original') as HTMLSpanElement;
 export const statsRecovered = document.getElementById('stats-recovered') as HTMLSpanElement;
 export const transformCountEl = document.getElementById('transform-count') as HTMLSpanElement;
@@ -54,6 +60,8 @@ export const ctxBpSet = document.getElementById('ctx-bp-set') as HTMLElement;
 export const ctxBpRemove = document.getElementById('ctx-bp-remove') as HTMLElement;
 export const ctxCopyPython = document.getElementById('ctx-copy-python') as HTMLElement;
 export const ctxCopyFetch = document.getElementById('ctx-copy-fetch') as HTMLElement;
+export const ctxCopyMessage = document.getElementById('ctx-copy-message') as HTMLElement;
+export const ctxCopySocket = document.getElementById('ctx-copy-socket') as HTMLElement;
 // 2026-12-15 用户：「用以前的」——右键菜单不再有「导出这个函数」；切函数（exportFunctionAt）仍给「导出解密函数」按钮用
 
 export const exportDialog = document.getElementById('export-dialog') as HTMLDivElement;

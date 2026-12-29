@@ -20,14 +20,21 @@ import { restoredPosOf, restoredRemovedOf } from './selection.js';
 import { ENTRY_SCAN_MAX, ONE_SCRIPT_MAX, type RecPoint, TRACE_DEPTH_MAX, callRec, cryptoCalls, mixedUp, nativeCalls, nestedIn, ranIn, recPoints, returnUnseen, unseenLabels } from './recording-store.js';
 import { frameScriptOffset, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
 import { fetchScriptSource } from './page-scripts.js';
+import { plainId } from '../../debugger/target-ids.js';
 
 // ── 2026-12-06 盯浏览器自带的函数（debugger/types.ts 的 CallRecordWatch）：请求参数、请求头、Cookie 是谁加的 ──
 // 用户（华能电商 ec.chng.com.cn）：「瑞数也去了解一下」「这个案例有JSVMP」「你看看插件能不能弄这个了」。地址里的 kbfJdf1e、同名请求头、
 // Cookie S6J51OuUjLieP 都不是业务代码写的，名字也是运行时算的，在源码里找不到写入位置：记录时停在浏览器自带的那几个函数上，看是谁调用的
-export const WATCH_TEXT: Record<CallRecordWatch['what'], string> = { 'xhr-open': 'XMLHttpRequest.open', fetch: 'fetch', 'set-header': 'setRequestHeader', cookie: 'document.cookie 的写入', btoa: 'btoa',
+export const WATCH_TEXT: Record<CallRecordWatch['what'], string> = { 'xhr-open': 'XMLHttpRequest.open', fetch: 'fetch', 'set-header': 'setRequestHeader', cookie: 'document.cookie 的写入', btoa: 'btoa', 'ws-send': 'WebSocket.send',
   'subtle-encrypt': 'crypto.subtle', 'subtle-decrypt': 'crypto.subtle', 'subtle-sign': 'crypto.subtle', 'subtle-digest': 'crypto.subtle', 'subtle-import': 'crypto.subtle' };
 /** 一个请求里值像加密的请求头、Cookie 盯着（只在写这几个名字时停）；open、fetch 都盯（看是谁调用的、XMLHttpRequest 的方法换没换）。同一个函数只给一项（后台按函数下断点） */
 export function watchesFor(r: NetworkRequestInfo): CallRecordWatch[] {
+  // 2026-12-26：套接字和它的消息：盯 WebSocket.send。看着一条 JSON 消息时按它的字段名认（心跳这些别的消息，用户正在用页面时不停）
+  if (r.type === 'WebSocket' || r.message) {
+    if (r.message && r.message.event !== undefined) return [];
+    const keys = r.message?.dir === 'sent' ? [...new Set(classifyFields(wireFieldsOf(r), r.time).secret.map((x) => x.f).filter((f) => f.where === 'body').map((f) => JSON.stringify(f.field)))].slice(0, 4) : [];
+    return [{ what: 'ws-send', ...(keys.length ? { urls: keys } : {}) }];
+  }
   // 只盯签名 / 摘要候选。2026-12-07 gdtv.cn 实测：密钥候选、设备 ID、时间戳也一起盯，页面加载时每个请求设 4 个头，
   // setRequestHeader 2 秒里停了 40 多次、被当成太频繁不再盯，后面的请求都没记到
   const secret = classifyFields(wireFieldsOf(r), r.time).secret.map((x) => x.f);
@@ -211,7 +218,7 @@ export function chainFrame(c: CallRecordRow, texts: string[], bytes: Uint8Array)
 }
 /** 左侧列表里的脚本叫什么：没有地址的（eval、new Function 生成的）写明，不留空 */
 export const scriptLabel = (sc: Script): string => sc.url ? shortUrl(sc.url) + (isInlineScript(sc) ? '（内联脚本）' : '')
-  : (sc.scriptId ? 'VM' + sc.scriptId + '（eval 之类生成的，' : '没有地址的脚本（eval 之类生成的，') + sc.source.length.toLocaleString() + ' 个字符）';
+  : (sc.scriptId ? 'VM' + plainId(sc.scriptId) + '（eval 之类生成的，' : '没有地址的脚本（eval 之类生成的，') + sc.source.length.toLocaleString() + ' 个字符）';
 /**
  * 这一帧的函数在右栏里叫什么（2026-12-26 mashangpa 第 10 题：hoo 在右栏叫 sha256Hash）：右栏改过名的写右栏的名字，后面注明页面里的原名。
  * 同一个原名在几个函数里都有的，取这一帧前面最近的那个声明

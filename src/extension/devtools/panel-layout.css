@@ -105,6 +105,24 @@ body { overflow: hidden; }
 .req-frame .req-tag { flex: none; font-size: 11px; padding: 0 5px; border-radius: 8px; background: #e6eefb; color: #1a56b8; }
 .req-frame .req-tag.lib { background: #eeeeee; color: #777777; }
 .req-frame .req-src { margin-left: auto; flex: none; font-size: 11px; }
+/* 2026-12-26 WebSocket、SSE 的消息 */
+.msg-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.msg-bar .msg-words { flex: 1; min-width: 60px; font: inherit; font-size: 11px; padding: 2px 6px; border: 1px solid #cfd6de; border-radius: 4px; }
+.msg-bar .msg-dir { font: inherit; font-size: 11px; padding: 1px 2px; border: 1px solid #cfd6de; border-radius: 4px; background: #ffffff; }
+.msg-bar .msg-count { flex: none; font-size: 11px; color: #6e7781; white-space: nowrap; }
+.msg-list { max-height: 260px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid #e3e7eb; border-radius: 4px; font-family: var(--mono, Menlo, Consolas, monospace); font-size: 11px; }
+.msg-list:empty { display: none; }
+.msg-row { display: flex; gap: 8px; padding: 2px 6px; cursor: pointer; white-space: nowrap; border-bottom: 1px solid #f0f1f3; contain: content; }
+.msg-row:hover { background: rgba(127, 127, 127, 0.1); }
+.msg-row.active { background: #dbe8f7; box-shadow: inset 3px 0 0 var(--accent); }
+.msg-row .msg-arrow { flex: none; font-weight: 700; }
+.msg-row.sent .msg-arrow { color: #9a5b00; }
+.msg-row.received .msg-arrow { color: #1a7f37; }
+.msg-row .msg-time, .msg-row .msg-size { flex: none; color: #8c959f; }
+.msg-row .msg-size { min-width: 62px; text-align: right; }
+.msg-row .msg-event { flex: none; padding: 0 5px; border-radius: 8px; background: #f3ecdc; color: #8a5a00; }
+.msg-row .msg-text { overflow: hidden; text-overflow: ellipsis; }
+.msg-detail:not(:empty) { margin-top: 10px; }
 .req-async { color: #999999; font-size: 11px; padding: 2px 4px; }
 /* 2026-12-02 路线第 2 项：字段溯源 */
 
@@ -268,6 +286,8 @@ body { overflow: hidden; }
 .req-writer-code { font-family: var(--mono, Menlo, Consolas, monospace); font-size: 11px; color: #333333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #script-list li { padding: 5px 12px; }
 #script-list li .script-name { min-width: 0; }
+/* 2026-12-26 在 Worker、跨站 iframe 里运行的脚本 */
+#script-list li .script-target { flex: none; font-size: 11px; padding: 0 5px; border-radius: 8px; background: #f3ecdc; color: #8a5a00; }
 
 #app[data-sidebar='closed'] #sidebar,
 #app[data-sidebar='closed'] #resize-sidebar { display: none; }
@@ -524,6 +544,20 @@ body { overflow: hidden; }
 
 /* 2026-11-29 用户要求：两栏顶上的标题、搜索一行默认不显示；按 / 或 Ctrl+F 时在那一栏右上角弹出搜索框（panel.ts openSearch） */
 .code-panel { position: relative; }
+/* 原始源码（source map）：盖在还原后代码上面，底下那一栏照常排版、滚动 */
+.mapped { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: #ffffff; }
+.mapped[hidden] { display: none; }
+.mapped-bar { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; flex-shrink: 0; background: #f0f1f4; border-bottom: 1px solid #dbdbdd; font-size: 12px; }
+.mapped-title { font-weight: 600; white-space: nowrap; }
+.mapped-bar select { flex: 0 1 auto; min-width: 60px; max-width: 60%; height: 20px; font-size: 12px; border: 1px solid #d0d0d0; border-radius: 3px; background: #ffffff; color: #333333; }
+.mapped-note { color: #777777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
+.mapped-note.warn { color: #d7a04a; }
+.mapped .code-content { min-height: 0; }
+#code-mapped td.line-num { cursor: pointer; }
+#btn-mapped.ready { color: #1a5fb4; }
+#btn-mapped[aria-pressed='true'] { background: #dbe8f7; }
+.src-origin { margin-left: 8px; padding: 0 5px; border-radius: 3px; background: #e8f0fb; color: #1a5fb4; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.src-origin:hover { text-decoration: underline; }
 .code-panel > .code-header { display: none; }
 .code-panel.searching > .code-header { display: flex; position: absolute; top: 6px; right: 18px; z-index: 6; height: 32px; width: 300px; max-width: calc(100% - 60px); background: #ffffff; border: 1px solid #d0d3d9; border-radius: 6px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14); }
 .code-panel.searching > .code-header h4, .code-panel.searching > .code-header .code-stats { display: none; }

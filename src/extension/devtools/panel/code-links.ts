@@ -22,6 +22,7 @@ import { followView, lineNow, spotIn, swapText } from './view-spots.js';
 import { type CodeSrc, liveScriptId } from './decrypt-sites.js';
 import { RECOVERED_EMPTY, RECOVERED_PENDING, ensureRestoredView, prefetchRowView } from './restored-view.js';
 import { ONE_SCRIPT_MAX } from './recording-store.js';
+import { tagOrigin } from './source-maps.js';
 import { flashRow, prefetchFormat, revealOffset, scriptLi } from './jump.js';
 import { selectScriptSoon } from './script-flow.js';
 import { frameScriptOffset } from './field-origin.js';
@@ -158,7 +159,7 @@ export function callFrameRow(fr: CallRecordFrame, tag: string, strong: boolean):
   const v = spot.view;
   if (v) followView(row, v.sc, [v.spot], ([at], view, line) => { const now = v.inView(view, at, line(at)); loc.textContent = now.text; code.textContent = now.code; });
   const at = frameScriptOffset(fr);
-  if (at) { prefetchFormat([at.sc]); prefetchRowView(at.sc, strong); }
+  if (at) { prefetchFormat([at.sc]); prefetchRowView(at.sc, strong); tagOrigin(row, at.sc, at.offset); }
   return row;
 }
 /** 代码里的一个位置：说明（在哪个脚本第几行）、点了怎么定位；follow：写着这句说明的元素，右栏重新生成以后行号跟着改 */

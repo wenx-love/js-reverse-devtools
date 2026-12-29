@@ -6,7 +6,7 @@ import { valueShape, type Atom } from '../../../core/field-verdict.js';
 import { base64Of } from '../../../core/algo-kit.js';
 import { utf8TextOf } from '../../../core/binary-payload.js';
 import { cipherName, type SecretSource, type CipherHit } from '../../../core/cipher-search.js';
-import type { CallSearch, CallValue, TextPart } from '../../../core/crypto-calls.js';
+import { type CallSearch, type CallValue, type TextPart, preferLiterals } from '../../../core/crypto-calls.js';
 import { pieceOfReturn, pieceText, textPiece, bytesLabelText } from '../../../core/param-chain.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
 import type { DiscoveredScript, NetworkRequestInfo, CallRecordRow } from '../../debugger/types.js';
@@ -407,15 +407,16 @@ export async function explainCallParam(what: string, a: CallValue, as: string | 
   const named = what.startsWith('参数') ? '' : '变量 ' + a.name + (a.frame > 0 ? '（往上第 ' + frameNo(c.frames, a.frame) + ' 帧）' : '');
   if (a.h !== undefined) return { row: { k: what, v: a.h, m: a.h.length / 2 + ' 个字节，十六进制' + (named ? ' · ' + named : '') }, formula: null, notes };
   const s = a.s ?? '';
-  const parts = (await localTry<TextPart[]>({ job: 'explain-text', text: s, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })), json: /[{[]/.test(s) ? jsonSourcesNear(c, atoms) : [] }, 'field', '加密方式核对：拆 ' + what + ' 出错')) ?? [{ text: s }];
+  const cut = (await localTry<TextPart[]>({ job: 'explain-text', text: s, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })), json: /[{[]/.test(s) ? jsonSourcesNear(c, atoms) : [] }, 'field', '加密方式核对：拆 ' + what + ' 出错')) ?? [{ text: s }];
   if (!alive()) return null;
+  const stack = stackSources(c);
+  const parts = preferLiterals(s, cut, stack.flatMap((x) => [x.sc?.source, x.sc?.recovered, x.d?.source]).filter((x): x is string => typeof x === 'string'));
   const labelled = parts.some((p) => p.label);
   // 「参数 t」后面接中文时空一格：参数 t 不在这次请求里
   const whatSp = /[!-~]$/.test(what) ? what + ' ' : what;
   const out = notes;
   // 对不上请求里的值的几段：是不是写死在脚本、页面里（先在这次调用的调用栈经过的脚本里找）
   let unknown = 0;
-  const stack = stackSources(c);
   // 同一段出现两次（盐 + … + 盐）只写一次
   for (const p of [...new Map(parts.filter((x) => !x.label).map((x) => [x.text, x])).values()].slice(0, 4)) {
     const spot = p.text.length >= 8 ? await verbatimSpot(p.text, stack) : null;

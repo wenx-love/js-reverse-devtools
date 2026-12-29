@@ -10,6 +10,7 @@ import { rtLog } from './log.js';
 import { session } from './session.js';
 import { discoveredScripts, latestAnalysisTask } from './script-store.js';
 import { allCaptures, retiredScriptIds } from './decoder-list.js';
+import { isGoneId, narrowTarget, oneEach, preferLive } from './targets.js';
 
 /** 解码函数门槛（设置 → 手动断点；原来在 Capture 页）：默认只用高可信度，下一次断点起生效 */
 const MIN_CONF_KEY = 'ob_recover_min_confidence';
@@ -31,7 +32,9 @@ type RuntimeResolution =
 export function resolveSelectedRuntimeScript(script: Script | null): RuntimeResolution {
   if (!script) return { kind: 'none-selected', message: '请先在「文件」列表里选一个脚本。' };
   const live = Array.from(discoveredScripts.values()).filter((d) => !retiredScriptIds.has(d.scriptId) && d.url === script.url);
-  const same = live.filter((d) => d.source === script.source);
+  const all = live.filter((d) => d.source === script.source), now = all.filter((d) => !isGoneId(d.scriptId));
+  if (all.length && !now.length) return { kind: 'missing', message: `所选脚本 ${shortUrl(script.url)} 所在的 Worker 或 iframe 已经没了，等它再出现（或者刷新页面）。` };
+  const same = narrowTarget(now);
   if (same.length === 0) {
     const retired = Array.from(discoveredScripts.values()).some((d) => retiredScriptIds.has(d.scriptId) && d.url === script.url && d.source === script.source);
     return {
@@ -43,10 +46,11 @@ export function resolveSelectedRuntimeScript(script: Script | null): RuntimeReso
           : `调试器尚未在当前文档中看到 ${shortUrl(script.url)}。请确认已点「连接」（状态显示「已连接」），必要时刷新页面。`,
     };
   }
-  if (same.length > 1) {
+  // 每个 Worker、iframe 里各有一份的：编号分得清，在哪一份里取的值就写哪一份的，用还在的第一份
+  if (same.length > 1 && !oneEach(same)) {
     return { kind: 'ambiguous', message: `当前文档中有 ${same.length} 个 URL 与源码都相同的脚本（${same.map((d) => d.scriptId).join('、')}），无法唯一确定。` };
   }
-  const runtime = same[0];
+  const runtime = preferLive(same)!;
   if (runtime.analysisError) return { kind: 'analysis-failed', message: `所选脚本 ${runtime.scriptId} 静态分析失败：${runtime.analysisError}。可点击刷新重新分析。` };
   if (!runtime.analyzed) {
     const t = latestAnalysisTask.get(runtime.scriptId);

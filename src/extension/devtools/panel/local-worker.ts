@@ -7,18 +7,18 @@ import type { Script } from './types.js';
 import { shortUrl } from './text.js';
 import { rtLog } from './log.js';
 
-export type LocalOwner = 'resp' | 'field' | 'rec' | 'scan' | 'ahead';
+export type LocalOwner = 'resp' | 'field' | 'rec' | 'scan' | 'ahead' | 'map';
 interface LocalPending { id: number; job: LocalJob; resolve: (v: any) => void; reject: (e: Error) => void }
 /** admitted：正在算的这个活内存预算已经放行（发给了 Worker）；running 有了、admitted 还没有，就是在等放行 */
 interface LocalLane { queue: LocalPending[]; running: LocalPending | null; worker: Worker | null; jobTimer: number | null; idleTimer: number | null; owner: LocalOwner; slot: BudgetSlot; admitted: boolean }
-const LANE_LABEL: Record<LocalOwner, string> = { resp: '分析返回内容的 Worker', field: '分析加密字段的 Worker', rec: '分析记录到的加密调用的 Worker', scan: '记录前分析脚本的 Worker', ahead: '同时搜算法步骤的 Worker' };
+const LANE_LABEL: Record<LocalOwner, string> = { resp: '分析返回内容的 Worker', field: '分析加密字段的 Worker', rec: '分析记录到的加密调用的 Worker', scan: '记录前分析脚本的 Worker', ahead: '同时搜算法步骤的 Worker', map: '读 source map 的 Worker' };
 const newLane = (owner: LocalOwner): LocalLane => {
   const lane: LocalLane = { queue: [], running: null, worker: null, jobTimer: null, idleTimer: null, owner, slot: null as unknown as BudgetSlot, admitted: false };
   // 内存预算（worker-budget.ts）：别的活放不下时，没有正在算的活的这个 Worker 关掉让出内存（里面留着的语法树下次重新解析）
   lane.slot = panelBudget.open(LANE_LABEL[owner], () => { if (lane.admitted) return false; stopLocalWorker(lane); return true; });
   return lane;
 };
-export const localLanes: Record<LocalOwner, LocalLane> = { resp: newLane('resp'), field: newLane('field'), rec: newLane('rec'), scan: newLane('scan'), ahead: newLane('ahead') };
+export const localLanes: Record<LocalOwner, LocalLane> = { resp: newLane('resp'), field: newLane('field'), rec: newLane('rec'), scan: newLane('scan'), ahead: newLane('ahead'), map: newLane('map') };
 /** Worker 开不了（一个活都没做成就出错）：以后在面板的主线程上算，结果一样，只是算的时候界面会卡 */
 let localWorkerBroken = false;
 let localWorkerAnswered = false;

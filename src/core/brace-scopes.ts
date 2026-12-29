@@ -43,7 +43,21 @@ export function findAllPairs(code: string): { pairs: BracePair[]; parens: { open
   return { pairs, parens: { opens: Int32Array.from(out.opens), closes: Int32Array.from(out.closes) } };
 }
 
-function scanPairs(code: string, parens: { opens: number[]; closes: number[] } | null): BracePair[] {
+const strings = new Map<string, Set<number>>();
+/** 代码里每个字符串、模板字符串开头那个引号的位置（注释、正则里的引号不算）。最近的 4 份代码留着 */
+export function stringStarts(code: string): Set<number> {
+  let got = strings.get(code);
+  if (!got) {
+    got = new Set<number>();
+    const at = got;
+    scanPairs(code, null, (i) => at.add(i));
+    if (strings.size >= 4) strings.delete(strings.keys().next().value as string);
+    strings.set(code, got);
+  }
+  return got;
+}
+
+function scanPairs(code: string, parens: { opens: number[]; closes: number[] } | null, onString?: (at: number) => void): BracePair[] {
   const pairs: BracePair[] = [];
   const pStack: number[] = [];
   const bStack: number[] = [];
@@ -101,8 +115,8 @@ function scanPairs(code: string, parens: { opens: number[]; closes: number[] } |
       regexOk = true;
       continue;
     }
-    if (c === 39 || c === 34) { skipString(c); regexOk = false; continue; }
-    if (c === 96) { inTemplate = true; i++; continue; }
+    if (c === 39 || c === 34) { onString?.(i); skipString(c); regexOk = false; continue; }
+    if (c === 96) { onString?.(i); inTemplate = true; i++; continue; }
     if (isIdStart(c)) {
       const s = i;
       while (i < n && isIdPart(code.charCodeAt(i))) i++;

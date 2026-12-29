@@ -193,6 +193,8 @@ function init(): void {
     const layout = resolveLayout();
     // 源码布局只有还原后代码这一栏；之后换到单栏时也接着显示它
     if (layout === 'source') activeEditor = 'recovered';
+    // 右栏开着「原始源码」时换成单栏：接着显示它
+    if (layout === 'tabs' && codePanels.dataset.layout !== 'tabs' && document.getElementById('mapped')?.hidden === false) activeEditor = 'recovered';
     if (codePanels.dataset.layout !== layout) {
       codePanels.dataset.layout = layout;
       // 清掉拖拽分隔条留下的内联 flex，避免左右布局的像素值污染上下布局

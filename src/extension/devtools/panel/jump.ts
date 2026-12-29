@@ -96,6 +96,7 @@ export function revealOffset(sc: Script, offset: number, spot?: ViewSpot): { lef
   const leftLine = s._formatted ? lineForOffset(s._formattedOrigins, offset) : lineForOffset(lineStartOffsets(sc.source), offset);
   const rightLine = rightLineOf(sc, offset, spot);
   if (session.lastJump?.sc === sc) session.lastJump.shown = Date.now();
+  session.mapped?.follow(sc, offset, false);
   return { left: flashRow(codeOriginal, leftLine), right: flashRow(codeRecovered, rightLine) };
 }
 /** 正亮着的行 → 到时熄灭的计时器。同一行连着点两次，从最后一次算起 */

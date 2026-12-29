@@ -10,10 +10,13 @@ import { session } from './session.js';
 import { TINY_FETCH_MAX, anonSourceFirst, applyScriptFilter, cdpHashOf, discoveredScripts, fileHistory, getFileContent, navLog, navPending, readDocumentIdentity, scripts, tinyParsed, tinySource, tinyTried, unlistedIdOf } from './script-store.js';
 import { retiredScriptIds, scheduleDecoderList } from './decoder-list.js';
 import { recordWireRequest } from './restored-view.js';
-import { addScript, analyzeAndMerge, carryOn, pausedScriptListed, resetForNewDocument } from './script-flow.js';
+import { offerSourceMap } from './mapped-view.js';
+import { addScript, analyzeAndMerge, carryOn, markTarget, pausedScriptListed, resetForNewDocument } from './script-flow.js';
 import { frameScriptOffset } from './field-origin.js';
 import { revealPause } from './jump.js';
 import { listChallengeScripts } from './requests.js';
+import { targetWord } from './targets.js';
+import { plainId } from '../../debugger/target-ids.js';
 
 // ── 脚本捕获 ──
 export let navGate: Promise<void> = Promise.resolve();
@@ -189,7 +192,7 @@ export function onScriptSourceResponse(msg: any): void {
 export function handleScriptDiscovered(script: DiscoveredScript): void {
   discoveredScripts.set(script.scriptId, script);
   retiredScriptIds.delete(script.scriptId);
-  rtLog('info', `发现脚本 [${script.scriptId}]: ${script.url || '(inline)'}`);
+  rtLog('info', `发现脚本 [${plainId(script.scriptId)}]${script.target ? '（' + targetWord(script.target) + '）' : ''}: ${script.url || '(inline)'}`);
 
   // 找到对应的 Script 对象并同步字段
   const existingScript = scripts.find(s => s.url === script.url && s.source === script.source);
@@ -198,6 +201,10 @@ export function handleScriptDiscovered(script: DiscoveredScript): void {
     existingScript.startLine = script.startLine;
     existingScript.startColumn = script.startColumn;
   }
+
+  if (existingScript) markTarget(existingScript);
+  // 响应头里写的 source map 地址，调试器报了才知道
+  if (existingScript && existingScript === session.activeScript && script.sourceMapURL) offerSourceMap(existingScript);
 
   if (!script.source) {
     rtLog('warn', `脚本 ${script.scriptId} 源码为空`);

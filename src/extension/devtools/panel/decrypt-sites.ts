@@ -15,10 +15,11 @@ import { discoveredScripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
 import { type LocalOwner, type SiteJob, localTry } from './local-worker.js';
 import { restoredPosOf } from './selection.js';
+import { preferLive } from './targets.js';
 
 /** 调试器看到的这个脚本的编号（按 URL 与源码对；从网络收进来的脚本自己没记） */
 export function liveScriptId(sc: Script): string | undefined {
-  const live = [...discoveredScripts.values()].find((d) => !retiredScriptIds.has(d.scriptId) && d.url === sc.url && d.source === sc.source);
+  const live = preferLive([...discoveredScripts.values()].filter((d) => !retiredScriptIds.has(d.scriptId) && d.url === sc.url && d.source === sc.source));
   return live?.scriptId ?? sc.scriptId;
 }
 /** 传给解密函数的一组输入（JSON 文本，buildExportCheck 用）：二进制的写成字节（ArrayBuffer 或 Uint8Array），别的是这个字符串 */

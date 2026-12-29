@@ -56,15 +56,17 @@ export async function copyInputOf(r: NetworkRequestInfo, withCookies: boolean): 
     if (got.ok && typeof got.data?.postData === 'string') { body = got.data.base64Encoded ? bodyFromBase64(got.data.postData) : got.data.postData; truncated = false; }
   }
   // 2026-12-18 用户：「自己判断响应是不是JSON，如果是就.json如果不是代码就.text」：按返回内容判断（取不到的按 Content-Type）
+  // 事件流一直开着，没有「整个返回内容」可要
+  const stream = r.type === 'EventSource' || /^text\/event-stream\b/i.test(r.mimeType ?? '');
   let resp: string | null = null;
-  if (session.manualPanel) {
+  if (session.manualPanel && !stream) {
     const got = await session.manualPanel.responseBody(r.requestId, r.url).catch(() => null);
     if (got && !('error' in got) && !got.truncated) resp = got.base64Encoded ? bodyFromBase64(got.body) : got.body;
   }
   return {
     method: r.method, url: r.url, headers: copyHeaders(r.sentHeaders, r.headers), cookies, ...(missing.length ? { cookiesWithoutValue: missing } : {}),
     ...(body !== undefined ? { body, binary: isBinaryString(body) } : {}), ...(truncated ? { truncated: true } : {}),
-    responseJson: responseIsJson(resp, r.mimeType),
+    responseJson: responseIsJson(resp, r.mimeType), ...(stream ? { stream } : {}),
   };
 }
 /** Base64 的正文：是 UTF-8 的文本时解成文本，不然每个字节一个字符（同后台的 postBodyOf） */
@@ -171,6 +173,11 @@ export function openInSources(sc: Script, offset: number, exact: boolean): void 
     rtLog('info', '定位到源代码：' + where + (exact ? '' : '（右栏这段解码或改过名，按这一行对应的原文位置定位）'));
   });
 }
+/** 单栏布局里切到这一栏（别的布局什么也不做） */
+export function turnToPane(pre: HTMLPreElement): void {
+  const panels = document.getElementById('code-panels'), id = pre === codeOriginal ? 'original' : 'recovered';
+  if (panels?.dataset.layout === 'tabs' && panels.dataset.active !== id) (document.querySelector(`.ed-tab[data-target='${id}']`) as HTMLElement | null)?.click();
+}
 /**
  * 两栏之间互相定位（2026-12-01 用户）：选区起点换成原文偏移（selectionToOriginal），再按目标栏的「行 → 原文偏移」表找到那一行，
  * 滚到中间、整行高亮（点这一栏时消失）；选中的文字在那一行（或往下几行）里出现时，把它选中，看得出对上的是哪一段
@@ -182,8 +189,7 @@ export function openInSources(sc: Script, offset: number, exact: boolean): void 
 export async function ensurePaneVisible(pre: HTMLPreElement): Promise<void> {
   const panels = document.getElementById('code-panels');
   if (!panels || pre.clientHeight > 0) return;
-  const id = pre === codeOriginal ? 'original' : 'recovered';
-  if (panels.dataset.layout === 'tabs') (document.querySelector(`.ed-tab[data-target='${id}']`) as HTMLElement | null)?.click();
+  turnToPane(pre);
   // 2026-12-07 93（记录着加密调用时刷新页面）：DevTools 自己切到了「源代码」面板，OB-Recover 没在显示，动画帧一直不来，
   // 点写入位置一直停在这里。定时器兜底，先到的那个结束等待
   // 面板没在显示（高度是 0）就接着等：滚动要有布局，用户切回来时帧会来；显示着却没有帧（自动化的窗口没在画）时由定时器结束（9d 复核）

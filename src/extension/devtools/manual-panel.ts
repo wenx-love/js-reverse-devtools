@@ -108,6 +108,8 @@ export interface ManualPanel {
   onPaused(info: DebuggerPausedInfo): void;
   onResumed(): void;
   onPageReset(): void;
+  /** 一个 Worker 或跨站 iframe 没了（编号以 tag 开头的脚本都改了名，后面加 mark）：断点取得的值留着，按编号记的分析结果不要了 */
+  onTargetGone(tag: string, mark: string): void;
   onRecord(record: ManualCaptureRecord): void;
   getCaptures(): DecoderCapture[];
   /** 某个脚本的静态分析刚完成：若断点正停在它里面、当时因为没有分析结果没能解码，现在补上 */
@@ -324,6 +326,7 @@ function noopPanel(): ManualPanel {
     onPaused() {},
     onResumed() {},
     onPageReset() {},
+    onTargetGone() {},
     onRecord() {},
     getCaptures: () => [],
     onScriptAnalyzed() {},
@@ -2665,6 +2668,18 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     onResumed();
   }
 
+  function onTargetGone(tag: string, mark: string): void {
+    for (const [key, c] of [...table]) {
+      if (!c.scriptId.startsWith(tag) || /~\d+$/.test(c.scriptId)) continue;
+      table.delete(key);
+      c.scriptId += mark;
+      c.key = key + mark;
+      table.set(c.key, c);
+    }
+    for (const m of [astCache, siteCache, cachePlans, sandboxPlans]) for (const key of [...m.keys()]) if (key.startsWith(tag)) (m as Map<string, unknown>).delete(key);
+    for (const key of [...globalDone]) if (key.startsWith(tag)) globalDone.delete(key);
+  }
+
   function onRecord(record: ManualCaptureRecord): void {
     records.unshift(record);
     if (records.length > MAX_RECORDS_KEPT) records.length = MAX_RECORDS_KEPT;
@@ -2702,6 +2717,7 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     onPaused,
     onResumed,
     onPageReset,
+    onTargetGone,
     onRecord,
     getCaptures: () => Array.from(table.values()),
     onScriptAnalyzed,
