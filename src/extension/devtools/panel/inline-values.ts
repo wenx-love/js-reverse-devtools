@@ -9,8 +9,9 @@ import { unpackSpans, type PackedSpans } from '../../../core/packed-spans.js';
 import type { LoadStability } from '../../../core/restored-view.js';
 import type { Script } from './types.js';
 import { chunkMarks, rowsOf } from './chunk-marks.js';
-import { codeOriginal, codeRecovered } from './dom.js';
+import { codeBytecode, codeOriginal, codeRecovered } from './dom.js';
 import { esc } from './text.js';
+import type { StopValues } from './value-text.js';
 import { session } from './session.js';
 import { fieldObsByUrl, fixedDeclsOf, globalValuesByUrl, loadKeyOf, loadStatus, nameEvidenceByUrl, observedKeyByUrl, pauseSnaps, structuralByUrl, wireRequests } from './semantic-store.js';
 import { callSandbox } from './format-worker.js';
@@ -56,7 +57,8 @@ function constDisplay(v: { value: string; kind: ConstKind; truncated: boolean })
  * 元素里没有文字节点，复制、搜索、光标、行列换算都不受影响。行被重新上色（innerHTML 换掉）后重新标一遍，由 placeInlineMarker 补回。
  * 点它弹出这一行每一项的完整值（可选中复制）。
  */
-export const inlineItemsOfTd = new WeakMap<Element, { name: string; full: string; ref?: { objectId: string; pauseId: number } }[]>();
+export interface InlineItem { name: string; full: string; ref?: { objectId: string; pauseId: number } }
+export const inlineItemsOfTd = new WeakMap<Element, InlineItem[]>();
 export function placeInlineMarker(td: Element): void {
   const text = td.getAttribute('data-inline');
   let m = td.querySelector(':scope > .inl') as HTMLElement | null;
@@ -132,17 +134,61 @@ export function decodedInRow(source: string, early: PackedSpans, shown: PackedSp
   return out;
 }
 
-export function decorateInline(): void {
-  for (const pre of [codeOriginal, codeRecovered]) {
-    for (const row of marked.get(pre) ?? []) {
-      const td = row.cells[1];
-      row.classList.remove('cov-skip');
-      td.removeAttribute('data-inline');
-      placeInlineMarker(td);
-      inlineItemsOfTd.delete(td);
-    }
-    drop(pre);
+/** 一行里的名字：注释和字符串里的不算 */
+const withoutText = (raw: string): string => raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/\/\/.*$/, '');
+/** 这一行（去掉了注释和字符串的）用到的变量此刻的值，最多 INLINE_MAX 个。used：已经写过的名字；keyOf：代码里的名字 → 读到的名字 */
+function valuesIn(text: string, v: StopValues, used: Set<string>, keyOf: (shown: string) => string): { part: string; item: InlineItem }[] {
+  const out: { part: string; item: InlineItem }[] = [];
+  // 对象字段：name.field（右栏解码后是点号写法），有断点时读到的字段值就显示
+  for (const m of text.matchAll(/(^|[^\w$.])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)/g)) {
+    const shown = m[2] + '.' + m[3];
+    if (used.has(shown)) continue;
+    const key = keyOf(m[2]) + '.' + m[3], value = v.map.get(key);
+    if (value === undefined) continue;
+    used.add(shown);
+    if (out.push({ part: shown + ' = ' + value, item: { name: shown, full: v.full.get(key) ?? value } }) >= INLINE_MAX) break;
   }
+  for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) {
+    if (out.length >= INLINE_MAX) break;
+    const shown = m[0];
+    if (used.has(shown) || (m.index! > 0 && text[m.index! - 1] === '.')) continue;
+    const key = keyOf(shown), value = v.map.get(key), ref = v.refs.get(key);
+    if (value === undefined) continue;
+    used.add(shown);
+    out.push({ part: shown + ' = ' + value, item: { name: shown + (key !== shown ? '（原名 ' + key + '）' : ''), full: v.full.get(key) ?? value, ...(ref ? { ref } : {}) } });
+  }
+  return out;
+}
+/** 一栏的行尾说明都去掉 */
+function clearRows(pre: HTMLPreElement): void {
+  for (const row of marked.get(pre) ?? []) {
+    const td = row.cells[1];
+    row.classList.remove('cov-skip');
+    td.removeAttribute('data-inline');
+    placeInlineMarker(td);
+    inlineItemsOfTd.delete(td);
+  }
+  drop(pre);
+}
+/** 「字节码还原」那一栏：停在翻出来的代码上，has 说的那几行写上变量此刻的值（vm-stops.ts）。null：都去掉 */
+export function decorateBytecode(v: (StopValues & { has(ln: number): boolean }) | null): void {
+  clearRows(codeBytecode);
+  if (!v) return;
+  const touched = new Set<HTMLTableRowElement>();
+  marked.set(codeBytecode, touched);
+  plans.set(codeBytecode, { decorate(row, ln) {
+    const td = v.has(ln) ? row.cells[1] : undefined, got = td ? valuesIn(withoutText(td.textContent || ''), v, new Set(), (n) => n) : [];
+    if (!td || !got.length) return;
+    inlineItemsOfTd.set(td, got.map((x) => x.item));
+    td.setAttribute('data-inline', got.map((x) => x.part).join(', '));
+    placeInlineMarker(td);
+    touched.add(row);
+  } });
+  inlineMarks.again(codeBytecode);
+}
+
+export function decorateInline(): void {
+  for (const pre of [codeOriginal, codeRecovered]) clearRows(pre);
   const sc: any = session.activeScript;
   if (!sc) return;
   const ip = session.inlinePause && session.inlinePause.url === sc.url ? session.inlinePause : null;
@@ -177,7 +223,6 @@ export function decorateInline(): void {
       if (!tails.has(i)) tails.set(i, []);
       tails.get(i)!.push('⑂ ' + n.text);
     }
-    const full = (name: string, short: string) => (ip ? ip.full.get(name) ?? short : short);
     // 这一栏里定值显示成什么名字（右栏改过名的用新名字）
     const cs = consts.map((c) => {
       const shown = renamed ? (names.shown.get(c.original) ?? c.original) : c.original;
@@ -206,9 +251,9 @@ export function decorateInline(): void {
       const hasConst = cs.some((c) => raw.includes(c.shown));
       if (!needInline && !hasConst && parts.length === 0) return;
       // 注释和字符串里的名字不算
-      const text = (needInline || hasConst) ? raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/\/\/.*$/, '') : '';
+      const text = (needInline || hasConst) ? withoutText(raw) : '';
       const used = new Set<string>();
-      const shownConsts: { name: string; full: string; ref?: { objectId: string; pauseId: number } }[] = (tails.get(ln) ?? []).map((t) => ({ name: '分支', full: t.replace(/^⑂ /, '') }));
+      const shownConsts: InlineItem[] = (tails.get(ln) ?? []).map((t) => ({ name: '分支', full: t.replace(/^⑂ /, '') }));
       shownConsts.push(...decoded);
       if (hasConst) {
         for (const c of cs) {
@@ -218,35 +263,7 @@ export function decorateInline(): void {
           shownConsts.push({ name: c.shown + (c.shown !== c.original ? '（原名 ' + c.original + '）' : ''), full: c.d.full });
         }
       }
-      if (needInline) {
-        const nameOf = (shown: string): string => (renamed ? originalOf(shown, lineOrigin) : undefined) ?? shown;
-        let k = 0;
-        // 对象字段：name.field（右栏解码后是点号写法），有断点时读到的字段值就显示
-        for (const m of text.matchAll(/(^|[^\w$.])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)/g)) {
-          const shown = m[2] + '.' + m[3];
-          if (used.has(shown)) continue;
-          const key = nameOf(m[2]) + '.' + m[3];
-          const v = ip!.map.get(key);
-          if (v === undefined) continue;
-          used.add(shown);
-          parts.push(shown + ' = ' + v);
-          shownConsts.push({ name: shown, full: full(key, v) });
-          if (++k >= INLINE_MAX) break;
-        }
-        for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) {
-          if (k >= INLINE_MAX) break;
-          const shown = m[0];
-          if (used.has(shown) || (m.index! > 0 && text[m.index! - 1] === '.')) continue;
-          const key = nameOf(shown);
-          const v = ip!.map.get(key);
-          if (v === undefined) continue;
-          used.add(shown);
-          parts.push(shown + ' = ' + v);
-          const ref = ip!.refs.get(key);
-          shownConsts.push({ name: shown + (key !== shown ? '（原名 ' + key + '）' : ''), full: full(key, v), ...(ref ? { ref } : {}) });
-          if (++k >= INLINE_MAX) break;
-        }
-      }
+      if (needInline) for (const x of valuesIn(text, ip!, used, (shown) => (renamed ? originalOf(shown, lineOrigin) : undefined) ?? shown)) { parts.push(x.part); shownConsts.push(x.item); }
       if (shownConsts.length) inlineItemsOfTd.set(td, shownConsts); else inlineItemsOfTd.delete(td);
       if (parts.length) { td.setAttribute('data-inline', parts.join(', ')); placeInlineMarker(td); touched.add(row); }
     };
@@ -258,7 +275,7 @@ export function decorateInline(): void {
  * 2026-12-01 用户：「点击黄色高亮显示的这些函数要用主题，然后前面的这些变量加粗，这样可以分清楚」。
  * 一行：变量名加粗（「（原名 …）」淡一点）＝ 值按代码栏配色；函数先按原样上色，格式化好了换成分行的写法
  */
-export function constRow(c: { name: string; full: string; ref?: { objectId: string; pauseId: number } }, onFull?: () => void): HTMLElement {
+export function constRow(c: InlineItem, onFull?: () => void): HTMLElement {
   const d = document.createElement('div');
   d.className = 'const-full-row';
   if (c.name === '分支') { d.textContent = '⑂ ' + c.full; return d; }

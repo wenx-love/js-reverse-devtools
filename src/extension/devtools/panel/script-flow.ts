@@ -448,6 +448,8 @@ export function wireClearSiteButton(): void {
 }
 /** 回到断点：断点在别的脚本里就先切回去（切换后会自动标出并滚到断点行） */
 export function backToPause(): boolean {
+  // 停在翻出来的代码的断点上：回到那一行，不是解释器里的
+  if (session.bytecode?.toStop()) return true;
   const pm = session.pauseMark;
   if (!pm) return false;
   const sc = scripts.find((x) => x.url === pm.url && x.source === pm.source);

@@ -26,6 +26,8 @@ import { applyReadableNames } from './readable-names.js';
 import { decoded, isBrowserName, slotsOf, verifyVm, type Origin } from './vm-verify.js';
 import { missing, plant, type VmNeed } from './vm-given.js';
 import { prune } from './vm-prune.js';
+import { debugOf, type Placed } from './vm-debug.js';
+import type { VmDebug } from './vm-places.js';
 
 export interface VmDecompileResult {
   /** 能单独运行的脚本：代替原来的脚本运行，效果一样 */
@@ -35,6 +37,8 @@ export interface VmDecompileResult {
   needs: { offset: number; items: VmNeed[] } | null;
   notes: string[];
   reason?: string;
+  /** 翻出来的代码和字节码怎么对上：下断点、停下时看变量用（vm-places.ts） */
+  debug?: VmDebug;
 }
 
 export interface VmDecompileOptions {
@@ -102,14 +106,32 @@ class Work {
     before.sweep();
     this.leftover(new Set(roots.flatMap((r) => [...r.ran])));
     this.strings(roots, source);
+    const ids = this.identifiers();
     applyReadableNames(this.ast, { counters: true, only: this.names.made });
+    this.named = new Map([...ids].map(([n, x]) => [n, x.name]));
     // 核对用的那份还留着占位的名字：两边读到的是同一份数据
     const draft = held ? generateCode(this.ast) : '';
     held?.restore(this.ast.program);
-    const code = generateCode(this.ast), { functions, starts, born } = this.lines(code);
-    if (checkMs > 0) onCode?.({ code, functions: functions.map((f) => ({ ...f })), needs: null, notes: [...this.notes] });
+    const code = generateCode(this.ast), { functions, starts, born, root } = this.lines(code), debug = this.debug(root);
+    if (checkMs > 0) onCode?.({ code, functions: functions.map((f) => ({ ...f })), needs: null, notes: [...this.notes], debug });
     if (checkMs > 0) this.check(source, draft || code, functions, draft ? this.lines(draft).starts : starts, born, checkMs, values);
-    return { code, functions, needs: null, notes: [...this.notes] };
+    return { code, functions, needs: null, notes: [...this.notes], debug };
+  }
+
+  /** 写好的各段；翻译时编的名字 → 最后显示的名字 */
+  private readonly placed: Gen['placed'] = [];
+  private named = new Map<string, string>();
+  /** 编的名字各不相同：每个找一处，改名以后看它变成什么 */
+  private identifiers(): Map<string, t.Identifier> {
+    const out = new Map<string, t.Identifier>(), mine = this.names.made;
+    const go = (n: any): void => { if (!n || typeof n.type !== 'string') return; if (n.type === 'Identifier' && mine.has(n.name) && !out.has(n.name)) out.set(n.name, n); for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); } };
+    go(this.ast.program);
+    return out;
+  }
+  /** 下断点、停下时看变量要用的。造不出来不影响代码 */
+  private debug(root: t.Node): VmDebug | undefined {
+    const ids = idsOf(this.made);
+    try { return debugOf(this.w, this.ast, root, this.placed.map(({ slot, ...x }) => ({ ...x, id: slot ? ids.get(slot) ?? '' : '', node: slot?.node ?? null })), this.named); } catch { return undefined; }
   }
 
   /** 还留在脚本里的解释器：它执行的字节码没有翻。翻过的还留着，是因为挂在全局对象上，别的脚本可能还要用 */
@@ -318,7 +340,8 @@ class Work {
   private readonly stills = new Map<string, boolean>();
   /**
    * 这张表只在声明时给过，之后没有人改得到它：名字只出现在读「表.x」的地方。传给别的函数、放进别的东西、另起名字的，都可能在别处改。
-   * 翻出来的函数里 x = 表 的不算另起名字（变量名是编的，不重名）：x 照样只能拿来读，或者 f = x.y; f.call(x, …)
+   * 翻出来的函数里 x = 表 的不算另起名字（变量名是编的，不重名）：x 照样只能拿来读，或者 f = x.y; f.call(x, …)。
+   * 脚本最外层声明的，还能从 window 上拿到：别处有叫这个名字的属性就不算
    */
   private still(scope: ReturnType<Unit['scopeAround']>, name: string): boolean {
     const r = this.unit.resolve(scope, name)!, key = r.scope.layout.id + ':' + r.slot, had = this.stills.get(key);
@@ -331,8 +354,10 @@ class Work {
     let ok = !!table && table.properties.every((x) => t.isObjectProperty(x) && !x.computed);
     /** 在表里是一个小函数（不用 this 的），表.x(…) 就改不到表 */
     const plain = (m: t.MemberExpression): boolean => { const k = t.isIdentifier(m.property) && !m.computed ? m.property.name : t.isStringLiteral(m.property) ? m.property.value : null, v = (table!.properties as t.ObjectProperty[]).find((x) => (t.isIdentifier(x.key) ? x.key.name : (x.key as t.StringLiteral).value) === k)?.value; return t.isArrowFunctionExpression(v) || (t.isFunctionExpression(v) && !usesThis(v.body)); };
+    const outermost = t.isProgram(r.scope.layout.at[r.slot]);
     const go = (n: any, up: any, k: string, top: any, topKey: string, home: t.Node | null): void => {
       if (!ok || !n || typeof n.type !== 'string') return;
+      if (outermost && k === 'property' && (up.computed ? t.isStringLiteral(n, { value: name }) : t.isIdentifier(n, { name }))) { ok = false; return; }
       home = homes.get(n) ?? home;
       if (isIt(n, home) && !((k === 'property' || k === 'key') && !up.computed) && !(t.isVariableDeclarator(up) && k === 'id')) {
         const named = t.isVariableDeclarator(up) && k === 'init' ? up.id : t.isAssignmentExpression(up, { operator: '=' }) && k === 'right' && t.isExpressionStatement(top) ? up.left : null;
@@ -372,7 +397,7 @@ class Work {
   private replace({ at, got }: Root): void {
     share(got);
     const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at)), had = this.made.length;
-    try { this.put(at, got, g); } finally { for (const m of this.made.slice(had)) m.home = at; }
+    try { this.put(at, got, g); } finally { for (const m of this.made.slice(had)) m.home = at; this.placed.push(...g.placed); }
   }
   private put(at: t.Node, got: Lifted, g: Gen): void {
     if (FN(at)) {
@@ -384,6 +409,7 @@ class Work {
       return;
     }
     const body = g.body(got, true);
+    if (g.last) g.placed.push({ ...g.last, slot: null, list: body });
     const p = this.unit.parentOf(at)!;
     const only = body.length === 1 && t.isReturnStatement(body[0]) ? body[0].argument ?? t.unaryExpression('void', t.numericLiteral(0)) : null;
     let to: t.Expression;
@@ -415,12 +441,12 @@ class Work {
   }
 
   /** 每个函数在翻出来的代码里的第几行、第几个字符：按先后对上 */
-  private lines(code: string): { functions: VmDecompileResult['functions']; starts: (number | null)[]; born: Made['born'][] } {
+  private lines(code: string): { functions: VmDecompileResult['functions']; starts: (number | null)[]; born: Made['born'][]; root: t.Node } {
     const walk = (root: any): t.Node[] => { const out: t.Node[] = []; const go = (n: any): void => { if (!n || typeof n.type !== 'string') return; if (FN(n)) out.push(n); for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); } }; go(root); return out; };
-    const mine = walk(this.ast.program), theirs = walk(parseCode(code).program), at = new Map(mine.map((n, i) => [n, theirs[i]]));
+    const root = parseCode(code).program, mine = walk(this.ast.program), theirs = walk(root), at = new Map(mine.map((n, i) => [n, theirs[i]]));
     const names = nameFunctions(this.ast.program), ids = idsOf(this.made);
     const there = this.made.filter((m) => at.has(m.node));
-    return { functions: there.map((m) => ({ id: ids.get(m)!, name: names.get(m.node) ?? 'function', line: at.get(m.node)?.loc?.start.line ?? 1, cells: m.cells, state: m.state, why: m.why })), starts: there.map((m) => at.get(m.node)?.start ?? null), born: there.map((m) => m.born) };
+    return { functions: there.map((m) => ({ id: ids.get(m)!, name: names.get(m.node) ?? 'function', line: at.get(m.node)?.loc?.start.line ?? 1, cells: m.cells, state: m.state, why: m.why })), starts: there.map((m) => at.get(m.node)?.start ?? null), born: there.map((m) => m.born), root };
   }
 }
 
@@ -499,6 +525,10 @@ class Names {
 /** 把翻出来的函数写成语法树 */
 class Gen {
   private readonly varNames: Map<Var, string>;
+  /** 写好的各段：下断点、停下时看变量用（vm-debug.ts） */
+  readonly placed: (Omit<Placed, 'id' | 'node'> & { slot: Made | null })[] = [];
+  /** 刚写好的一段 */
+  last: Omit<Placed, 'id' | 'node'> | null = null;
   /** keys：把对象变成「for in 走到的键」的清单的那个函数叫什么（第一次用到时才写进脚本） */
   constructor(private readonly w: World, private readonly names: Names, private readonly made: Made[], private readonly notes: Set<string>, private readonly keys: () => string) { this.varNames = new Map(); }
 
@@ -549,6 +579,7 @@ class Gen {
     }
     const f = t.functionExpression(null, params.map((n) => t.identifier(n)), t.blockStatement(body));
     slot.node = f;
+    if (this.last) this.placed.push({ ...this.last, slot });
     const bad = [...l.inner.values()].filter((x) => 'failed' in x).length;
     if (bad) { slot.state = 'partial'; slot.why = `里面有 ${bad} 个函数翻不出来`; }
     return f;
@@ -585,7 +616,7 @@ class Gen {
       local: (name: string): boolean => this.names.local.has(name),
       keys: (o: t.Expression): t.Expression => t.callExpression(t.identifier(this.keys()), [o]),
     };
-    const { graph, declare } = toFlow(l.func, ctx);
+    const { graph, declare, named: called, dropped } = toFlow(l.func, ctx);
     const s = structure(graph);
     if (s.fallback) this.notes.add('有的地方还原不成 if / while，写成了「循环 + 状态变量」：' + (s.reason ?? ''));
     // 在这里声明的：自己的变量里用到的（里面的函数用到的也算），减去参数；拼式子时新加的
@@ -600,6 +631,7 @@ class Gen {
     const out = polish(s.body, [...list], (base) => this.names.make(base));
     const last = out[out.length - 1];
     if (t.isReturnStatement(last) && (!last.argument || (t.isIdentifier(last.argument, { name: 'undefined' }))) && !inline) out.pop();
+    this.last = { list: [], l, named: called, dropped, args: argNames, vars: this.varNames };
     return out;
   }
   private stubOf(why: string): t.FunctionExpression { return t.functionExpression(null, [], t.blockStatement([t.throwStatement(t.newExpression(t.identifier('Error'), [t.stringLiteral('这个函数翻不出来：' + why)]))])); }

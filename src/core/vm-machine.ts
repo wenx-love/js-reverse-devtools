@@ -852,12 +852,15 @@ export class Machine {
   dropArgs(st: State): void { for (const f of st.frames) if (f.args !== undefined && f.ip >= f.code.body && !this.usesArgs(f.code)) f.args = undefined; }
   private readonly argUsers = new Map<Code, boolean>();
   private usesArgs(c: Code): boolean { let r = this.argUsers.get(c); if (r === undefined) this.argUsers.set(c, r = c.ins.some((x, i) => x.o === 'args' || ((x.o === 'rest' || x.o === 'arg') && i >= c.body))); return r; }
+  /** 翻字节码时：走到了能停的一处（vm-lift.ts 记下每条指令经过哪几处） */
+  trail: ((n: t.Node, st: State) => void) | null = null;
   /** 一直执行到要停的地方 */
   run(st: State): Stop {
     for (;;) {
       if (this.thrown) { const v = this.thrown.v; this.thrown = null; return { k: 'throw', v }; }
       const f = st.frames[st.frames.length - 1];
       const i = f.code.ins[f.ip++];
+      if (this.trail !== null && i.s !== null) this.trail(i.s, st);
       if (--this.fuel < 0) throw new Fail('执行的步数太多');
       if ((this.fuel & 1023) === 0) {
         if (Date.now() > this.deadline) throw new Fail('执行的时间太长');

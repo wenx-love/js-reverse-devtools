@@ -103,7 +103,7 @@ function stateOf(pre: HTMLPreElement): PaneState {
   pre.addEventListener('mousedown', (e) => {
     const td = (e.target as Element | null)?.closest?.('td.line-num');
     const tr = td?.parentElement as HTMLTableRowElement | null;
-    if (!tr || !tr.classList.contains('foldable') || e.button !== 0) return;
+    if (!tr || !tr.classList.contains('foldable') || e.button !== 0 || (pre.dataset.numbers && !onFoldArrow(pre, e))) return;
     e.preventDefault();
     toggleFold(st!, Number(tr.dataset.ln));
   });
@@ -125,6 +125,14 @@ function stateOf(pre: HTMLPreElement): PaneState {
     document.addEventListener('mousedown', () => clearAllSel(), true);
   }
   return st;
+}
+
+/** 行号格最左边画小三角的那一条有多宽（panel-layout.css 的 .foldable） */
+const FOLD_ARROW_PX = 11;
+/** 点在行首的小三角上。数字有别的用处的栏（data-numbers，「字节码还原」点数字是下断点）里，只有点三角才收起、展开 */
+export function onFoldArrow(pre: HTMLPreElement, e: MouseEvent): boolean {
+  const td = (e.target as Element | null)?.closest?.('td.line-num');
+  return !!td && pre.contains(td) && !!td.parentElement?.classList.contains('foldable') && e.clientX - td.getBoundingClientRect().left <= FOLD_ARROW_PX;
 }
 
 function reset(st: PaneState): void {

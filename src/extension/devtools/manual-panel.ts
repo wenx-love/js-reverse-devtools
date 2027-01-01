@@ -43,6 +43,7 @@ import { openPlanWorker } from './plan-worker.js';
 import { PLAN_CHUNK, ScriptFacts, type SiteRef } from './script-facts.js';
 import { Slice } from './turns.js';
 import { ValueStore, type ValueReader } from './value-store.js';
+import { shownValues } from './panel/value-text.js';
 
 const NL = String.fromCharCode(10);
 /** Phase 6：一次断点最多说明的分支数（每个要在暂停帧里求一次值） */
@@ -113,6 +114,8 @@ type Decoded = DecodedSpan[] | PackedSpans;
 export interface ManualPanel {
   handleResponse(msg: any): void;
   onPaused(info: DebuggerPausedInfo): void;
+  /** 2027-01-02 停在翻出来的代码的断点上（panel/vm-stops.ts）：值由那边读、那边显示，解释器里的这一处不分析 */
+  onPausedElsewhere(where: string): void;
   onResumed(): void;
   onPageReset(): void;
   /** 一个 Worker 或跨站 iframe 没了（编号以 tag 开头的脚本都改了名，后面加 mark）：断点取得的值留着，按编号记的分析结果不要了 */
@@ -342,6 +345,7 @@ function noopPanel(): ManualPanel {
   return {
     handleResponse() {},
     onPaused() {},
+    onPausedElsewhere() {},
     onResumed() {},
     onPageReset() {},
     onTargetGone() {},
@@ -1554,9 +1558,7 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     if (!d || !d.success) return null;
     // 等回应的这会儿页面已经继续执行或停到了别处：这些值不再是此刻的，不显示
     if (gen !== pauseGen) return null;
-    const values: PauseValue[] = [];
-    const shown: { name: string; text: string; full?: string; objectId?: string; pauseId?: number }[] = [];
-    const seen = new Set<string>();
+    const values: PauseValue[] = [], shown = shownValues(d.scopes as ManualScopeInfo[], frame.pauseId);
     for (const s of d.scopes as ManualScopeInfo[]) {
       for (const [name, v] of Object.entries(s.variables)) {
         // 不是字符串或数字的也要留着：同名时内层遮蔽外层，按顺序判断
@@ -1568,13 +1570,6 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
         const fields = s.objectFields?.[name];
         const fieldKinds = s.objectFieldKinds?.[name];
         values.push({ scope: s.type, name, value, truncated: !!(v as any).truncated, ...(fields ? { fields } : {}), ...(fieldKinds ? { fieldKinds } : {}), ...(v.type === 'string' || v.type === 'number' || v.type === 'boolean' ? { kind: v.type as 'string' | 'number' | 'boolean' } : {}) });
-        if (!seen.has(name) && s.type !== 'global' && s.type !== 'script') {
-          seen.add(name);
-          shown.push({ name, text: inlineText(v), full: fullText(v), ...(v.objectId ? { objectId: v.objectId, pauseId: frame.pauseId } : {}) });
-          // 2026-11-30 用户：`_0x37c213[_0x10c326(0x1250)]` 解出 url 后，希望行尾直接看到 _0x37c213.url 此刻的值。
-          // 断点时已经只读地取了对象自己的一层字段（不调用 getter），按「名字.字段」一并交给行尾显示
-          if (fields) for (const [k, fv] of Object.entries(fields)) shown.push({ name: name + '.' + k, text: fieldText(fv), full: fieldKinds && fieldKinds[k] ? fv : JSON.stringify(fv) });
-        }
       }
     }
     const at = await place;
@@ -1705,37 +1700,6 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     ctx.showBranches(script.url, { notes: shown, dims });
     if (notes.length === 0) return ['分支走向：断点所在函数里，断点之前没有这一次一定执行过的分支。'];
     return ['分支走向（这一次调用；确定的在两栏把没走的块变暗，推测的不变暗，其他分支照原样保留）：', ...lines, ...(rep.notes.length > notes.length ? ['  …另有 ' + (rep.notes.length - notes.length) + ' 处'] : [])];
-  }
-
-  /** 行尾显示的值：字符串加引号并截短，对象显示类型描述 */
-  /** 对象字段的显示文本：字段值读的时候已转成文字，数字与布尔原样，其余按字符串加引号（过长截断） */
-  function fieldText(v: string): string {
-    if (/^-?\d+(\.\d+)?$/.test(v) || v === 'true' || v === 'false') return v;
-    return JSON.stringify(v.length > 60 ? v.slice(0, 60) + '…' : v);
-  }
-
-  /** 2026-12-01 用户：点行尾黄色的值可以展开。完整的值（读到时就被截断的注明） */
-  function fullText(v: RuntimeValue): string {
-    // 2026-12-02：超过 2000 字的字符串，后台给了全文
-    if (v.full) return v.full;
-    if (v.type === 'string') return JSON.stringify(String(v.value ?? '')) + ((v as any).truncated ? '（读到的值被截断）' : '');
-    if (v.type === 'number' || v.type === 'boolean' || v.type === 'bigint') return v.unserializable ?? String(v.value);
-    if (v.type === 'undefined') return 'undefined';
-    if (v.type === 'null' || v.subtype === 'null') return 'null';
-    if (v.preview) return v.preview;
-    return (v.description ?? v.subtype ?? v.type) + ((v as any).truncated ? '…' : '');
-  }
-
-  function inlineText(v: RuntimeValue): string {
-    if (v.type === 'string') { const t = String(v.value ?? ''); return JSON.stringify(t.length > 40 ? t.slice(0, 40) + '…' : t); }
-    if (v.type === 'number' || v.type === 'boolean' || v.type === 'bigint') return v.unserializable ?? String(v.value);
-    if (v.type === 'undefined') return 'undefined';
-    if (v.type === 'null' || v.subtype === 'null') return 'null';
-    if (v.type === 'function') return 'ƒ';
-    // 2026-12-01：数组、对象在行尾显示内容的开头（点开看全部）
-    if (v.preview) return v.preview.length > 50 ? v.preview.slice(0, 50) + '…' : v.preview;
-    const d = v.description ?? v.subtype ?? v.type;
-    return d.length > 40 ? d.slice(0, 40) + '…' : d;
   }
 
   function pausedContextQuiet(): { frame: ManualFrameInfo; script: DiscoveredScript } | null {
@@ -2361,6 +2325,16 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     void showPauseEarly(pauseGen).catch(() => undefined).then(() => drive());
   }
 
+  function onPausedElsewhere(where: string): void {
+    pauseGen++;
+    doneGen = pauseGen;
+    paused = true;
+    renderState();
+    setInfo('停在' + where + '，变量的值写在那一栏的行尾。');
+    // 下拉框里列出调用栈，可以照常在某一帧里求值
+    void refresh(true);
+  }
+
   /** 不下断点就解码过的脚本（脚本编号 + 源码长度）；页面刷新后清空 */
   const globalDone = new Set<string>();
   let globalTask: Promise<void> | null = null;
@@ -2657,6 +2631,7 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
   return {
     handleResponse,
     onPaused,
+    onPausedElsewhere,
     onResumed,
     onPageReset,
     onTargetGone,

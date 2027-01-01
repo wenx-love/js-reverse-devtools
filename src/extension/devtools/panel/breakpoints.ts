@@ -5,7 +5,7 @@ import { refreshGutterMarks, paneRow } from '../code-reading.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import type { DiscoveredScript } from '../../debugger/types.js';
 import type { Script } from './types.js';
-import { codeMapped, codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
+import { codeBytecode, codeMapped, codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
 import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
@@ -39,8 +39,8 @@ export function gutterLineAt(pre: HTMLPreElement, e: MouseEvent): number {
   if (!row || !pre.contains(row)) return -1;
   if (!target?.closest?.('td.line-num')) {
     const cell = row.querySelector('td.line-num') as HTMLElement | null;
-    const gw = cell ? cell.getBoundingClientRect().width : 0;
-    if (!gw || e.clientX - pre.getBoundingClientRect().left > gw) return -1;
+    const gw = cell ? cell.getBoundingClientRect().width : 0, x = e.clientX - pre.getBoundingClientRect().left;
+    if (!gw || x < 0 || x > gw) return -1;
   }
   const ln = Number(row.dataset.ln);
   return Number.isInteger(ln) && ln >= 0 ? ln : -1;
@@ -120,6 +120,8 @@ export function openLineInSources(pre: HTMLPreElement | null, ln: number): void 
   chrome.devtools.panels.openResource(sc.url, pos.lineNumber, pos.columnNumber, () => setStatus('已在「源代码」面板打开 ' + shortUrl(sc.url) + ' 第 ' + (pos.lineNumber + 1) + ' 行：点行号上的蓝色标记放开断点（Ctrl+F8 停用全部断点）。那里下的断点属于 DevTools 自己，插件放不开'));
 }
 export async function setBreakpointAtLine(pre: HTMLPreElement | null, ln: number): Promise<void> {
+  // 翻出来的代码：停在解释器里，走自己的（vm-stops.ts）
+  if (pre === codeBytecode) return session.bytecode?.setStop(ln);
   const sc = session.activeScript;
   if (!pre || !sc || ln < 0) return;
   const off = paneLineOffset(pre, sc, ln);

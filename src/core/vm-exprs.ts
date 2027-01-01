@@ -32,8 +32,13 @@ export interface LBlock {
   handler: number | null;
   /** 处理异常的块：进来时装着异常的变量 */
   exc: Var | null;
+  /** if (a)、return a、边上的赋值这样没有自己的运算的，从字节码的哪里开始；它里面各条指令，先后排 */
+  last?: number;
+  cells?: number[];
 }
 export interface LFunc { entry: number; blocks: Map<number, LBlock> }
+/** 值 → 写出来叫什么、从哪条指令起 */
+export type Named = Map<Res, { name: string; from: number }>;
 export interface ExprCtx {
   closure(r: Res): t.Expression;
   nameOf(v: Var): string;
@@ -77,7 +82,7 @@ class Op {
   constructor(readonly op: string, public a: Val[], public x: any, public pc: number, public num: boolean, readonly res: Res | null) {}
 }
 type End = { k: 'goto'; to: number } | { k: 'if'; cond: Val; yes: number; no: number; cov?: Var } | { k: 'ret'; v: Val; cov?: Var } | { k: 'throw'; v: Val; cov?: Var };
-interface Blk { id: number; ops: Op[]; end: End; handler: number | null; exc: Var | null }
+interface Blk { id: number; ops: Op[]; end: End; handler: number | null; exc: Var | null; last: number }
 
 /** 随便挪、随便重复写 */
 const FREE = new Set(['arg', 'this', 'arguments', 'arglen', 'builtin', 'globalThis']);
@@ -165,11 +170,13 @@ function clash(a: Eff, b: Eff, caught: boolean): boolean {
 
 /** 式子的一个节点；k 大多就是运算名，另有 lit、tmp、var、seq、updm、bad */
 interface N { k: string; kids: N[]; x: any; eff: Eff; depth: number; size: number; pc: number; op: Op | null }
-const PC = (a: number, b: number): number => (a < 0 ? b : b < 0 ? a : Math.min(a, b));
+/** pc：里面最先求值的那个运算在字节码的哪里（代码打乱过的，位置小的不一定先执行） */
 function mk(k: string, kids: N[], x: any, own: Eff, op: Op | null): N {
-  let eff = own, depth = 0, size = 1, pc = op?.pc ?? -1;
-  for (const c of kids) { eff = join(eff, c.eff); depth = Math.max(depth, c.depth); size += c.size; pc = PC(pc, c.pc); }
-  return { k, kids, x, eff, depth: depth + 1, size, pc, op };
+  // 后面几段不一定求值的，只看第一段；它没有自己的运算（a && …），就是判断它的那条跳转
+  let eff = own, depth = 0, size = 1, pc = -1;
+  const maybe = k === 'cond' || k === 'and' || k === 'or';
+  for (const [i, c] of kids.entries()) { eff = join(eff, c.eff); depth = Math.max(depth, c.depth); size += c.size; if (pc < 0 && (!maybe || i === 0)) pc = c.pc; }
+  return { k, kids, x, eff, depth: depth + 1, size, pc: pc < 0 ? op?.pc ?? -1 : pc, op };
 }
 const lit = (v: Prim): N => mk('lit', [], v, NONE, null);
 
@@ -382,7 +389,7 @@ class Lowering {
   newTemp(): string { const n = this.ctx.fresh('t'); this.temps.push(n); return n; }
   private nameOf(v: Var): string { let n = this.names.get(v); if (n === undefined) this.names.set(v, n = this.ctx.nameOf(v)); return n; }
 
-  run(): { graph: FlowGraph; declare: string[] } {
+  run(): { graph: FlowGraph; declare: string[]; named: Named; dropped: Set<Res> } {
     this.read();
     this.numbers();
     this.updates();
@@ -400,7 +407,7 @@ class Lowering {
     this.count();
     for (const b of this.blocks.values()) this.links(b.ops, b);
     this.carriers();
-    return this.write();
+    return { ...this.write(), named: this.namesOf(), dropped: this.dropped };
   }
 
   // ── 整理 ──
@@ -414,6 +421,7 @@ class Lowering {
       if (!o) { if (!FREE.has(v.op)) throw new Error('运算不在任何一块里：' + v.op); ops.set(v, o = new Op(v.op, [], v.x, v.pc, v.num, v)); }
       return o;
     };
+    this.first = ops;
     for (const [r, o] of ops) {
       o.a = r.a.map(val);
       if (r.op === 'object') { const p = r.x?.proto as V | undefined, has = r.x && 'proto' in r.x && p !== undefined; o.x = { keys: r.x?.keys ?? [], proto: has }; if (has) o.a.unshift(val(p!)); }
@@ -421,17 +429,17 @@ class Lowering {
     }
     const setv = (m: Move, pc: number): Op => new Op('setv', [val(m.v)], m.to, pc, false, null);
     for (const b of this.f.blocks.values()) {
-      const list = b.ops.map((r) => ops.get(r)!), e = b.end, pc = b.ops[b.ops.length - 1]?.pc ?? -1;
+      const list = b.ops.map((r) => ops.get(r)!), e = b.end, pc = b.last ?? b.ops[b.ops.length - 1]?.pc ?? -1;
       const edge = (x: Edge, at: number): number => {
         if (!x.moves.length) return x.to;
-        // 条件的边上有赋值：中间加一块
-        this.blocks.set(b.id + at, { id: b.id + at, ops: x.moves.map((m) => setv(m, pc)), end: { k: 'goto', to: x.to }, handler: b.handler, exc: null });
+        // 条件的边上有赋值：中间加一块。字节码里没有哪条指令是它，位置写 -1
+        this.blocks.set(b.id + at, { id: b.id + at, ops: x.moves.map((m) => setv(m, -1)), end: { k: 'goto', to: x.to }, handler: b.handler, exc: null, last: pc });
         return b.id + at;
       };
       const end: End = e.k === 'goto' ? { k: 'goto', to: e.to.to } : e.k === 'if' ? { k: 'if', cond: val(e.cond), yes: edge(e.yes, 0.25), no: edge(e.no, 0.5) } : { k: e.k, v: val(e.v) };
       if (e.k === 'goto') list.push(...e.to.moves.map((m) => setv(m, pc)));
       for (const x of e.k === 'goto' ? [e.to] : e.k === 'if' ? [e.yes, e.no] : []) for (const m of x.moves) this.joins.add(m.to);
-      this.blocks.set(b.id, { id: b.id, ops: list, end, handler: b.handler, exc: b.exc });
+      this.blocks.set(b.id, { id: b.id, ops: list, end, handler: b.handler, exc: b.exc, last: pc });
     }
     // 参数和装它的变量同名（见 paramVars）：不用写 a = a
     const first = this.blocks.get(this.entry)!;
@@ -557,8 +565,14 @@ class Lowering {
     if (changed) this.reach();
     return changed;
   }
+  /** 读进来时各个值对应的运算；后来换成了什么 */
+  private first = new Map<Res, Op>();
+  private readonly became = new Map<Op, Val>();
+  /** 没有人读、没有写出来的赋值：页面里变量那时装着它，翻出来的代码里还是以前的 */
+  private readonly dropped = new Set<Res>();
   /** 把一些运算的结果换成别的值 */
   private rewrite(alias: Map<Op, Val>): void {
+    for (const [o, v] of alias) this.became.set(o, v);
     const real = (v: Val): Val => { while (isOp(v) && alias.has(v)) v = alias.get(v)!; return v; };
     for (const b of this.blocks.values()) {
       eachOp(b.ops, (o) => { o.a = o.a.map(real); for (const q of seqs(o)) { q.v = real(q.v); q.ops = q.ops.filter((z) => !alias.has(z)); } }, b);
@@ -638,7 +652,7 @@ class Lowering {
         const o = b.ops[i];
         if (o.op === 'setv' && o.x.own && !o.x.shared && !s.has(o.x) && !this.grows(b, o)) {
           const v = o.a[0];
-          if (!isOp(v) || FREE.has(v.op) || this.joins.has(o.x) || v.uses === 1 || (v.uses === 2 && v.home === b && this.usedIn(b, v, o) && !this.calledAs(b, v)) || b.ops.some((q) => q !== o && q.op === 'setv' && q.a[0] === v && !this.joins.has(q.x))) { b.ops.splice(i, 1); if (isOp(v)) v.uses--; changed = true; continue; }
+          if (!isOp(v) || FREE.has(v.op) || this.joins.has(o.x) || v.uses === 1 || (v.uses === 2 && v.home === b && this.usedIn(b, v, o) && !this.calledAs(b, v)) || b.ops.some((q) => q !== o && q.op === 'setv' && q.a[0] === v && !this.joins.has(q.x))) { b.ops.splice(i, 1); if (o.res) this.dropped.add(o.res); if (isOp(v)) v.uses--; changed = true; continue; }
         }
         this.back(o, s, b, into);
       }
@@ -712,6 +726,7 @@ class Lowering {
       }
     };
     for (const b of this.blocks.values()) walk(b.ops, new Map());
+    for (const [o, v] of alias) this.became.set(o, v);
     if (alias.size) for (const b of this.blocks.values()) { eachOp(b.ops, (o) => { o.a = o.a.map(real); for (const s of seqs(o)) s.v = real(s.v); }, b); if (b.end.k === 'if') b.end.cond = real(b.end.cond); else if (b.end.k !== 'goto') b.end.v = real(b.end.v); }
     return changed;
   }
@@ -845,8 +860,8 @@ class Lowering {
   }
   /** c ? a : b，能简单的写简单 */
   private choose(c: Op, yes: Seq, no: Seq, a: Blk): Val {
-    const put = (o: Op): Op => { a.ops.push(o); return o; }, just = (s: Seq, v: Val): boolean => !s.ops.length && sameVal(s.v, v);
-    const make = (op: string, y: Seq | null, n: Seq | null): Op => { const o = new Op(op, [op === 'or' ? c : bare(c)], null, c.pc, false, null); o.yes = y; o.no = n; return put(o); };
+    const put = (o: Op): Op => { a.ops.push(o); return o; }, just = (s: Seq, v: Val): boolean => !s.ops.length && sameVal(s.v, v), at = a.last >= 0 ? a.last : c.pc;
+    const make = (op: string, y: Seq | null, n: Seq | null): Op => { const o = new Op(op, [op === 'or' ? c : bare(c)], null, at, false, null); o.yes = y; o.no = n; return put(o); };
     if (just(no, c)) return make('and', yes, null);
     if (just(yes, c)) return make('or', null, no);
     while (c.op === 'un' && c.x === '!' && isOp(c.a[0])) { c = c.a[0]; [yes, no] = [no, yes]; }
@@ -879,7 +894,7 @@ class Lowering {
         const b = this.blocks.get(a.end.to)!;
         if (b === a || b.id === this.entry || entries.get(b.id) !== 1 || b.handler !== a.handler || b.exc) break;
         a.ops.push(...b.ops);
-        a.end = b.end;
+        a.end = b.end; if (b.last >= 0) a.last = b.last;
         this.blocks.delete(b.id);
         changed = true;
       }
@@ -1081,9 +1096,9 @@ class Lowering {
       let end: FlowBlock['end'];
       const tail: t.Statement[] = [];
       if (b.end.k === 'goto') { w.last(undefined, undefined); end = { kind: 'goto', to: b.end.to }; } else {
-        const n = w.last(this.endVal(b.end)!, b.end.cov), e = this.gen(n);
-        if (b.end.k === 'if') end = { kind: 'if', test: e, then: b.end.yes, else: b.end.no };
-        else { const s = b.end.k === 'ret' ? (n.k === 'lit' && n.x === undefined ? t.returnStatement() : t.returnStatement(e)) : t.throwStatement(e); if (n.pc >= 0) addressOf.set(s, n.pc); tail.push(s); end = { kind: 'exit' }; }
+        const n = w.last(this.endVal(b.end)!, b.end.cov), e = this.gen(n), pc = n.pc >= 0 ? n.pc : b.last;
+        if (b.end.k === 'if') { end = { kind: 'if', test: e, then: b.end.yes, else: b.end.no }; if (pc >= 0) addressOf.set(e, pc); }
+        else { const s = b.end.k === 'ret' ? (n.k === 'lit' && n.x === undefined ? t.returnStatement() : t.returnStatement(e)) : t.throwStatement(e); if (pc >= 0) addressOf.set(s, pc); tail.push(s); end = { kind: 'exit' }; }
       }
       blocks.set(b.id, { id: b.id, body: [...w.out.map((n) => this.statement(n)), ...tail], end });
     }
@@ -1101,6 +1116,23 @@ class Lowering {
     const own = new Set([...handlers].flatMap((h) => params.get(h) ?? []));
     const declare = [...new Set([...[...wrote].filter((v) => v.own).map((v) => this.nameOf(v)), ...this.temps])].filter((n) => !own.has(n));
     return { graph: { entry: this.entry, blocks, tries: this.regions(handlers, params), fresh: (x) => this.ctx.fresh(x) }, declare };
+  }
+  /**
+   * 各个值在写出来的代码里叫什么，只给说得准的：先存下来的临时变量；汇合处的变量，代码里还照样读着它的；只赋过一次值的变量（from：赋值的那条指令）。
+   * 两条路合成一个式子的、后来又改过的，那时变量里不一定是它
+   */
+  private namesOf(): Named {
+    const out: Named = new Map(), live = new Set<Op>(), writes = new Map<Var, number>(), stored = new Map<Op, { name: string; from: number }>(), each = (f: (o: Op) => void): void => { for (const b of this.blocks.values()) eachOp(b.ops, f, b); };
+    each((o) => { live.add(o); const x: Var | null = o.op === 'setv' ? o.x : o.op === 'upd' ? o.x.v : null; if (x) writes.set(x, (writes.get(x) ?? 0) + 1); });
+    each((o) => { const v = o.op === 'setv' ? o.a[0] : undefined; if (isOp(v) && o.pc >= 0 && writes.get(o.x) === 1 && !stored.has(v)) stored.set(v, { name: this.nameOf(o.x), from: o.pc }); });
+    for (const [r, was] of this.first) {
+      let o: Val = was;
+      for (let n = 0; isOp(o) && this.became.has(o) && n < 60; n++) o = this.became.get(o)!;
+      if (!isOp(o)) continue;
+      if (o.temp !== null) out.set(r, { name: o.temp, from: o.pc });
+      else if (o.op === 'getv' && live.has(o)) { if (o.x === r.phi || (writes.get(o.x) ?? 0) <= 1) out.set(r, { name: this.nameOf(o.x), from: -1 }); } else { const x = stored.get(o); if (x) out.set(r, x); }
+    }
+    return out;
   }
   private varsOf(b: Blk): Var[] { const out: Var[] = b.exc ? [b.exc] : []; eachOp(b.ops, (o) => { if (o.op === 'getv' || o.op === 'setv') out.push(o.x); else if (o.op === 'upd') out.push(o.x.v); }, b); return out; }
 
@@ -1263,4 +1295,4 @@ export function paramVars(f: LFunc): Map<number, Var> {
   return out;
 }
 
-export function toFlow(f: LFunc, ctx: ExprCtx): { graph: FlowGraph; declare: string[] } { return new Lowering(f, ctx).run(); }
+export function toFlow(f: LFunc, ctx: ExprCtx): { graph: FlowGraph; declare: string[]; named: Named; dropped: Set<Res> } { return new Lowering(f, ctx).run(); }

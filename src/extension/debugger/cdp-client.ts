@@ -4,7 +4,7 @@
  */
 import { isDebuggerStatementAt, muteBreakpointParams, shouldMuteAnonymous, stackHasRecursion } from '../../core/debugger-statement.js';
 import { FIRST_STATEMENT_URL, OVER_URL, READ_URL } from './call-recorder.js';
-import { isConditionScript } from './condition-checks.js';
+import { asCondition, isConditionScript } from './condition-checks.js';
 import { isWasmFrame } from './wasm-frames.js';
 import { isTinyAnonymous, tinyKey, RecentTiny, FloodMeter } from './tiny-scripts.js';
 import { setCookieExpiry } from '../../core/value-history.js';
@@ -589,8 +589,8 @@ function childReloaded(tabId: number, sid: string): void {
 
 // ── 面板一次只看一处暂停。主页面、Worker、跨站 iframe 可以同时停着：先停的先看，别的排队，看完继续了再轮到 ──
 
-/** 面板上显示着的那一处 */
-const shownPause = new Map<number, { sid: string; stop: number }>();
+/** 面板上显示着的那一处。own：停在面板里下的断点上 */
+const shownPause = new Map<number, { sid: string; stop: number; own: boolean }>();
 /** 排着队的，按先后 */
 const waitingPauses = new Map<number, { sid: string; params: any }[]>();
 /** 还没放行的 Worker 要停在第一句（记录加密调用盯浏览器自带的函数用，见 recorder-group.ts）：它发过 Debugger.pause，下一次停下就是它的 */
@@ -614,7 +614,8 @@ function deliverPaused(tabId: number, params: any): void {
   showPause(tabId, sid, params);
 }
 function showPause(tabId: number, sid: string, params: any): void {
-  shownPause.set(tabId, { sid, stop: Number(params?.obStop ?? 0) });
+  const hits: unknown[] = Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints : [];
+  shownPause.set(tabId, { sid, stop: Number(params?.obStop ?? 0), own: hits.some((id) => userBps.get(tabId)?.has(publicBp(tabId, sid, String(id)))) });
   hooks.onShown?.(tabId, params);
   handlePaused(tabId, params);
 }
@@ -887,7 +888,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     // 记录加密调用读值、问页面执行完没有时交给 Runtime.callFunctionOn 的函数（每调一次 V8 编译出一段，见 call-recorder.ts 的 READ_URL、OVER_URL）：不是页面的脚本
     if ((params as any)?.url === READ_URL || (params as any)?.url === OVER_URL) return;
     // 断点的条件（每判断一次编译一段）：也不是。记录加密调用的断点按它数判断了几次
-    if (isConditionScript(params as any)) { hooks.onCondition?.(tabId, sid, Number((params as any).length)); return; }
+    if (isConditionScript(params as any)) { const n = Number((params as any).length); if (!isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n); return; }
     if (child && !child.full) { noteMeta(metasOf(tabId, sid), params); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
   } else if (method === 'Runtime.executionContextCreated') {
     // 新文档的默认上下文（扩展的隔离世界 isDefault 为 false，不算）
@@ -1022,6 +1023,13 @@ async function open(tabId: number, again: boolean): Promise<void> {
 export async function detach(tabId: number): Promise<void> {
   await attaching.get(tabId)?.catch(() => undefined);
   if (!attachedTabs.has(tabId)) return;
+  // 2027-01-02：正停在面板里下的断点上时点「断开」，DevTools 自己的那个连接还停着，网页就一直不动，面板上又没有「恢复」可点。先放开断点、放行。
+  // 停在用户在「源代码」里下的断点上的不管：那是 DevTools 的
+  const at = shownPause.get(tabId);
+  if (at?.own && stillPaused(tabId, at.sid, at.stop)) {
+    await Promise.all([...(userBps.get(tabId)?.keys() ?? [])].map((id) => removeUserBreakpoint(tabId, id).catch(() => undefined)));
+    await sendCommand(tabId, 'Debugger.resume', {}, SEND_TIMEOUT_MS, at.sid).catch(() => undefined);
+  }
   // 报错也算断开了：Chrome 那边本来就没连着（标签页关了）
   try { await chromeDetach(tabId); } catch (err: any) { log(tabId, 'warn', '断开时 Chrome 报错：' + String(err?.message ?? err)); }
   if (!attachedTabs.has(tabId)) return;
@@ -1138,9 +1146,9 @@ export async function sendQuiet(tabId: number, method: 'Debugger.resume' | 'Debu
  * 命中时和用户在 Sources 下的断点一样暂停、交给手动断点流程。有地址的按地址下（页面刷新后 V8 在新脚本里重新放上），
  * 没有地址的（eval、new Function 生成的）按内容哈希下（每次新生成的同样内容的脚本也会放上），没有哈希才按脚本编号。返回 V8 实际放下的位置（可能移到同一行或后面最近的可暂停处）
  */
-export async function setUserBreakpoint(tabId: number, at: { url?: string; scriptHash?: string; scriptId?: string; lineNumber: number; columnNumber: number }): Promise<{ breakpointId: string; location?: { scriptId: string; lineNumber: number; columnNumber: number } }> {
+export async function setUserBreakpoint(tabId: number, at: { url?: string; scriptHash?: string; scriptId?: string; lineNumber: number; columnNumber: number; condition?: string }): Promise<{ breakpointId: string; location?: { scriptId: string; lineNumber: number; columnNumber: number } }> {
   if (floodOff.has(tabId)) throw new Error(FLOOD_OFF_WHY);
-  const pos = { lineNumber: Math.max(0, Math.floor(at.lineNumber)), columnNumber: Math.max(0, Math.floor(at.columnNumber)) };
+  const pos = { lineNumber: Math.max(0, Math.floor(at.lineNumber)), columnNumber: Math.max(0, Math.floor(at.columnNumber)), ...(at.condition ? { condition: asCondition(at.condition) } : {}) };
   if (at.url || at.scriptHash) {
     const params = { ...(at.url ? { url: at.url } : { scriptHash: at.scriptHash }), ...pos };
     const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', params, SEND_TIMEOUT_MS, '');
@@ -1152,13 +1160,16 @@ export async function setUserBreakpoint(tabId: number, at: { url?: string; scrip
     return { breakpointId, location: [r?.locations, ...more].find((x) => Array.isArray(x) && x.length)?.[0] };
   }
   if (!at.scriptId) throw new Error('没有脚本地址或编号');
-  const r = await sendCommand(tabId, 'Debugger.setBreakpoint', { location: { scriptId: at.scriptId, ...pos } });
+  const { condition, ...where } = pos as typeof pos & { condition?: string };
+  const r = await sendCommand(tabId, 'Debugger.setBreakpoint', { location: { scriptId: at.scriptId, ...where }, ...(condition ? { condition } : {}) });
   return { breakpointId: String(r?.breakpointId ?? ''), location: r?.actualLocation };
 }
 
 /** 用户在面板里下的断点（按地址、内容哈希的）：面板拿着主页面那个会话给的编号，子目标里各有各的 */
 interface UserBp { params: Record<string, unknown>; ids: Map<string, string> }
 const userBps = new Map<number, Map<string, UserBp>>();
+/** 是用户断点的条件（翻出来的代码上的）：判断多少次都是用户要的，不算到记录加密调用的断点头上（它按条件的长度认自己的，判断得太频繁就撤，见 condition-checks.ts） */
+const isUserCondition = (tabId: number, length: number): boolean => [...(userBps.get(tabId)?.values() ?? [])].some((b) => String(b.params.condition ?? '').length === length);
 async function placeUserBp(tabId: number, bp: UserBp, sid: string): Promise<any[] | undefined> {
   try {
     const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', bp.params, SEND_TIMEOUT_MS, sid);

@@ -3,12 +3,13 @@
  *
  * 翻译（core/vm-decompile.ts）在还原视图的 Worker 池里做，用户选了别的就停掉。字节码要等网页运行才有的，用户点了「读取字节码」才去读：
  * 后台在解释器取指的那一句停一次，抄完马上继续（extension/debugger/vm-reader.ts）。
- * 读到的、翻出来的按脚本内容留着：刷新页面以后脚本编号变了、内容没变的接着用；内容变了就丢掉
+ * 读到的、翻出来的按脚本内容留着：刷新页面以后脚本编号变了、内容没变的接着用；内容变了就丢掉。
+ * 翻出来的代码上能下断点（第 6 步，vm-stops.ts）：点行号，或者右键行号；停下时打开停住的那一份，滚到那一行
  */
 import type { VmDecompileResult } from '../../../core/vm-decompile.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import type { VmReadPlan, VmReadRaw, VmReadTarget } from '../../../core/vm-read-page.js';
-import { paneCodeText, paneLineCount } from '../code-reading.js';
+import { onFoldArrow, paneCodeText, paneLineCount } from '../code-reading.js';
 import type { Script } from './types.js';
 import { btnBytecodeBack, btnBytecodeCopy, btnRecover, bytecodeBox, bytecodeInfo, bytecodeNote, bytecodeSay, codeBytecode, codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
 import { errText, fmtAgo, formatBytes, shortUrl } from './text.js';
@@ -17,13 +18,14 @@ import { session } from './session.js';
 import { discoveredScripts, scripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
 import { isGoneId, preferLive, targetWord } from './targets.js';
-import { cdpPosOf } from './breakpoints.js';
+import { cdpPosOf, gutterLineAt } from './breakpoints.js';
 import { type JobStep, type VmTranslated, decompileInPool } from './view-workers.js';
 import { renderCodeWithLineNumbers } from './code-panes.js';
 import { turnToPane } from './locate.js';
 import { flashRow, scriptLi } from './jump.js';
 import { moveSearch } from './mapped-view.js';
 import { liveScriptOf, selectScriptSoon } from './script-flow.js';
+import { dropStops, findRunning, hitStop, loseStops, paintStops, readStop, releaseStop, removeStop, setStop, stopLines, stopNote, stoppedAt, stoppedIn } from './vm-stops.js';
 
 /** 测试里的替身可以不给认出的算法 */
 type Result = VmDecompileResult & Partial<Pick<VmTranslated, 'facts' | 'crypto'>>;
@@ -71,6 +73,8 @@ let asked: Script | null = null;
 let readSeq = 0;
 /** 从别处跳过来的：选中那个脚本、盖上以后再定位 */
 let after: (() => void) | null = null;
+/** 停下了，可是列表里还没有那个脚本（网页刚刷新）：它列出来时再打开 */
+let awaited = false;
 
 const el = (tag: string, cls = '', text = ''): HTMLElement => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const nameOf = (w: Script): string => (w.url ? shortUrl(w.url) : '动态执行的脚本');
@@ -83,20 +87,22 @@ function workOf(sc: Script): Work {
   // 最近看的排到最后
   works.delete(sc.source);
   works.set(sc.source, w);
-  for (const old of [...works.values()].slice(0, -KEEP)) drop(old);
+  // 下着断点的、正停着的不丢
+  for (const old of [...works.values()].slice(0, -KEEP)) if (!stopLines(old).length && stoppedIn() !== old) drop(old);
   return w;
 }
-function drop(w: Work): void {
+function drop(w: Work): number {
   stopRun(w);
   cancelRead(w);
   works.delete(w.source);
+  return dropStops(w);
 }
 /** 同一个地址的脚本内容变了：上一份不留。页面里还有上一份的留着（同一个网页里的几段内联脚本地址相同） */
 function dropChanged(sc: Script): void {
   for (const w of [...works.values()]) {
     if (!w.url || w.url !== sc.url || w.source === sc.source || [...scripts, ...discoveredScripts.values()].some((s) => s.source === w.source)) continue;
-    if (w.read) setStatus(nameOf(w) + ' 刷新以后内容变了，刚才等着读的字节码不读了');
-    drop(w);
+    const waiting = !!w.read, stops = drop(w);
+    if (waiting || stops) setStatus(nameOf(w) + ' 刷新以后内容变了，' + (stops ? '翻出来的代码上的断点不在了' : '刚才等着读的字节码不读了'));
   }
 }
 
@@ -118,7 +124,8 @@ function listed(sc: Script): void {
     item.addEventListener('click', () => { asked = (li as any).__obScript ?? sc; });
     li.append(item);
   }
-  item.textContent = '字节码还原' + (works.get(sc.source)?.read ? '（等着读）' : '');
+  const w = works.get(sc.source), note = w ? (w.read ? '等着读' : stopNote(w)) : '';
+  item.textContent = '字节码还原' + (note && '（' + note + '）');
   item.classList.toggle('active', !!shown && shown.source === sc.source && session.activeScript === sc);
 }
 const relist = (w: Work): void => { for (const sc of scripts) if (sc.source === w.source) listed(sc); };
@@ -144,7 +151,7 @@ function run(w: Work): void {
     if (!mine()) return;
     w.result = r;
     // 核对完代码没有变：还是那一份（字段核对、跳转认的是它），停在原处
-    if (w.made?.source !== r.code || !r.code) { w.made = r.code ? { url: w.url, source: r.code, size: r.code.length, vmOf: w } : null; w.top = 0; }
+    if (w.made?.source !== r.code || !r.code) { dropStops(w); w.made = r.code ? { url: w.url, source: r.code, size: r.code.length, vmOf: w } : null; w.top = 0; }
     rtLog('info', '字节码还原：' + nameOf(w) + ' 用了 ' + fmtAgo(performance.now() - now.from) + '，' + (r.functions.length ? r.functions.length + ' 个函数' : r.needs ? '字节码要从网页里读' : '没有翻出代码'));
     paint(w);
   }, (e) => {
@@ -241,7 +248,10 @@ function open(sc: Script): void {
   moveSearch(codeBytecode);
   if (!w.result && !w.run && !w.bad) run(w);
   paint(w);
-  scrollTo(codeBytecode, w.top);
+  // 收着的时候断点可能变了（停下、继续、断开）。正停在它里面的看那一行，别的停在上次看的地方
+  const here = stoppedIn() === w;
+  paintStops(w, here);
+  if (!here) scrollTo(codeBytecode, w.top);
 }
 /** 收起来，露出还原后代码。正在翻的停掉；正在等网页执行到的接着等，读到了留着 */
 function hide(): void {
@@ -256,6 +266,36 @@ function hide(): void {
   relist(w);
 }
 const leave = (): void => { want = null; hide(); };
+/** 选中那个脚本、盖上它的字节码还原，再做 go。列表里没有它的返回 false */
+function bring(w: Work, go: () => void): boolean {
+  const live = scripts.find((x) => x.source === w.source);
+  if (!live) return false;
+  want = { source: w.source, jump: ++session.jumpSeq };
+  if (session.activeScript === live) { open(live); go(); } else { after = go; selectScriptSoon(live, scriptLi(live)); }
+  return true;
+}
+/** 说明、列表收起来，给代码让地方 */
+const foldLists = (): void => { for (const d of bytecodeInfo.querySelectorAll('details')) d.open = false; };
+
+// ── 断点（vm-stops.ts）──
+/** 打开停住的那一份，滚到那一行 */
+function showStop(): boolean {
+  const w = stoppedIn(true) as Work | null;
+  if (!w) return false;
+  awaited = !bring(w, () => { turnToPane(codeRecovered); foldLists(); paintStops(w, true); });
+  return true;
+}
+const repaintStops = (w: Work): void => { relist(w); if (shown === w) { paintStops(w); paintSay(w); } };
+/** 下了哪几处断点：点一个看那一行 */
+function stopsOf(w: Work): HTMLElement[] {
+  const at = stopLines(w);
+  if (!at.length) return [];
+  const box = el('div', 'bytecode-stops', '断点'), all = el('button', 'btn btn-sm', at.length > 1 ? '全部放开' : '放开');
+  for (const n of at) { const b = el('button', 'bytecode-stop', '第 ' + n.toLocaleString() + ' 行'); b.addEventListener('click', () => { flashRow(codeBytecode, n - 1, true); }); box.append(b); }
+  all.addEventListener('click', () => { void removeStop(w).then(() => repaintStops(w)); });
+  box.append(all);
+  return [box];
+}
 
 function paint(w: Work): void {
   relist(w);
@@ -296,6 +336,8 @@ function paintSay(w: Work): void {
     kids.push(go);
     if (go.disabled) kids.push(line('要先连接调试器：点上面工具栏里的「连接」。', 'bad'));
   } else if (!w.result && why) kids.push(line('没翻出来：' + why + '。', 'bad'), button('再试一次', () => { run(w); paint(w); }));
+  if (stoppedIn() === w && !stoppedIn(true)) kids.push(line('网页停在别处，这里' + stopNote(w) + '（紫色的那一行）。'));
+  kids.push(...stopsOf(w));
   bytecodeSay.replaceChildren(...kids);
   bytecodeSay.hidden = !kids.length;
 }
@@ -320,7 +362,7 @@ function paintResult(w: Work): void {
   scrollTo(bytecodeInfo, 0);
   bytecodeBox.dataset.code = code ? '1' : '0';
   btnBytecodeCopy.hidden = codeBytecode.hidden = !code;
-  if (code) { renderCodeWithLineNumbers(codeBytecode, code, { key: w.url + '|vm', origins: null }, r!.facts); scrollTo(codeBytecode, w.top); }
+  if (code) { renderCodeWithLineNumbers(codeBytecode, code, { key: w.url + '|vm', origins: null }, r!.facts); paintStops(w); scrollTo(codeBytecode, w.top); }
   bytecodeNote.textContent = code ? paneLineCount(codeBytecode).toLocaleString() + ' 行，' + formatBytes(code.length) : '';
 }
 /** 翻译的说明。同一种有好几条的（「……写成了「循环 + 状态变量」：try 有 2 个入口」）合成一行，细节放在悬停里 */
@@ -400,17 +442,23 @@ export function wireBytecode(): void {
       if (want?.jump !== session.jumpSeq) want = null;
       if (sc && want?.source === sc.source) { open(sc); after?.(); } else hide();
       after = null;
+      // 网页刷新、列表清空了，还停着：再列出来时打开
+      if (!sc && stoppedIn(true)) awaited = true;
       if (sc) listed(sc);
     },
-    listed,
+    listed: (sc) => {
+      listed(sc);
+      // 等列它的那一段做完（它可能还要自动选中第一个脚本）
+      if (awaited && stoppedIn(true)?.source === sc.source) setTimeout(() => { if (awaited) showStop(); }, 0);
+    },
     uncover: leave,
     discovered: (d) => {
       for (const w of works.values()) if (w.read && !w.read.id && w.source === d.source) { w.url = d.url; if (!ask(w)) paint(w); }
     },
     onRead,
     linkChanged: () => {
-      if (session.rtStatus !== 'connected') for (const w of works.values()) if (w.read) { stopRead(w, '调试器断开了'); relist(w); }
-      if (shown) paintSay(shown);
+      if (session.rtStatus !== 'connected') { loseStops(); awaited = false; for (const w of works.values()) if (w.read) { stopRead(w, '调试器断开了'); relist(w); } }
+      if (shown) repaintStops(shown);
     },
     forget: () => {
       leave();
@@ -437,13 +485,34 @@ export function wireBytecode(): void {
       const starts = lineStartOffsets(sc.source);
       let line = 0;
       if (offset !== undefined) while (line + 1 < starts.length && starts[line + 1] <= offset) line++;
-      const go = (): void => { turnToPane(codeRecovered); if (!sc.vmOf || offset === undefined) return; for (const d of bytecodeInfo.querySelectorAll('details')) d.open = false; requestAnimationFrame(() => showLine(w, line)); };
-      want = { source: w.source, jump: ++session.jumpSeq };
-      if (session.activeScript === live) { open(live); go(); return; }
-      after = go;
-      selectScriptSoon(live, scriptLi(live));
+      bring(w, () => { turnToPane(codeRecovered); if (!sc.vmOf || offset === undefined) return; foldLists(); requestAnimationFrame(() => showLine(w, line)); });
     },
+    hasStop: (ln) => !!shown && stopLines(shown).includes(ln + 1),
+    setStop: async (ln) => { const w = shown; if (w) { await setStop(w, ln + 1); repaintStops(w); } },
+    removeStop: async (ln) => { const w = shown; if (w) { await removeStop(w, ln + 1); repaintStops(w); } },
+    paused: (info) => {
+      const w = hitStop(info) as Work | null;
+      if (!w) {
+        if (shown) paintStops(shown);
+        // 停在别处：字节码正执行到哪一行，写在列表里那一项上，点开就看那一行
+        void findRunning(info, [...works.values()]).then((x) => { if (x) repaintStops(x as Work); });
+        return '';
+      }
+      // 正在搜索（看着搜索结果）：只标出来，不拉走，和两栏的断点一样
+      if (!document.querySelector('.code-panel.searching')) showStop(); else repaintStops(w);
+      void readStop(info).then((now) => { if (now) repaintStops(w); });
+      return stoppedAt();
+    },
+    resumed: () => { const w = stoppedIn() as Work | null; awaited = false; if (!w) return; releaseStop(); repaintStops(w); },
+    toStop: showStop,
+    stopsLost: () => { loseStops(); if (shown) repaintStops(shown); },
   };
+  // 点行号：下断点、放开。行首的小三角照旧是收起、展开
+  codeBytecode.addEventListener('click', (e) => {
+    // 横向滚开时行尾的值可能正在行号下面：点它是看完整的值
+    const ln = e.button !== 0 || onFoldArrow(codeBytecode, e) || (e.target as Element).closest?.('.inl') ? -1 : gutterLineAt(codeBytecode, e), pane = session.bytecode!;
+    if (ln >= 0) void (pane.hasStop(ln) ? pane.removeStop(ln) : pane.setStop(ln));
+  });
   // 面板没在显示的时候读不到滚到了哪里：滚的时候就记
   codeBytecode.addEventListener('scroll', keepTop, { passive: true });
   btnBytecodeBack.addEventListener('click', leave);

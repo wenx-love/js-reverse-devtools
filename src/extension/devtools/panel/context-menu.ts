@@ -4,7 +4,7 @@
 import { paneSelection } from '../code-reading.js';
 import { pythonCode, fetchCode } from '../../../core/request-code.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
-import { codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopyPython, ctxCopySocket, ctxLocate, ctxToOriginal, ctxToRecovered } from './dom.js';
+import { codeBytecode, codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopyPython, ctxCopySocket, ctxLocate, ctxToOriginal, ctxToRecovered } from './dom.js';
 import { setStatus } from './log.js';
 import { session } from './session.js';
 import { bpsOnPaneLine, gutterLineAt, paneLineOffset } from './breakpoints.js';
@@ -25,6 +25,7 @@ export let ctxPane: HTMLPreElement | null = null;
 export function handleContextMenu(e: MouseEvent): void {
   const pre = e.currentTarget as HTMLPreElement;
   hideCopyItems();
+  if (pre === codeBytecode) { bytecodeMenu(pre, e); return; }
   // 2026-12-04 用户：「右键行号可以选择放开断点和下断点」
   const ln = session.activeScript ? gutterLineAt(pre, e) : -1;
   ctxBpSet.hidden = ctxBpRemove.hidden = ln < 0;
@@ -62,6 +63,26 @@ export function handleContextMenu(e: MouseEvent): void {
   // 源码布局没有原始代码那一栏，不给这一项
   ctxToOriginal.hidden = (pre !== codeRecovered && pre !== codeMapped) || sourceLayout();
   ctxToRecovered.classList.toggle('disabled', !(session.activeScript && typeof session.activeScript.recovered === 'string'));
+  showContextMenuAt(e);
+}
+/** 「字节码还原」那一栏：行号上下断点、放开；选中了代码只有复制（翻出来的，原文里没有对应的一段） */
+function bytecodeMenu(pre: HTMLPreElement, e: MouseEvent): void {
+  const ln = gutterLineAt(pre, e), sel = ln < 0 ? paneSelection(pre) : null, has = ln >= 0 && !!session.bytecode?.hasStop(ln);
+  for (const it of [ctxLocate, ctxToRecovered, ctxToOriginal]) it.hidden = true;
+  ctxBpSet.hidden = ctxBpRemove.hidden = ln < 0;
+  ctxCopy.hidden = ln >= 0;
+  if (ln < 0 && !sel?.text.trim()) { contextMenu.classList.remove('visible'); ctxPane = null; return; }
+  e.preventDefault();
+  ctxPane = pre;
+  ctxBpLine = ln;
+  ctxBpRemoveMode = has ? 'own' : 'none';
+  hideSelTip();
+  ctxBpSet.textContent = '● 下断点（第 ' + (ln + 1) + ' 行）';
+  ctxBpSet.classList.toggle('disabled', has);
+  ctxBpSet.title = has ? '这一行已经有断点' : '网页执行到这一行时停下，行尾写出变量此刻的值。点一下行号也行';
+  ctxBpRemove.textContent = '○ 放开断点';
+  ctxBpRemove.title = '放开这一行的断点';
+  ctxBpRemove.classList.toggle('disabled', !has);
   showContextMenuAt(e);
 }
 function showContextMenuAt(e: MouseEvent): void {

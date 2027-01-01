@@ -18,6 +18,7 @@ import { isTinyAnonymous, tinyKey, RecentTiny, TinyForward } from './debugger/ti
 import { ManualCapture } from './debugger/manual-capture.js';
 import { VmTracer } from './debugger/vm-tracer.js';
 import { VmReader } from './debugger/vm-reader.js';
+import { findStop } from './debugger/vm-stops.js';
 import { isFirstStatementPause } from './debugger/call-recorder.js';
 import { RecorderGroup } from './debugger/recorder-group.js';
 import { targetNo } from './debugger/target-ids.js';
@@ -536,8 +537,22 @@ async function handlePanelCommand(
         // 2026-12-04 用户：右键行号下断点、放开断点。结果按 requestId 回给面板
         try {
           const data = msg.type === 'debugger-set-breakpoint'
-            ? await cdp.setUserBreakpoint(msg.tabId, { url: msg.url, scriptHash: msg.scriptHash, scriptId: msg.scriptId, lineNumber: msg.lineNumber, columnNumber: msg.columnNumber })
+            ? await cdp.setUserBreakpoint(msg.tabId, { url: msg.url, scriptHash: msg.scriptHash, scriptId: msg.scriptId, lineNumber: msg.lineNumber, columnNumber: msg.columnNumber, condition: msg.condition })
             : (await cdp.removeUserBreakpoint(msg.tabId, msg.breakpointId), {});
+          port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: true, data });
+        } catch (e: any) {
+          port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });
+        }
+        break;
+      }
+
+      case 'vm-stop-find':
+      case 'vm-stop-read': {
+        // 2027-01-02 JSVMP 升级第 6 步：翻出来的代码上的断点（vm-stops.ts）。断点本身走上面那条
+        try {
+          // hash：断点按脚本内容下，刷新以后还在（面板只知道没有地址的脚本的哈希）
+          const data = msg.type === 'vm-stop-read' ? await getOrCreateManualCapture(msg.tabId).readTranslated(msg.asks)
+            : { found: await findStop((method, params) => cdp.sendCommand(msg.tabId, method, params), msg.scriptId, msg.ranges), hash: cdp.scriptHash(msg.tabId, msg.scriptId) };
           port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: true, data });
         } catch (e: any) {
           port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });

@@ -1,4 +1,5 @@
 import type { VmTraceRow, ReaderParts } from '../../core/vm-trace-page.js';
+import type { VmStopAsk, VmStopRange } from './vm-stops.js';
 import type { VmReadPlan } from '../../core/vm-read-page.js';
 import type { ChallengeRoundMeta } from '../../core/ruishu-round.js';
 import type { LongText } from '../../core/long-text.js';
@@ -412,8 +413,11 @@ export type PanelCommand =
   /** 2026-12-01：自动跳过页面里的 debugger 语句（无限 debugger），默认开 */
   | { type: 'debugger-set-skip-statements'; tabId: number; enabled: boolean }
   /** 2026-12-04 用户：右键行号「下断点 / 放开断点」。url 有值时按地址下（刷新后仍有效），没有地址的按内容哈希（同样内容的新脚本也有效），再不行按脚本编号；行列是 CDP 的（内联脚本相对整个文档） */
-  | { type: 'debugger-set-breakpoint'; tabId: number; requestId: number; url?: string; scriptHash?: string; scriptId?: string; lineNumber: number; columnNumber: number }
+  | { type: 'debugger-set-breakpoint'; tabId: number; requestId: number; url?: string; scriptHash?: string; scriptId?: string; lineNumber: number; columnNumber: number; /** 成立才停（翻出来的代码上的断点） */ condition?: string }
   | { type: 'debugger-remove-breakpoint'; tabId: number; requestId: number; breakpointId: string }
+  /** 2027-01-02 JSVMP 升级第 6 步：在翻出来的代码上下断点前找能停的位置；停下以后读翻出来的变量。结果都按 requestId 回（breakpoint-response） */
+  | { type: 'vm-stop-find'; tabId: number; requestId: number; scriptId: string; ranges: VmStopRange[] }
+  | { type: 'vm-stop-read'; tabId: number; requestId: number; asks: VmStopAsk[] }
   /** 2026-12-10 用户（右键复制成 Python 请求）：这个地址现在会带上的 Cookie（含 HttpOnly 的值）。结果按 requestId 回（breakpoint-response） */
   | { type: 'network-get-cookies'; tabId: number; requestId: number; url: string }
   /** 2026-12-10 同上：正文超过 32 KB 时面板只存了前一部分，复制时要整个正文（netRequestId：浏览器的请求编号；requestId 是这次问答的编号） */

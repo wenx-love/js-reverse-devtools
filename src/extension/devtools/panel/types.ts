@@ -3,7 +3,7 @@
  */
 import type { PackedChanges } from '../../../core/panel-view.js';
 import type { VmNote } from '../../../core/vm-notes.js';
-import type { CallRecordFound, DiscoveredScript } from '../../debugger/types.js';
+import type { CallRecordFound, DebuggerPausedInfo, DiscoveredScript } from '../../debugger/types.js';
 
 export interface Script {
   url: string;
@@ -58,6 +58,18 @@ export interface BytecodePane {
   translate(sc: Script, say: (text: string) => void): Promise<{ sc: Script } | { why: string }>;
   /** 打开「字节码还原」。sc 是翻出来的代码（translated 给的）时到它的 offset 那一行；是原来的脚本时只打开 */
   reveal(sc: Script, offset?: number): void;
+  /** 右栏盖着的翻出来的代码，第 ln 行（从 0 数）：有没有断点，下断点、放开 */
+  hasStop(ln: number): boolean;
+  setStop(ln: number): Promise<void>;
+  removeStop(ln: number): Promise<void>;
+  /** 网页停下了。停在翻出来的代码的断点上：自己打开、显示，返回停在哪；不是的返回空字符串 */
+  paused(info: DebuggerPausedInfo): string;
+  /** 继续了 */
+  resumed(): void;
+  /** 「回到断点」：停在翻出来的代码上的，打开它、滚到那一行 */
+  toStop(): boolean;
+  /** 插件的断点都没了（停收脚本通知时 Debugger 关了） */
+  stopsLost(): void;
 }
 // 2026-11-28（L1 j-20261128-04）：onNavigated 在同一文档内的地址变化（history.pushState、hash）也会触发，
 // 而 qccqcc 的「下一页」正是 pushState。文档和脚本都没变，旧代码却清空了列表和选中，运行器因此在面板内预检之前停止。

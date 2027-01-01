@@ -13,14 +13,40 @@
  */
 import * as t from '@babel/types';
 import { Unsupported, type Code, type Layout, type Unit } from './vm-code.js';
-import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, calc, isPrim, type H, type Stop, type V } from './vm-machine.js';
+import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, calc, isPrim, type Frame, type H, type Stop, type V } from './vm-machine.js';
 import { Outer } from './vm-outer.js';
 import type { Session } from './vm-find.js';
 import type { VmModel } from './vm-types.js';
 import type { Edge, LBlock, LFunc, Move } from './vm-exprs.js';
+import type { VmFrame } from './vm-places.js';
 
 /** 翻出来的一个函数 */
+/** 某个值现在放在解释器的哪里（页面里读得到的写法）；变量表：里面各格是程序的变量。deep：在操作数栈上从顶往下数第几个，不在栈上是 -1。
+ * skip：变量表里这几格现在放的是别的（装着变量的小盒子），不是程序的变量。
+ * rel：在栈上的，离栈指针（没有指针的是数组的长度）几格，path 写的是那个数组：几层函数共用一个栈的，第几格要看外面压了多少 */
+export type Held = readonly [path: string, v: Res | VarTable, deep: number, skip?: ReadonlySet<string>, rel?: number];
+/**
+ * 执行一条指令时经过页面里能停的哪几处（through，先后排），vm-places.ts 用。能用的是前 sure 处、又不在 bad 里的：一定经过、只经过一次、
+ * 看得见的事还没有做、指针对得上。开始执行它时，栈上、局部变量里放着哪些值（held），各个作用域在哪（tables），参数、this 在哪（fixed）。
+ * 后两样一般整个函数都一样，几条指令共用一份
+ */
+export interface Step { through: t.Node[]; sure: number; bad: Set<t.Node> | null; held: Held[]; tables: Held[]; fixed: Held[] }
+/** 参数表 */
+export const ALL_ARGS = new Res(-9, 'arguments', [], undefined, null);
+/**
+ * 页面里能停的一处：在那里怎么读指令指针、字节码（读不到是 null），指针比这条指令的位置多几格；走到那里时，栈顶往下哪几个（lost，一位一个）、
+ * 哪几个局部变量（gone）已经被这条指令改过了。同一处总是一样的，头几次逐个核对过就不再看（checks）
+ */
+export interface Spotted { pc: string; off: number; code: string | null; /** 栈指针（栈的长度）到这里已经变了几格 */ shift: number; lost: number; gone: Set<string>; checks: number }
 export interface Lifted {
+  /** 字节码位置 → 停在那条指令上时要用的。从几条路走到、固定的值不同的，有好几份 */
+  steps: Map<number, Step[]>;
+  /** 有别处跳过来的位置；执行完一定顺着走到下一条的指令 */
+  jumps: Set<number>;
+  falls: Set<number>;
+  /** 哪个解释器执行它、这份字节码是什么（几个函数共用一份的是同一个值） */
+  point: t.Node | null;
+  code: V;
   func: LFunc;
   /** 第几个参数直接就是哪个变量 */
   params: Map<number, Var>;
@@ -48,12 +74,17 @@ export interface Lifted {
 }
 
 /** 一个解释器在「全知道」时要用到的：分发的地方、各个东西在哪 */
-interface Point { node: t.Node; pc: string; /** 字节码放在哪个变量里；写死的表给它有几格 */ code: string | number | null; stack: { arr: string; ptr: string | null; dir: 1 | -1; top: number } | null; scopes: string[]; soft: string[]; /** 程序的变量就是解释器的局部变量，而且里面的函数也在用：层:格 */ shared: Set<string>; /** 指令指针、栈、作用域放在哪几个变量里：层:格。里面的函数提到了也不是程序的变量 */ inner: Set<string>; live: (layout: Layout, slot: number) => boolean }
+interface Point { node: t.Node; /** 解释器函数在源码里的位置（翻完以后函数体会被换掉，先记下） */ frame: VmFrame; pc: string; /** 字节码放在哪个变量里；写死的表给它有几格 */ code: string | number | null; stack: { arr: string; ptr: string | null; dir: 1 | -1; top: number } | null; scopes: string[]; soft: string[]; /** 程序的变量就是解释器的局部变量，而且里面的函数也在用：层:格 */ shared: Set<string>; /** 指令指针、栈、作用域放在哪几个变量里：层:格。里面的函数提到了也不是程序的变量 */ inner: Set<string>; live: (layout: Layout, slot: number) => boolean }
 
+const parsed = new Map<string, { root: string; rest: (string | number)[] }>();
 const segs = (path: string): { root: string; rest: (string | number)[] } => {
+  let x = parsed.get(path);
+  if (x) return x;
   const m = /^([^.[]+)(.*)$/s.exec(path)!;
-  return { root: m[1], rest: [...m[2].matchAll(/\.([^.[\]]+)|\[([^[\]]+)\]/g)].map((x) => (x[1] !== undefined ? x[1] : /^\d+$/.test(x[2]) ? Number(x[2]) : x[2])) };
+  parsed.set(path, x = { root: m[1], rest: [...m[2].matchAll(/\.([^.[\]]+)|\[([^[\]]+)\]/g)].map((x) => (x[1] !== undefined ? x[1] : /^\d+$/.test(x[2]) ? Number(x[2]) : x[2])) });
+  return x;
 };
+const member = (k: string): string => (t.isValidIdentifier(k, false) ? '.' + k : '[' + JSON.stringify(k) + ']');
 /** s[0][0] → s；scope.up.up.vars → scope.vars：沿外层作用域走的那几步去掉 */
 function trunk(path: string): string {
   const { root, rest } = segs(path);
@@ -84,6 +115,9 @@ const fixed = (v: unknown): string | null => (v instanceof Res ? (v.op === 'getv
 const same = (a: unknown, b: unknown): boolean => a === b || (fixed(a) !== null && fixed(a) === fixed(b));
 /** 执行时可能抛异常的 */
 const THROWS = new Set(['call', 'new', 'get', 'set', 'delete', 'glob', 'setglob', 'in', 'keysin', 'spread']);
+/** 这一段里已经做过看得见的事 */
+const ACTING = new Set(['call', 'new', 'set', 'setglob', 'delete', 'vmcall', 'spread', 'setv']);
+const acted = (st: State): boolean => { for (let o = st.out; o; o = o.prev) if (ACTING.has(o.r.op)) return true; return false; };
 const throws = (r: Res): boolean => THROWS.has(r.op) || (r.op === 'bin' && r.x === 'instanceof');
 const MAX_NODES = 60000;
 /** 同一个字节码位置最多分成几份（栈上的固定值不同就会分开） */
@@ -103,6 +137,18 @@ export class World {
   private lifted = 0;
   /** 走到过的解释器函数 */
   ran = new Set<t.Node>();
+  /** 这样读到的对象，原型是外面一层作用域 */
+  readonly chained = new Set<string>();
+  /** 能停的各处 → 在那里怎么认出是哪条指令；怎么也认不出的是 null */
+  readonly spotted = new Map<t.Node, Spotted | null>();
+  /** 各个分发的地方：指令指针、字节码怎么读 */
+  readAt(p: t.Node): { frame: VmFrame; pc: string; code: string | null; top: string } { const x = this.points.get(p)!; return { top: x.stack ? (x.stack.ptr !== null ? this.page(x.stack.ptr) : this.page(x.stack.arr) + '.length') : '', frame: x.frame, pc: this.page(x.pc), code: typeof x.code === 'string' ? this.page(x.code) : null }; }
+  /** 解释器函数里、分发的循环外面：走到那里时这条指令已经做完了。写在它里面的处理函数不算 */
+  after(x: t.Node, point: t.Node): boolean { const a = x.start ?? -1, b = x.end ?? -1; return t.isLoop(point) && x !== point && !(a >= (point.start ?? 0) && b <= (point.end ?? 0)) && this.unit.enclosingFunction(x) === this.unit.enclosingFunction(point); }
+  /** 从解释器里面看，这个名字指的是不是这个外层变量 */
+  sees(p: t.Node, v: Var): boolean { const r = this.unit.resolve(this.unit.scopeAround(p), v.name); return !!r && this.outside.get(r.scope.layout.id + ':' + r.slot) === v; }
+  /** 换回源码里的名字：几个解释器用同样的变量名时，识别阶段给它们编过号 */
+  page(path: string): string { const { root } = segs(path), h = this.ses.roots.get(root); return h ? h.layout.names[h.slot] + path.slice(root.length) : path; }
   /** 每个作用域的变量表：按「哪个函数、在字节码哪里、第几个」认同一个作用域 */
   private readonly tables = new Map<string, VarTable>();
   private fnIds = 0;
@@ -153,8 +199,9 @@ export class World {
       // 放着指令指针、栈的那个对象（vm、d）不是作用域：d[0][0][0] 里作用域是 d[0]
       const holders = [model.pc.x, k?.arr.x, k?.ptr.x].filter((x): x is string => !!x);
       const scopes = [...new Set(model.scopes.map((r) => { const p = trunk(r), rest = segs(r).rest; return holders.some((h) => h !== p && h.startsWith(p) && /^[.[]/.test(h.slice(p.length))) && rest.length ? p + (typeof rest[0] === 'number' ? '[' + rest[0] + ']' : '.' + rest[0]) : p; }))];
+      const home: any = t.isFunction(node) ? node : this.unit.enclosingFunction(node) ?? this.unit.ast.program;
       this.points.set(node, {
-        node, pc: model.pc.x, code: model.program.op === 'table' && typeof model.program.x === 'number' ? model.program.x : model.program.op === 'cell' ? String(model.program.x) : null, scopes,
+        node, frame: { start: home.start ?? 0, body: (t.isFunction(home) ? home.body.start : home.start) ?? 0, end: home.end ?? 0 }, pc: model.pc.x, code: model.program.op === 'table' && typeof model.program.x === 'number' ? model.program.x : model.program.op === 'cell' ? String(model.program.x) : null, scopes,
         soft: model.locals.filter((x) => !scopes.includes(x)),
         shared,
         inner: new Set([model.pc.x, k?.arr.x, k?.ptr.x, ...scopes].filter((x): x is string => !!x).map((x) => { const at = ses.roots.get(segs(x).root); return at ? at.layout.id + ':' + at.slot : ''; })),
@@ -435,6 +482,9 @@ class Lifter {
   private own = new Set<Var>();
   private tables = new Set<VarTable>();
   private blocks = new Map<number, Block>();
+  private steps = new Map<number, Step[]>();
+  private home: t.Node | null = null;
+  private codeAt: V = undefined;
   private alias = new Map<number, number>();
   private landings = new Map<Node, { id: number; ops: { r: Res; a: V[] }[]; vals: Map<string, V> }>();
   private ids = 0;
@@ -469,7 +519,7 @@ class Lifter {
   private readonly turns: string[] = [];
   private failed = 0;
   private reset(): void {
-    this.nodes = new Map(); this.count = new Map(); this.queue = []; this.blocks = new Map(); this.alias = new Map(); this.landings = new Map();
+    this.nodes = new Map(); this.count = new Map(); this.queue = []; this.steps = new Map(); this.nests.clear(); this.home = null; this.step = null; this.m.trail = null; this.blocks = new Map(); this.alias = new Map(); this.landings = new Map();
     this.incoming = new Map(); this.conflicts = [];
     this.params = new Map(); this.notes = new Set(); this.cells = new Set(); this.scopes = new Map(); this.own = new Set(); this.tables = new Set();
     this.passed = new Map(); this.again = new Set(); this.firstFns.clear(); this.cur = null;
@@ -487,15 +537,140 @@ class Lifter {
       this.cur = n.light ? n.src : n;
       const reads = n.reads, st = n.light ? n.ins : n.ins.clone();
       if (n.light) n.ins = null as any;
-      this.alias.set(n.block, this.emit(this.attach(this.walk(st)), reads));
+      // 记录只是顺带的：看不成就不记，翻译照旧
+      if (n.point && n.pc >= 0) try { this.watch(n, st); } catch (e) { if (!(e instanceof Fail)) throw e; }
+      const id = this.emit(this.attach(this.walk(st)), reads), step = this.step;
+      this.alias.set(n.block, id);
+      if (step) {
+        this.forked(); this.step = null; this.m.trail = null;
+        // 返回指令做完、在循环开头发现该结束了：这个位置不是指令，编号可能正好是别处的一条
+        if (n.point && step.through.every((x) => x === n.point!.node || this.w.after(x, n.point!.node))) { const b = this.blocks.get(id)!, l = this.steps.get(n.pc)!; b.last = -1; for (const r of b.ops) r.pc = -1; l.pop(); if (!l.length) this.steps.delete(n.pc); }
+      }
     }
     return entry;
   }
 
+  // ---- 停在一条指令上时要用的 ----
+  private step: Step | null = null;
+  /** 各个作用域怎么走得到：看作用域变量现在指着哪个对象（进出一层就换） */
+  private readonly nests = new Map<string, Held[]>();
+  private fixedAt: Held[] = [];
+  private slotsAt: { layout: Layout; slot: number; v: Res }[] = [];
+  private watch(n: Node, st: State): void {
+    const p = n.point!, depth = st.frames.length - 1, w = this.w, m = this.m, was = this.steps.get(n.pc);
+    if (was && was.length >= 8) return;
+    if (!this.home) { this.home = p.node; this.codeAt = typeof p.code === 'string' ? this.look(st, p.code) : undefined; this.fixedAt = this.given(st, p); }
+    const root = p.scopes.map((x) => { const v = this.look(st, x); return v instanceof Ref ? v.id : ''; }).join();
+    let nest = this.nests.get(root);
+    if (!nest) this.nests.set(root, nest = this.nested(st, p));
+    const held: Held[] = [], where: NonNullable<ReturnType<Lifter['locate']>>[] = [], real = (q: State, v: unknown): unknown => (v instanceof Ref ? m.h(q, v).res : v);
+    // 对象已经扔掉了的，就是不在原处
+    const now = (q: State, at: NonNullable<ReturnType<Lifter['locate']>>): unknown => { try { return real(q, this.read(q, at)); } catch (e) { if (e instanceof Fail) return NO; throw e; } };
+    const put = (path: string, at: ReturnType<Lifter['locate']>, deep: number, rel?: number): void => { const r = at && real(st, this.read(st, at)); if (!(r instanceof Res) || (r.op !== 'arg' && FREE.has(r.op))) return;
+      // 汇合处的变量抄到了别的格里：它自己可能已经变了
+      if (r.phi && r.from.slice(r.from.indexOf('|') + 1) !== (deep < 0 ? 's:' + path : 'stack#' + (at as { key: number }).key)) return;
+      held.push([w.page(path), r, deep, undefined, rel]); where.push(at!); };
+    for (const x of p.soft) put(x, this.locate(st, x), -1);
+    // 参数直接放在解释器的局部变量里的：程序可能把那一格改成别的，现在还是它才算
+    for (const { layout, slot, v } of this.slotsAt) { let e = st.top.env; while (e && m.h(st, e).layout !== layout) e = m.h(st, e).up; if (e && m.h(st, e).list![slot] === v) { held.push([layout.names[slot], v, -1]); where.push({ env: e, slot }); } }
+    // 只看栈顶上十几格（造大数组的会先压几千个）
+    const k = p.stack, arr = k && this.look(st, k.arr), h = arr instanceof Ref && st.heap.has(arr.id) ? m.h(st, arr) : null, top = (q: State, f: Frame): number => { try { if (k?.ptr) return Number(this.look(q, k.ptr, f)); const x = k && this.look(q, k.arr, f); return x instanceof Ref ? Number(m.lengthOf(m.h(q, x))) : NaN; } catch (e) { if (e instanceof Fail) return NaN; throw e; } }, sp = top(st, st.top);
+    if (k && h?.list) { const floor = h.floor ?? 0; let i = k.ptr === null ? h.list.length - 1 : Number(this.look(st, k.ptr)) + k.top; for (let d = 0; d < 16 && (i - floor) * k.dir >= 0 && i >= 0 && i < h.list.length; d++, i -= k.dir) put(k.arr, { ref: arr as Ref, key: i }, d, i - sp); }
+    const step: Step = this.step = { through: [], sure: -1, bad: null, held, tables: nest, fixed: this.fixedAt };
+    if (was) was.push(step); else this.steps.set(n.pc, [step]);
+    const pc = this.locate(st, p.pc);
+    // 解释器自己这一层的、它直接调用的那一层的（处理函数）；再往里是解码函数之类，没有用
+    let near = 0, calls = 0;
+    m.trail = (x, q) => {
+      const deep = q.frames.length - 1 - depth, list = step.through;
+      if (deep < 0 || deep > 1) return;
+      if (list.includes(x)) { (step.bad ??= new Set()).add(x); return; }
+      if (x.type === 'CallExpression' || x.type === 'NewExpression' ? ++calls > 16 : list.length >= 90) return;
+      if (deep && ++near > 12) return;
+      if (step.sure < 0 && acted(q)) step.sure = list.length;
+      list.push(x);
+      let s = w.spotted.get(x);
+      if (s === undefined) { try { s = this.spot(q, q.frames[depth], p, n.pc); if (s) s.shift = (top(q, q.frames[depth]) - sp) || 0; } catch (e) { if (!(e instanceof Fail)) throw e; s = null; } w.spotted.set(x, s); }
+      if (!s) return;
+      if (!pc || now(q, pc) !== n.pc + s.off) { (step.bad ??= new Set()).add(x); return; }
+      if (s.checks >= 8) return;
+      s.checks++;
+      held.forEach(([path, v, d], i) => { if (now(q, where[i]) !== v) { if (d < 0) s!.gone.add(path); else s!.lost |= 1 << d; } });
+    };
+  }
+  /** 从这里起，走哪边要看程序的值 */
+  private forked(): void { if (this.step && this.step.sure < 0) this.step.sure = this.step.through.length; }
+  /** 各个作用域（外面几层、装一个变量的小盒子也是）怎么走得到 */
+  private nested(st: State, p: Point): Held[] {
+    const m = this.m, out: Held[] = [], seen = new Set<number>(), chained = this.w.chained;
+    const go = (v: unknown, path: string, deep: number): void => {
+      if (!(v instanceof Ref) || seen.has(v.id) || deep > 6) return;
+      const h = m.h(st, v);
+      if (h.res || h.data || h.name || (h.cls !== 'arr' && h.cls !== 'obj')) return;
+      seen.add(v.id);
+      const skip = new Set<string>();
+      if (h.vars) out.push([path, h.vars, -1, skip]);
+      if (h.list) for (let i = 0; i < h.list.length; i++) if (h.list[i] instanceof Ref) { skip.add(String(i)); go(h.list[i], path + '[' + i + ']', deep + 1); }
+      if (h.props) for (const [k, x] of h.props) if (x instanceof Ref) { skip.add(k); go(x, path + member(k), deep + 1); }
+      // 一层层的作用域用原型链套着：里层没有的名字会读到外层去，各层分开读
+      if (h.proto instanceof Ref) { chained.add(path); go(h.proto, 'Object.getPrototypeOf(' + path + ')', deep + 1); }
+    };
+    for (const x of p.scopes) go(this.look(st, x), this.w.page(x), 0);
+    return out;
+  }
+  /** 刚进函数时：参数、参数表、this 放在哪（一个函数里只看一次） */
+  private given(st: State, p: Point): Held[] {
+    const m = this.m, out: Held[] = [], names = new Set<string>(), seen = new Set<number>(), shared = p.stack && this.look(st, p.stack.arr);
+    // 放在操作数栈上的：每条指令单独看（held）
+    if (shared instanceof Ref) seen.add(shared.id);
+    this.slotsAt = [];
+    const go = (v: unknown, path: string, deep: number): void => {
+      if (v instanceof Res) { if (v.op === 'arg' || v.op === 'this' || v.op === 'arguments') out.push([path, v, -1]); return; }
+      if (!(v instanceof Ref) || seen.has(v.id)) return;
+      const h = m.h(st, v);
+      if (h.isArgs || h.argsLike) { out.push([path, ALL_ARGS, -1]); return; }
+      if (h.res || h.data || h.name || (h.cls !== 'arr' && h.cls !== 'obj')) return;
+      seen.add(v.id);
+      if (deep > 3 || (h.list?.length ?? 0) > 200) return;
+      h.list?.forEach((x, i) => { if (typeof x === 'object' && x !== null) go(x, path + '[' + i + ']', deep + 1); });
+      if (h.props) for (const [k, x] of h.props) if (typeof x === 'object' && x !== null) go(x, path + member(k), deep + 1);
+    };
+    for (let e = st.top.env; e && st.heap.has(e); e = m.h(st, e).up) {
+      const h = m.h(st, e);
+      if (h.layout && h.list) for (let i = 0; i < h.layout.names.length; i++) { const name = h.layout.names[i]; if (names.has(name)) continue; names.add(name); const v = h.list[i]; if (v instanceof Res) { if (v.op === 'arg' || v.op === 'this') this.slotsAt.push({ layout: h.layout, slot: i, v }); } else go(v, name, 0); }
+    }
+    go(st.top.self, 'this', 0);
+    return out;
+  }
+  /** 在现在停着的地方怎么读指令指针和字节码。处理函数另写成一个函数的：从它自己看得见的变量里找 */
+  private spot(st: State, home: Frame, p: Point, pc: number): Spotted | null {
+    const at = this.locate(st, p.pc, home), v = at && this.read(st, at), c = typeof p.code === 'string' ? this.locate(st, p.code, home) : null;
+    if (!at || typeof v !== 'number') return null;
+    const rest = { off: v - pc, shift: 0, lost: 0, gone: new Set<string>(), checks: 0 };
+    if (st.top === home) return { pc: this.w.page(p.pc), code: typeof p.code === 'string' ? this.w.page(p.code) : null, ...rest };
+    const text = this.seenAs(st, at);
+    return text === null ? null : { pc: text, code: c && this.seenAs(st, c), ...rest };
+  }
+  /** 这一格从现在执行着的函数里怎么读 */
+  private seenAs(st: State, at: NonNullable<ReturnType<Lifter['locate']>>): string | null {
+    const m = this.m, names = new Set<string>(), key = 'ref' in at ? (typeof at.key === 'number' ? '[' + at.key + ']' : '.' + at.key) : '';
+    if ('ref' in at && st.top.self instanceof Ref && st.top.self.id === at.ref.id) return 'this' + key;
+    for (let e = st.top.env; e; e = m.h(st, e).up) {
+      const h = m.h(st, e), layout = h.layout;
+      if (!layout) continue;
+      for (let i = 0; i < layout.names.length; i++) {
+        const name = layout.names[i];
+        if (names.has(name)) continue;
+        names.add(name);
+        if ('env' in at ? at.env === e && at.slot === i : h.list?.[i] instanceof Ref && (h.list[i] as Ref).id === at.ref.id) return name + key;
+      }
+    }
+    return null;
+  }
   // ---- 状态里的东西 ----
   /** 变量路径（vm.stack、d[7]）在这份状态里是哪一格 */
-  private locate(st: State, path: string): { env: number; slot: number } | { ref: Ref; key: string | number } | null {
-    const { root, rest } = segs(path), m = this.m, f = st.top;
+  private locate(st: State, path: string, f: Frame = st.top): { env: number; slot: number } | { ref: Ref; key: string | number } | null {
+    const { root, rest } = segs(path), m = this.m;
     let at: { env: number; slot: number } | { ref: Ref; key: string | number } | null = null;
     let v: any;
     if (root === 'this') v = f.self;
@@ -529,7 +704,7 @@ class Lifter {
     const h = this.m.w(st, at.ref);
     if (typeof at.key === 'number' && h.cls === 'arr') { if (!h.list) { h.list = this.m.itemsOf(h); h.data = null; } h.list[at.key] = v; } else (h.props ??= new Map()).set(String(at.key), v);
   }
-  private look(st: State, path: string): any { const at = this.locate(st, path); return at ? this.read(st, at) : undefined; }
+  private look(st: State, path: string, f: Frame = st.top): any { const at = this.locate(st, path, f); return at ? this.read(st, at) : undefined; }
 
   /** 到了分发的地方，操作数栈、累加器里的值整理成统一的样子。at：哪个位置的哪一格 */
   private settle(st: State, v: any, at: string): V {
@@ -561,6 +736,7 @@ class Lifter {
     const w = m.w(st, r), keep = (x: V): boolean => { if (!(x instanceof Ref)) return false; const q = m.h(st, x); return !q.res && !q.name && (q.cls === 'glob' || q.isArgs || q.argsLike !== null || q.vars !== null || ((entering || q.boxOf !== null) && (q.cls === 'arr' || q.cls === 'obj'))); };
     if (!w.vars) {
       const table = w.vars = this.w.table(this.id, tag + '#' + count.n++);
+      this.nests.clear();
       this.tables.add(table);
       const moved: [string, V][] = [];
       if (w.cls === 'arr') { const l = m.itemsOf(w); w.data = null; w.list = l.map((x, i) => { if (keep(x)) return x; if (x !== undefined) moved.push([String(i), x]); else m.varAt(w, String(i), true); return undefined; }); } else for (const [k, x] of [...(w.props ?? [])]) if (!keep(x) && !(x !== undefined && isPrim(x) && !w.boxOf && !table.varying?.has(k))) { w.props!.delete(k); if (x !== undefined) moved.push([k, x]); else m.varAt(w, k, true); }
@@ -1068,6 +1244,7 @@ class Lifter {
         if (loops.length) { for (const l of loops) this.keyed.add(l); throw new Again('循环'); }
         // 一段里好几个条件：合上的地方也当成一个位置，不然每多一个路就多一倍
         if (depth >= 2 && s.n && this.joinOf(s.n)) { this.keyed.add(s.n); throw new Again('连着的条件'); }
+        this.forked();
         const before = piece({ k: 'ret', v: undefined }), b = st.clone();
         let failed = '';
         const side = (x: State, yes: boolean): Piece | null => {
@@ -1103,8 +1280,8 @@ class Lifter {
   }
   /** 在这里抛出异常，解释器把它送到哪：处理代码的位置；没有人接的是 null */
   private thrown(st: State): Stopped | null {
-    const m = this.m, exc = this.exc, was = this.caught, place = m.place, save = m.onEffect;
-    st.out = null; m.onEffect = null;
+    const m = this.m, exc = this.exc, was = this.caught, place = m.place, save = m.onEffect, trail = m.trail;
+    st.out = null; m.onEffect = null; m.trail = null;
     this.caught = exc;
     try {
       for (;;) {
@@ -1138,7 +1315,7 @@ class Lifter {
           return { p: null, pc: place, where: this.whereOf(st, null, place) + '!', st, ops, node: null, d: null };
         }
       }
-    } finally { this.caught = was; m.place = place; m.onEffect = save; }
+    } finally { this.caught = was; m.place = place; m.onEffect = save; m.trail = trail; }
   }
 
   /** 条件算不出来，但只有一边是程序真会走的 */
@@ -1277,12 +1454,14 @@ class Lifter {
     }
     return { to: n.block, moves };
   }
-  private emit(p: Piece, reads: Res[]): number {
+  /** side：条件的一边，字节码里没有单独的指令 */
+  private emit(p: Piece, reads: Res[], side = false): number {
     const id = ++this.ids, tail = p.tail;
     const b: Block = { id, ops: reads.length ? [...reads, ...p.ops] : p.ops, end: { k: 'ret', v: undefined }, handler: null, exc: null, pc: p.pc, free: p.exc === undefined, from: null };
+    if (side) b.last = -1;
     this.blocks.set(id, b);
     if (tail.k === 'to') b.end = { k: 'goto', to: this.edge(tail.at.node!, tail.at.d) };
-    else if (tail.k === 'if') b.end = { k: 'if', cond: tail.cond, yes: { to: this.emit(tail.yes, []), moves: [] }, no: { to: this.emit(tail.no, []), moves: [] } };
+    else if (tail.k === 'if') b.end = { k: 'if', cond: tail.cond, yes: { to: this.emit(tail.yes, [], true), moves: [] }, no: { to: this.emit(tail.no, [], true), moves: [] } };
     else b.end = { k: tail.k, v: tail.v };
     if (p.exc) b.handler = this.landing(p.exc);
     return id;
@@ -1379,6 +1558,10 @@ class Lifter {
     const preds = new Map<number, number[]>();
     for (const b of blocks.values()) for (const s of succ(b)) { const l = preds.get(s); if (l) l.push(b.id); else preds.set(s, [b.id]); }
     this.regions(blocks, entry, preds, succ);
+    for (const b of blocks.values()) b.cells = b.last === undefined && b.pc >= 0 ? [b.pc] : [];
+    const cells = [...this.steps.keys()].sort((a, b) => a - b), after = new Map(cells.map((c, i) => [c, cells[i + 1]])), jumps = new Set<number>(), falls = new Set<number>(), away = new Set<number>();
+    for (const b of blocks.values()) for (const s of succ(b)) { const n = blocks.get(s)!; if (n.pc === after.get(b.pc)) falls.add(b.pc); else if (n.pc !== b.pc) { jumps.add(n.pc); away.add(b.pc); } }
+    for (const c of away) falls.delete(c);
     // 一条路接着一条路的，连成一块
     for (const b of [...blocks.values()]) {
       if (!blocks.has(b.id)) continue;
@@ -1386,11 +1569,13 @@ class Lifter {
         const n = blocks.get(b.end.to.to)!;
         if (n === b || n.exc || n.id === entry || (preds.get(n.id)?.length ?? 0) !== 1 || (n.handler !== b.handler && !n.free && !b.free)) break;
         if (b.free) { b.handler = n.handler; b.free = n.free; }
-        b.ops = [...b.ops, ...n.ops]; b.end = n.end;
+        b.ops = [...b.ops, ...n.ops]; b.end = n.end; b.cells!.push(...n.cells!);
         for (const s of succ(n)) { const l = preds.get(s)!; l[l.indexOf(n.id)] = b.id; }
         blocks.delete(n.id);
       }
     }
+    // 块的末尾（跳转的条件、返回、边上的赋值）从最后一个运算后面的那条指令算起：压一个常数再返回，就是压常数那条
+    for (const b of blocks.values()) { const pcs = new Set(b.ops.map((r) => r.pc)); let i = b.cells!.length; while (i > 0 && !pcs.has(b.cells![i - 1])) i--; b.last = b.cells![i] ?? b.cells![b.cells!.length - 1] ?? -1; }
     // 按字节码的先后重新编号
     const order = [...blocks.values()].sort((a, b) => a.pc - b.pc || a.id - b.id), num = new Map(order.map((b, i) => [b.id, i]));
     for (const b of order) { if (b.end.k === 'goto') b.end.to.to = num.get(b.end.to.to)!; else if (b.end.k === 'if') { b.end.yes.to = num.get(b.end.yes.to)!; b.end.no.to = num.get(b.end.no.to)!; } if (b.handler !== null) b.handler = num.get(b.handler)!; }
@@ -1421,7 +1606,7 @@ class Lifter {
       const late = (k: string): boolean => /^\d+$/.test(k) && Number(k) >= ARGS, held = [...this.tables].filter((x) => [...this.params.values()].some((v) => v.table === x)), far = new Set(held.flatMap((x) => [...x].filter(([k]) => late(k)).map(([, v]) => v)));
       if ([...this.missed].some((k) => k >= ARGS) || held.some((x) => [...(x.misses ?? [])].some((k) => late(k) && !x.has(k))) || (far.size && wanted({ func, inner } as Lifted, far).size)) { this.args = MANY_ARGS; if (this.who) this.w.many.add(this.who); throw new Again('参数不止 ' + ARGS + ' 个'); }
     }
-    return { func, params: this.params, inner, caps: new Map(), reads: [], need: new Set(), scopes: this.scopes, cells: this.cells, notes: this.notes, tables: this.tables, own: this.own, aliased: this.aliased, entry: this.entryPc, cyclic: cyclic(func) };
+    return { steps: this.steps, jumps, falls, point: this.home, code: this.codeAt, func, params: this.params, inner, caps: new Map(), reads: [], need: new Set(), scopes: this.scopes, cells: this.cells, notes: this.notes, tables: this.tables, own: this.own, aliased: this.aliased, entry: this.entryPc, cyclic: cyclic(func) };
   }
   /**
    * 没有会抛异常的运算的块，在不在 try 里都一样：怎么好写怎么放。一个 try 里会抛的那些块找到共同的入口，

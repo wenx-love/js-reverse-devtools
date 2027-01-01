@@ -14,6 +14,7 @@
 import type { CaptureTransport } from './capture-types.js';
 import type { RuntimeValue } from './capture-types.js';
 import { FN_SOURCE_MAX } from './capture-types.js';
+import { type VmStopAsk, frameOf, readAll } from './vm-stops.js';
 
 const NOT_PAUSED = '当前没有处于暂停状态的调用栈（未收到用户断点暂停，或执行已恢复）';
 /** 请求指明的暂停已经结束（继续执行了，或已经停在下一处断点）：按帧序号会取到另一次暂停的帧，所以拒绝 */
@@ -90,6 +91,9 @@ export interface ManualScopeInfo {
   truncated?: boolean;
   skipped?: string;
 }
+
+/** 停在翻出来的代码上：是哪一行（第几份 VmStopAsk），变量此刻的值 */
+export type VmStopRead = { success: true; index: number; pauseId: number; scope: ManualScopeInfo } | { success: false; error: string };
 
 /** M 行：从暂停帧里某个函数的闭包读取私有缓存的结果（只读，不执行页面代码） */
 export interface ClosureCacheResult {
@@ -402,6 +406,27 @@ export class ManualCapture {
       scopes.push(info);
     }
     return { success: true, frameIndex, functionName: frame.functionName || '(anonymous)', scopes };
+  }
+
+  /**
+   * 2027-01-02 停在翻出来的代码上，或者停在它调用的别的函数里（vm-stops.ts）：先看是哪一份（解释器在调用栈上、条件成立的），再读它要的变量。
+   * 一次读完，和读作用域一样记下对象的句柄（点开看完整的）。全程 throwOnSideEffect
+   */
+  async readTranslated(asks: VmStopAsk[]): Promise<VmStopRead> {
+    const seq = this.pauseSeq, frames = this.pausedFrames;
+    if (!frames) return { success: false, error: NOT_PAUSED };
+    const on = asks.map((ask, index) => ({ ask, index, n: frameOf(frames, ask.frame) })).filter((x) => x.n >= 0).sort((a, b) => a.n - b.n);
+    if (!on.length) return { success: false, error: '调用栈上没有找到解释器' };
+    let pick = on[0];
+    for (const x of on.length > 1 ? on : []) {
+      const r = x.ask.test ? await this.send('Debugger.evaluateOnCallFrame', { callFrameId: frames[0].callFrameId, expression: '!!(' + x.ask.test + ')', silent: true, throwOnSideEffect: true, returnByValue: true }).catch(() => null) : { result: { value: true } };
+      if (r?.result?.value === true && !r.exceptionDetails) { pick = x; break; }
+    }
+    const { ask, index, n } = pick;
+    const r = await this.send('Debugger.evaluateOnCallFrame', { callFrameId: frames[n].callFrameId, expression: readAll(ask.vars), silent: true, throwOnSideEffect: true });
+    if (r?.exceptionDetails || !r?.result?.objectId) return { success: false, error: String(r?.exceptionDetails?.exception?.description ?? r?.exceptionDetails?.text ?? '读不到变量').split('\n')[0].slice(0, 200) };
+    const scope: ManualScopeInfo = { type: 'local', ...(await this.readObject(r.result.objectId, true)) };
+    return this.pauseSeq === seq ? { success: true, index, pauseId: seq, scope } : { success: false, error: PAUSE_CHANGED };
   }
 
   /**

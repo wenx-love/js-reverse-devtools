@@ -24,7 +24,8 @@ export type Op =
   | 'forin' | 'nextin' | 'forof' | 'nextof' | 'loop' | 'join';
 
 /** 一条小指令。a、b 是它的参数，n 是对应的源码节点（报错、定位用） */
-export interface Ins { o: Op; a: any; b: any; n: t.Node | null }
+/** s：执行到这里时，页面里能停在哪个节点上（一条语句的开头、一次调用），见 vm-places.ts */
+export interface Ins { o: Op; a: any; b: any; n: t.Node | null; s: t.Node | null }
 
 /** 运行时一份变量表的布局：名字按位置排；up 是外面一层 */
 export interface Layout { id: number; names: string[]; up: Layout | null; node: t.Node; /** 各格是哪个作用域节点声明的（几个块共用一份时各不相同） */ at: t.Node[] }
@@ -310,7 +311,7 @@ class Compiler {
       this.hoist(fn.body.body);
       for (const s of fn.body.body) this.stmt(s);
       this.e('const', undefined);
-    } else this.expr(fn.body);
+    } else { this.expr(fn.body); if (this.ins[body]) this.ins[body].s = fn.body; }
     this.e('ret');
     return { id: this.id, node: fn, name: nameOfFn(fn), ins: this.ins, layout, params: fn.params.length, arrow: t.isArrowFunctionExpression(fn), strict: this.unit.strict(fn), loops: this.loops, body };
   }
@@ -322,7 +323,7 @@ class Compiler {
   }
 
   // ---- 发指令、跳转 ----
-  private e(o: Op, a: any = undefined, b: any = undefined, n: t.Node | null = null): number { this.ins.push({ o, a, b, n }); return this.ins.length - 1; }
+  private e(o: Op, a: any = undefined, b: any = undefined, n: t.Node | null = null): number { this.ins.push({ o, a, b, n, s: o === 'call' || o === 'callv' || o === 'new' || o === 'newv' ? n : null }); return this.ins.length - 1; }
   private jump(o: Op, n: t.Node | null = null): Jump { return { at: this.e(o, -1, undefined, n) }; }
   private land(...js: Jump[]): void { for (const j of js) this.ins[j.at].a = this.ins.length; }
   private here(): number { return this.ins.length; }
@@ -386,6 +387,15 @@ class Compiler {
 
   // ---- 语句 ----
   private stmt(s: t.Statement): void {
+    const at = this.ins.length;
+    this.state(s);
+    // 最里面那条：块、标签自己停不住。循环的记在条件上（loop 是转回开头时也要经过的）
+    let k = at;
+    while (this.ins[k]?.o === 'loop') k++;
+    const i = this.ins[k];
+    if (i && (i.s === null || !t.isStatement(i.s))) i.s = s;
+  }
+  private state(s: t.Statement): void {
     const labels = this.pending;
     this.pending = [];
     switch (s.type) {

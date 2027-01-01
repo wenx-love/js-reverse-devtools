@@ -37,6 +37,7 @@ import { applyReportFilter, renderReportWindow, wireReportScroll, wireReportFilt
 import { clearLocate, openInSources } from './panel/locate.js';
 import { TIP_POS_KEY, hideSelTip, selTip, selectionOriginalRange } from './panel/selection.js';
 import { constPop, constRow, constValuesByUrl, decorateInline, inlineItemsOfTd } from './panel/inline-values.js';
+import { stopValues } from './panel/value-text.js';
 import { minConfidence, resolveSelectedRuntimeScript, wireConfidenceSelect } from './panel/runtime-script.js';
 import { clearPauseRows, pauseDebug, pauseLog, pauseResizeObserver, pendingPauseScroll, trackUserInput } from './panel/pause-rows.js';
 import { renderCodeWithLineNumbers, watchWordSelection } from './panel/code-panes.js';
@@ -174,7 +175,7 @@ document.body.appendChild(constPop);
 constPop.addEventListener('mousedown', (e) => e.stopPropagation());
 document.addEventListener('mousedown', () => { constPop.hidden = true; });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') constPop.hidden = true; });
-for (const pre of [codeOriginal, codeRecovered]) {
+for (const pre of [codeOriginal, codeRecovered, codeBytecode]) {
   // 按在黄色说明上不移动光标、不开始选中
   pre.addEventListener('mousedown', (e: MouseEvent) => { if ((e.target as Element | null)?.closest?.('.inl')) e.preventDefault(); });
   pre.addEventListener('click', (e: MouseEvent) => {
@@ -294,6 +295,7 @@ formatRespBox?.addEventListener('change', () => respDone.clear());
 pauseResizeObserver.observe(codeOriginal);
 pauseResizeObserver.observe(codeRecovered);
 pauseResizeObserver.observe(codeMapped);
+pauseResizeObserver.observe(codeBytecode);
 trackUserInput();
 watchWordSelection();
 (globalThis as any).__obAlignToSearch = alignToSearch;
@@ -381,6 +383,7 @@ setupResize(resizePanels, () => panelOriginal, 'flex', 100, 2000, panelRecovered
 codeOriginal.addEventListener('contextmenu', handleContextMenu);
 codeRecovered.addEventListener('contextmenu', handleContextMenu);
 codeMapped.addEventListener('contextmenu', handleContextMenu);
+codeBytecode.addEventListener('contextmenu', handleContextMenu);
 wireMappedView();
 wireBytecode();
 ctxBpSet.addEventListener('click', () => { contextMenu.classList.remove('visible'); void setBreakpointAtLine(ctxPane, ctxBpLine); });
@@ -547,8 +550,7 @@ session.manualPanel = initManualPanel({
   setGlobalValues: (url, list, gone) => recordGlobalValues(url, list, gone),
   // 断点时两栏行尾显示变量此刻的值
   showPauseValues: (url, info) => {
-    session.inlinePause = { url, start: info.start, end: info.end, nested: info.nested, map: new Map(info.values.map((v) => [v.name, v.text])), full: new Map(info.values.map((v) => [v.name, v.full ?? v.text])),
-      refs: new Map(info.values.filter((v) => v.objectId && typeof v.pauseId === 'number').map((v) => [v.name, { objectId: v.objectId!, pauseId: v.pauseId! }])) };
+    session.inlinePause = { url, start: info.start, end: info.end, nested: info.nested, ...stopValues(info.values) };
     pauseLog('inline values: ' + info.values.length);
     decorateInline();
   },

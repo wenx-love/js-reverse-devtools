@@ -3,7 +3,7 @@
  */
 import { challengeFacts, type ChallengeFacts } from '../../../core/challenge-page.js';
 import type { DebuggerPanelMessage, DebuggerPausedInfo, PanelCommand } from '../../debugger/types.js';
-import { IDLE_GAP_MS, PING_INTERVAL_MS, PING_TIMEOUT_MS, btnRtConnect, btnRtDisconnect, btnRtResume, inspectedTabId, rtDebuggerEl, rtFunctionEl, rtLocationEl, rtPauseEl, rtRuntimeEl, rtScriptIdEl } from './dom.js';
+import { IDLE_GAP_MS, PING_INTERVAL_MS, PING_TIMEOUT_MS, btnRtConnect, btnRtDisconnect, btnRtResume, codeBytecode, inspectedTabId, rtDebuggerEl, rtFunctionEl, rtLocationEl, rtPauseEl, rtRuntimeEl, rtScriptIdEl } from './dom.js';
 import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
@@ -16,7 +16,7 @@ import { bpPending, bpRequest, bpsOnPaneLine, markBreakpointRows, userBreakpoint
 import { isPauseScript, pauseLog } from './pause-rows.js';
 import { callRec, hooksAsks } from './recording-store.js';
 import { type ChallengePage, challengePages, challengeScripts, onRoundPage, onRoundStage2, riverDoc, riverPages, riverTag, roundBundles } from './rounds.js';
-import { revealPause } from './jump.js';
+import { notePause, revealPause } from './jump.js';
 import { challengeBefore, listChallengeScripts, onSetCookie, reqCatOf, reqRowOf, requests } from './requests.js';
 import { handleScriptDiscovered, onScriptSourceResponse } from './page-scripts.js';
 import { selEvalPauseChanged } from './hover-value.js';
@@ -30,6 +30,7 @@ import { offerSourceMap } from './mapped-view.js';
 import { onSocketMessages, onSocketState } from './messages.js';
 
 export async function removeBreakpointsAtLine(pre: HTMLPreElement | null, ln: number): Promise<void> {
+  if (pre === codeBytecode) return session.bytecode?.removeStop(ln);
   const sc = session.activeScript;
   if (!pre || !sc || ln < 0) return;
   const list = bpsOnPaneLine(pre, sc, ln);
@@ -284,7 +285,10 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       updateRtPauseUI(ev.info);
       // 2026-12-05 用户：「第二个断点过了好一会才有紫色高亮」。收到暂停就先标出断点行、跳过去；分析完、右栏重算之后会再标一次
       { const top = ev.info?.callFrames?.[0]; if (top?.location?.scriptId) carryOn(String(top.location.scriptId));
-        if (top?.location?.scriptId) revealPause({ scriptId: String(top.location.scriptId), location: { lineNumber: top.location.lineNumber ?? 0, columnNumber: top.location.columnNumber ?? 0 } }, true);
+        const frame = { scriptId: String(top?.location?.scriptId ?? ''), location: { lineNumber: top?.location?.lineNumber ?? 0, columnNumber: top?.location?.columnNumber ?? 0 } }, own = session.bytecode?.paused(ev.info);
+        // 停在翻出来的代码的断点上：那边自己显示。解释器这一处只记下，不跳过去、不分析
+        if (own) { notePause(frame); session.manualPanel?.onPausedElsewhere(own); selEvalPauseChanged(); break; }
+        if (frame.scriptId) revealPause(frame, true);
         const live = top && discoveredScripts.get(String(top.location?.scriptId ?? '')), sc = session.activeScript;
         if (live?.source && sc && isPauseScript(sc)) viewForPause(sc, { scriptId: live.scriptId, source: live.source, url: live.url, startLine: live.startLine, startColumn: live.startColumn }); }
       session.manualPanel?.onPaused(ev.info);
@@ -308,6 +312,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       btnRtResume.hidden = true;
       updateRtStatusUI();
       rtLog('event', '▶ 执行已恢复');
+      session.bytecode?.resumed();
       session.manualPanel?.onResumed();
       selEvalPauseChanged();
       // 停下时还没执行到的赋值，继续以后才有值
@@ -374,6 +379,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       if (flood && !scriptFloodClosed) flood.hidden = false;
       for (const id of ['antidebug-banner', 'antidebug-hold']) { const b = document.getElementById(id); if (b) b.hidden = true; }
       if (userBreakpoints.length) { userBreakpoints.length = 0; markBreakpointRows(session.activeScript); }
+      session.bytecode?.stopsLost();
       break;
     }
 

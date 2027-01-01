@@ -130,20 +130,26 @@ function rejumpAfterFormat(sc: Script): void {
 // 只有切到那一页才看得到；放到标签栏右边、展开收起按钮前面，哪一页都能点，面板收起时也在
 export const manBack = document.createElement('button');
 export function updateBackToPause(): void { manBack.hidden = !session.pauseMark; }
-/** 断点命中并分析完后调用：把帧位置（资源坐标）换成原文偏移，两栏跳过去 */
-/** early：刚收到暂停时先标一次（分析完还会再来一次，说明的话留到那时再写） */
-export function revealPause(frame: { scriptId: string; location: { lineNumber: number; columnNumber: number } }, early = false): void {
+/** 记下停在哪个脚本的哪里（帧位置是资源坐标，换成原文偏移）；脚本不认识、位置对不上的不记，返回 false */
+export function notePause(frame: { scriptId: string; location: { lineNumber: number; columnNumber: number } }): boolean {
   const script = discoveredScripts.get(frame.scriptId);
-  if (!script || !script.source) { session.pauseMark = null; clearPauseRows(); return; }
+  session.pauseMark = null;
+  if (!script || !script.source) return false;
   // 内联脚本的帧位置相对整个文档：减去脚本起点
   const sl = script.startLine ?? 0;
   const sc = script.startColumn ?? 0;
   const line = frame.location.lineNumber - sl;
   const col = frame.location.lineNumber === sl ? frame.location.columnNumber - sc : frame.location.columnNumber;
   const starts = lineStartOffsets(script.source);
-  if (line < 0 || line >= starts.length || col < 0) { session.pauseMark = null; clearPauseRows(); return; }
+  if (line < 0 || line >= starts.length || col < 0) return false;
   session.pauseMark = { url: script.url, source: script.source, offset: starts[line] + col };
   updateBackToPause();
+  return true;
+}
+/** 断点命中并分析完后调用：两栏跳过去 */
+/** early：刚收到暂停时先标一次（分析完还会再来一次，说明的话留到那时再写） */
+export function revealPause(frame: { scriptId: string; location: { lineNumber: number; columnNumber: number } }, early = false): void {
+  if (!notePause(frame)) { clearPauseRows(); return; }
   pauseLog('reveal: Lh=' + codeOriginal.clientHeight + ' Rh=' + codeRecovered.clientHeight);
   // 搜索框开着时（用户正在看搜索结果）：只标出断点行，不自动跳过去，以免分析结束的那一刻把画面从搜索结果拉走
   const searching = !!document.querySelector('.code-panel.searching');

@@ -23,7 +23,7 @@ export function clearPauseRows(): void {
   }
 }
 /** 标出某一栏的第 lineIdx 行；scroll 时把它滚到这一栏的中间 */
-function markPauseRow(pre: HTMLPreElement, lineIdx: number, scroll: boolean | 'soft'): boolean {
+export function markPauseRow(pre: HTMLPreElement, lineIdx: number, scroll: boolean | 'soft'): boolean {
   if (lineIdx < 0) return false;
   revealLine(pre, lineIdx);
   const row = paneRow(pre, lineIdx);
