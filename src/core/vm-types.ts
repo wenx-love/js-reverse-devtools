@@ -140,6 +140,8 @@ export interface VmOp {
   onValue: boolean;
   /** 对程序的值做的运算：运算符 */
   calc: string | null;
+  /** 调用的是程序给的函数（栈上、寄存器里取出来的） */
+  callsValue: boolean;
   leaves: Leaf[];
 }
 
@@ -158,6 +160,8 @@ export interface VmModel {
   /** 用操作数当下标：只读的（常量表）、会写的（寄存器、变量） */
   consts: string[];
   regs: string[];
+  /** 程序的变量放在哪：regs，加上按名字存的作用域对象 */
+  scopes: string[];
   /** 存着程序自己的值的解释器变量（寄存器写成局部变量的） */
   locals: string[];
   /** 处理代码自己的临时变量：没有哪条指令用到它原来的值 */
@@ -165,5 +169,5 @@ export interface VmModel {
 }
 
 /** 各项计数：认定、说明依据用 */
-export interface VmFacts { ops: number; understood: number; calcs: number; toOperand: number; onValue: number; stackOps: number; regOps: number; operands: number }
+export interface VmFacts { ops: number; understood: number; calcs: number; toOperand: number; onValue: number; stackOps: number; regOps: number; operands: number; /** 几条调用程序给的函数 */ calls: number }
 export interface Found { site: Site; model: VmModel; facts: VmFacts; level: 'high' | 'medium' | null }

@@ -41,13 +41,16 @@ export interface ReadableRename {
 }
 
 const OBF = /^(?:[A-Za-z]\d*_)?_0x[0-9a-fA-F]{2,}$/;
+/** 这一次只改这些名字（从字节码翻出来的代码里随手编的 v12、a3）；null：改 _0x… 形状的 */
+let only: ReadonlySet<string> | null = null;
+const obf = (name: string): boolean => (only ? only.has(name) : OBF.test(name));
 const RESERVED = new Set(('break case catch class const continue debugger default delete do else enum export extends false finally for function if import in ' +
   'instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private ' +
   'protected public await arguments eval undefined NaN Infinity').split(' '));
 const ITER_METHODS = new Set(['forEach', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'flatMap', 'findLast', 'findLastIndex']);
 
 const lowerFirst = (s: string): string => (s ? s[0].toLowerCase() + s.slice(1) : s);
-const readable = (s: string | undefined | null): s is string => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !OBF.test(s) && !/^_0x/.test(s);
+const readable = (s: string | undefined | null): s is string => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !obf(s) && !/^_0x/.test(s);
 const lastName = (n: t.Node | null | undefined): string | null => {
   if (!n) return null;
   if (t.isIdentifier(n)) return n.name;
@@ -526,13 +529,30 @@ function renameBinding(b: Binding, from: string, to: string): void {
   scope.bindings[to] = b;
 }
 
-export function applyReadableNames(ast: File, opts: { observedKeys?: (derivedStart: number) => Set<string> | undefined } = {}): ReadableRename[] {
-  observedKeysAt = opts.observedKeys ?? null;
-  try { return applyReadableNamesNow(ast); } finally { observedKeysAt = null; }
+const COUNTERS = ['i', 'j', 'k'];
+/** 循环里数数的变量：for 的第三段里、或者循环条件用到它而循环体里 ++ / -- / += 常数。参数不算 */
+function isCounter(b: Binding): boolean {
+  if ((b.kind as string) === 'param') return false;
+  return b.constantViolations.some((v) => {
+    if (!v.isUpdateExpression() && !(v.isAssignmentExpression() && (v.node.operator === '+=' || v.node.operator === '-=') && t.isNumericLiteral(v.node.right))) return false;
+    const loop = v.findParent((p) => p.isLoop() || p.isFunction()) as NodePath<t.Loop> | null, test = loop?.isLoop() ? (loop.node as t.ForStatement).test : null;
+    // 沿着父节点找，不看位置：刚造出来的语法树没有位置
+    return !!test && b.referencePaths.some((r) => !!r.find((p) => p.node === test));
+  });
 }
 
-function applyReadableNamesNow(ast: File): ReadableRename[] {
-  if (!someNode(ast, (n) => n.type === 'Identifier' && OBF.test(n.name))) return [];
+/**
+ * 从字节码翻出来的代码用这两个，还原视图不开，名字照旧。counters：循环里数数的变量叫 i、j、k；
+ * only：只改这些名字，脚本原来的那部分不动（里面的 _0x… 也不动：左栏的原文要对得上）
+ */
+export function applyReadableNames(ast: File, opts: { observedKeys?: (derivedStart: number) => Set<string> | undefined; counters?: boolean; only?: ReadonlySet<string> } = {}): ReadableRename[] {
+  observedKeysAt = opts.observedKeys ?? null;
+  only = opts.only ?? null;
+  try { return applyReadableNamesNow(ast, !!opts.counters); } finally { observedKeysAt = null; only = null; }
+}
+
+function applyReadableNamesNow(ast: File, counters: boolean): ReadableRename[] {
+  if (!someNode(ast, (n) => n.type === 'Identifier' && obf(n.name))) return [];
   freshScopes(ast);
   // 含直接 eval / with 的函数（含外层）：里面的名字可能被按字符串引用，不改
   const dynamicFns = new Set<t.Node>();
@@ -567,7 +587,7 @@ function applyReadableNamesNow(ast: File): ReadableRename[] {
       seenScopes.add(p.scope);
       scopes.push(p.scope);
       for (const name of Object.keys(p.scope.bindings)) {
-        if (OBF.test(name)) continue;
+        if (obf(name)) continue;
         const l = keptNames.get(name);
         if (l) l.push(p.scope.block); else keptNames.set(name, [p.scope.block]);
       }
@@ -595,8 +615,8 @@ function applyReadableNamesNow(ast: File): ReadableRename[] {
     if (!fnBlock || dynamicFns.has(fnBlock)) continue;
     const pinned = evalNames.get(fnBlock);
     for (const [name, b] of Object.entries((scope as any).bindings as Record<string, Binding>)) {
-      if (!OBF.test(name) || b.identifier.name !== name || pinned?.has(name)) continue;
-      const base = hintFor(b);
+      if (!obf(name) || b.identifier.name !== name || pinned?.has(name)) continue;
+      const base = counters && isCounter(b) ? COUNTERS.find((c) => firstFree(scope, c) === 1 && usable(c, b, freeNames, keptNames) && !pinned?.has(c)) ?? 'i' : hintFor(b);
       let k = firstFree(scope, base), candidate = nameAt(base, k);
       while (!usable(candidate, b, freeNames, keptNames) || pinned?.has(candidate)) candidate = nameAt(base, ++k);
       const derivedStart = typeof b.identifier.start === 'number' ? b.identifier.start : null;

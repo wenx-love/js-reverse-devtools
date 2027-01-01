@@ -6,7 +6,7 @@
  */
 import * as t from '@babel/types';
 import { Fail, PURE_CALLS, Ref, Res, isPrim, calc, type H, type Machine, type Prim, type State, type V } from './vm-machine.js';
-import { Probe, Session, show, sites, type Leaf, type Site } from './vm-find.js';
+import { CUT, PAUSE, Probe, STEPS, Session, show, sites, smallSites, type Leaf, type Site } from './vm-find.js';
 import { Unsupported } from './vm-code.js';
 import type { Found, VmFacts, VmModel, VmOp, VmOpKind, VmStack } from './vm-types.js';
 export type { Found, VmFacts, VmModel, VmOp, VmStack } from './vm-types.js';
@@ -84,7 +84,10 @@ function rawOf(r: Res, arrs: ReadonlySet<V>, m: Machine): Res | null {
   return null;
 }
 
-export function modelOf(probe: Probe, first: Res): VmModel | null {
+/** 对程序的值不做运算，不往操作数给的位置跳，也不调用程序给的函数 */
+const idle = (f: VmFacts): boolean => !f.calcs && !f.toOperand && !f.calls;
+/** sure：已经知道是解释器的，直接细看。dull：看了一部分就知道不是，没有看完 */
+export function modelOf(probe: Probe, first: Res, sure = true, dull: { yes: boolean } = { yes: false }): VmModel | null {
   const m = probe.m;
   let sel = first;
   // 字节码和指针：选择值里「按指针取的一格」
@@ -108,10 +111,36 @@ export function modelOf(probe: Probe, first: Res): VmModel | null {
   sel = probe.selector() ?? sel;
   probe.setSelector(sel);
   const middle = (l: Leaf[]): number => { const s = l.map(effects).sort((a, b) => a - b); return s[s.length >> 1] ?? 0; };
-  const leaves = probe.leaves(1500, (l) => middle(l) > MAX_STEPS);
+  const around = { probe, sel, program, pc, lo, cell: hi - lo + 1, arrs };
+  /**
+   * 走了很多步还没走完的，看看走过的这些像不像。词法分析器、解码器的一条分支有几百条岔路，不用都看完。
+   * 三样都没有的停：对程序的值做运算、往操作数给的位置跳、调用程序给的函数。走过的里面没有，再从后面的分支看起、每条只看一两条路，
+   * 凑够十几条指令还是没有才停（有的解释器前面一大排都是取数、存数）。第一次问得早，栈和寄存器也没有碰过才停；
+   * 第三次问的时候一条指令就走了上万步，不等看够十几条。分支不到 16 个的不可能是虚拟机，也停
+   */
+  const hopeless = (l: Leaf[], round: 1 | 2 | 3, branches: number): boolean => {
+    const word = m.isWord, judge = (x: Leaf[]): VmFacts => { const f = factsOf(derive(x.filter((y) => !y.cut), around)); m.isWord = word; return f; };
+    if (l.length && branches < 16 && (probe.site.kind === 'table' || (probe.site.kind === 'switch' && l.every((x) => x.picks.length < 2)))) return true;
+    let f = judge(l);
+    const moved = (): boolean => f.stackOps + f.regOps > 0 && (round === 1 || program.op === 'table');
+    if (!idle(f) || moved()) return false;
+    const all = [...l, ...probe.leaves(null, PAUSE)];
+    if (round < 3 && new Set(all.map((x) => x.node)).size < 12) return false;
+    f = judge(all);
+    return idle(f) && !moved();
+  };
+  const leaves = probe.leaves((l, round, branches) => (dull.yes = round ? !sure && hopeless(l, round, branches) : middle(l) > MAX_STEPS));
+  if (dull.yes) return null;
   // 每个分支里是一大段业务代码的（平坦化、reducer），不是一条条指令：真虚拟机一条指令就几步
   if (middle(leaves) > MAX_STEPS) return null;
+  return derive(leaves, around);
+}
 
+/** 从走完的各条路推出来的表 */
+function derive(leaves: Leaf[], { probe, sel, program, pc, lo, cell, arrs: first }: { probe: Probe; sel: Res; program: Res; pc: Res; lo: number; cell: number; arrs: ReadonlySet<V> }): VmModel {
+  const m = probe.m, arrs = new Set(first);
+  // 后面还会加上另外的操作数流，机器要跟着认
+  m.isWord = (r) => rawOf(r, arrs, m) !== null;
   const seen: Seen[] = leaves.map((leaf) => {
     const writes: Seen['writes'] = [], changed: Seen['changed'] = [], all: Res[] = [], vis = new Set<number>();
     for (const { cell, h } of m.exts(leaf.st)) { const last = new Map<string, { key: V; v: V }>(); for (const [k, v] of h.map ?? []) last.set(isPrim(k) ? 'p' + String(k) : 'r' + (k as Res).id, { key: k, v }); for (const w of last.values()) if (!isPrim(w.key)) writes.push({ arr: cell, ...w }); }
@@ -137,19 +166,28 @@ export function modelOf(probe: Probe, first: Res): VmModel | null {
     // 只在自己的新值里出现的（x = x + 1），不算有人用
     for (const x of s.changed) reach(x.v, m, st, new Set(), (r) => { if (r.op === 'cell' && r !== x.c) used.add(r); });
   }
+  // 有的指令没有走完：不知道它用到了什么，临时变量说不准。步数用完了的，有的指令一条路都没走，只读的表也说不准
+  const short = leaves.some((l) => l.cut), blind = leaves.some((l) => l.cut && l.why === CUT.steps);
   const temps = new Set<string>();
-  for (const s of seen) s.changed = s.changed.filter((x) => { const keep = !x.own || used.has(x.c) || x.c === pc; if (!keep) temps.add(x.c.x); return keep; });
+  // 处理代码写成一个个函数的：临时变量声明在外面，几个处理函数共用
+  const mine = (c: Res): boolean => { const l = probe.ses.locs.get(c.id); return !!l && 'env' in l && m.base.get(l.env)?.layout === probe.code.layout; };
+  for (const s of seen) s.changed = s.changed.filter((x) => { const keep = short || !x.own || used.has(x.c) || x.c === pc; if (!keep || (!used.has(x.c) && x.c !== pc && mine(x.c))) temps.add(x.c.x); return keep; });
 
   const stack = findStack(probe, seen, program, pc);
   const streams = findStreams(probe, seen, program, pc, stack);
   for (const x of streams) arrs.add(x.arr);
-  const ctx: Ctx = { common: new Set(), arrs, streams, probe, m, sel, program, pc, lo, cell: hi - lo + 1, stack, consts: new Set(), regs: new Set(), locals: new Set() };
-  // 操作数当下标的数组：写过的是寄存器、变量，只读的是常量表
+  const ctx: Ctx = { common: new Set(), arrs, streams, probe, m, sel, program, pc, lo, cell, stack, consts: new Set(), regs: new Set(), locals: new Set(), lists: listStacks(seen, m) };
+  // 操作数当下标的数组：写过的是寄存器、变量，只读的是常量表。栈不算（2027-01-01：有一条 s.push(s[n]) 读栈底的参数，栈就成了常量表，
+  // 栈上的值都不算程序的值，整个解释器被当成不是虚拟机去掉了）
   for (const s of seen) {
-    for (const r of s.all) if (r.op === 'elem' && r.a[0] instanceof Res && r.a[0] !== program && m.words(r.a[1])?.size) ctx.consts.add(nameOf(r.a[0], m, s.leaf.st));
+    for (const r of s.all) if (r.op === 'elem' && r.a[0] instanceof Res && r.a[0] !== program && r.a[0] !== stack?.arr && (!blind || r.a[0].op === 'table') && m.words(r.a[1])?.size) ctx.consts.add(nameOf(r.a[0], m, s.leaf.st));
     for (const w of s.writes) if (!isPrim(w.key) && m.words(w.key)?.size) ctx.regs.add(w.arr.x);
   }
   for (const r of ctx.regs) ctx.consts.delete(r);
+  // 程序的变量放在哪：下标、名字由操作数给（直接给，或者拿操作数去常量表里取出来的名字）
+  const given = (v: V, depth = 0): boolean => v instanceof Res && depth < 6 && (!!m.words(v)?.size || ((v.op === 'elem' || v.op === 'get') && given(v.a[1], depth + 1)));
+  const scopes = new Set(ctx.regs);
+  for (const s of seen) for (const w of s.writes) if (w.arr !== stack?.arr && !isPrim(w.key) && given(w.key)) scopes.add(w.arr.x);
   // 解释器自己的变量里存着程序的值
   const isPtr = (c: Res): boolean => c === pc || c === stack?.ptr;
   for (const s of seen) if (s.leaf.end === 'loop') for (const { c, v } of s.changed) if (!isPtr(c) && !ctx.locals.has(c.x) && programValue(v, s, ctx)) ctx.locals.add(c.x);
@@ -172,7 +210,7 @@ export function modelOf(probe: Probe, first: Res): VmModel | null {
   const ops = order.filter((k) => !unknownOpcode(groups.get(k)!)).map((k) => opOf(groups.get(k)!, (groups.get(k)![0] as any).labels, ctx))
     // 没有列出来的操作码什么也不做：不算一条
     .filter((o) => !(o.kind === 'nop' && o.leaves.every((l) => l.picks.length > 0 && l.picks[l.picks.length - 1].v === null)));
-  return { probe, sel, program, pc, cell: ctx.cell, stack, streams, ops, consts: [...ctx.consts], regs: [...ctx.regs], locals: [...ctx.locals], temps };
+  return { probe, sel, program, pc, cell: ctx.cell, stack, streams, ops, consts: [...ctx.consts], regs: [...ctx.regs], scopes: [...scopes], locals: [...ctx.locals], temps };
 }
 
 /** 没有这个操作码时走的那段（default 里抛错、什么也不做） */
@@ -187,7 +225,7 @@ function unknownOpcode(g: Seen[]): boolean {
 
 const EFFECT = new Set(['call', 'new', 'set', 'delete', 'setglob', 'vmcall', 'get', 'glob', 'keysin', 'closure', 'in', 'lookup', 'array', 'object']);
 
-interface Ctx { common: Set<number>; arrs: Set<V>; streams: { arr: Res; ptr: Res }[]; probe: Probe; m: Machine; sel: Res; program: Res; pc: Res; lo: number; cell: number; stack: VmStack | null; consts: Set<string>; regs: Set<string>; locals: Set<string> }
+interface Ctx { common: Set<number>; arrs: Set<V>; streams: { arr: Res; ptr: Res }[]; probe: Probe; m: Machine; sel: Res; program: Res; pc: Res; lo: number; cell: number; stack: VmStack | null; consts: Set<string>; regs: Set<string>; locals: Set<string>; /** 一节节串起来的栈（s = [值, s]）存在哪个变量里 */ lists: Set<string> }
 
 function nameOf(r: Res, m: Machine, st: State): string { return r.op === 'cell' ? r.x : show(m, st, r); }
 
@@ -202,16 +240,18 @@ function linear(m: Machine, st: State, v: V): { base: Res; off: number } | null 
   return null;
 }
 
+/** 投票时一段处理代码只算一票：一条指令有几十条岔路的（抖音的 finally 收尾），不能把它用的异常记录顶成操作数栈 */
+const voter = (s: Seen): unknown => s.leaf.node ?? s.leaf;
 /** 操作数栈：很多条指令都按同一个会变的指针去读写的数组 */
 function findStack(probe: Probe, seen: Seen[], program: Res, pc: Res): VmStack | null {
   const m = probe.m;
-  interface Cand { arr: Res; ptr: Res; hits: Set<Leaf>; writes: number; moves: number }
+  interface Cand { arr: Res; ptr: Res; hits: Set<Leaf>; writes: number; moves: number; by: Set<unknown>; movers: Set<unknown> }
   const cands = new Map<string, Cand>();
-  const at = (arr: Res, ptr: Res): Cand => { const k = arr.id + '|' + ptr.id; let c = cands.get(k); if (!c) cands.set(k, c = { arr, ptr, hits: new Set(), writes: 0, moves: 0 }); return c; };
+  const at = (arr: Res, ptr: Res): Cand => { const k = arr.id + '|' + ptr.id; let c = cands.get(k); if (!c) cands.set(k, c = { arr, ptr, hits: new Set(), writes: 0, moves: 0, by: new Set(), movers: new Set() }); return c; };
   for (const s of seen) {
     if (s.leaf.end === 'deep' || s.leaf.end === 'fail') continue;
     const st = s.leaf.st;
-    const touch = (arr: V, key: V, w: number): void => { if (!(arr instanceof Res) || arr === program) return; const l = linear(m, st, key); if (l && l.base !== pc) { const c = at(arr, l.base); c.hits.add(s.leaf); c.writes += w; } };
+    const touch = (arr: V, key: V, w: number): void => { if (!(arr instanceof Res) || arr === program) return; const l = linear(m, st, key); if (l && l.base !== pc) { const c = at(arr, l.base); c.hits.add(s.leaf); c.by.add(voter(s)); c.writes += w; } };
     for (const r of s.all) if (r.op === 'elem') touch(r.a[0], r.a[1], 0);
     for (const w of s.writes) touch(w.arr, w.key, 1);
   }
@@ -219,13 +259,13 @@ function findStack(probe: Probe, seen: Seen[], program: Res, pc: Res): VmStack |
     if (s.leaf.end !== 'loop') continue;
     const now = linear(m, s.leaf.st, probe.now(s.leaf.st, c.ptr));
     if (!now || now.base !== c.ptr || !now.off) continue;
-    c.moves++;
+    c.moves++; c.movers.add(voter(s));
   }
-  const best = [...cands.values()].filter((c) => c.hits.size >= 3 && c.moves >= 2 && c.writes >= 2).sort((a, b) => b.moves * 4 + b.hits.size - (a.moves * 4 + a.hits.size))[0];
+  const best = [...cands.values()].filter((c) => c.hits.size >= 3 && c.moves >= 2 && c.writes >= 2).sort((a, b) => b.movers.size * 4 + b.by.size - (a.movers.size * 4 + a.by.size))[0];
   if (!best) return null;
   // 二元运算写在弹掉两个以后的新栈顶，指针往回走：方向和压入相反。所以先看有没有「读都没读、只写」的压入
   let up = 0, down = 0;
-  const tops = new Map<string, number>();
+  const tops = new Map<string, Set<unknown>>();
   for (const s of seen) {
     if (s.leaf.end !== 'loop') continue;
     const st = s.leaf.st, now = linear(m, st, probe.now(st, best.ptr));
@@ -235,18 +275,36 @@ function findStack(probe: Probe, seen: Seen[], program: Res, pc: Res): VmStack |
     if (w.length !== 1 || reads) continue;
     if (now.off > 0) up++; else down++;
     const key = (now.off > 0 ? 1 : -1) + '|' + (w[0].off - now.off);
-    tops.set(key, (tops.get(key) ?? 0) + 1);
+    const t0 = tops.get(key);
+    if (t0) t0.add(voter(s)); else tops.set(key, new Set([voter(s)]));
   }
   const method = typeof best.ptr.x === 'string' && best.ptr.x === best.arr.x + '.length';
   if (!tops.size) return method ? { arr: best.arr, ptr: best.ptr, dir: 1, top: -1, method } : { arr: best.arr, ptr: best.ptr, dir: up >= down ? 1 : -1, top: 0, method };
-  const [dir, top] = [...tops].sort((a, b) => b[1] - a[1])[0][0].split('|').map(Number);
+  const [dir, top] = [...tops].sort((a, b) => b[1].size - a[1].size)[0][0].split('|').map(Number);
   return { arr: best.arr, ptr: best.ptr, dir: dir as 1 | -1, top, method };
 }
+
+/**
+ * 一节节串起来的栈：压的时候 s = [值, s]，弹的时候 s = s[1]。栈上的值写成 s[0]、s[1][0]，不是「数组的一格」，
+ * 2027-01-01 以前都不算程序的值，这种解释器看起来什么运算也没做，被当成不是虚拟机去掉了
+ */
+function listStacks(seen: Seen[], m: Machine): Set<string> {
+  const grow = new Map<string, number>(), shrink = new Map<string, number>(), add = (x: Map<string, number>, k: string): void => { x.set(k, (x.get(k) ?? 0) + 1); };
+  for (const s of seen) for (const { c, v } of s.changed) {
+    const part = (x: V): boolean => x instanceof Res && x.op === 'cell' && /^[.[]/.test(String(x.x).slice(String(c.x).length)) && String(x.x).startsWith(c.x);
+    const h = v instanceof Ref ? m.h(s.leaf.st, v) : null, items: V[] = !h || h.res || h.len !== undefined ? [] : h.cls === 'arr' && m.lengthOf(h) <= 4 ? m.itemsOf(h) : h.cls === 'obj' && (h.props?.size ?? 9) <= 4 ? [...h.props!.values()] : [];
+    if (items.includes(c)) add(grow, c.x);
+    if (part(v) || items.some(part)) add(shrink, c.x);
+  }
+  return new Set([...grow].filter(([k, n]) => n >= 2 && (shrink.get(k) ?? 0) >= 2).map(([k]) => k));
+}
+/** 串起来的栈上的一个值：s[1][0] */
+function onList(x: V, c: Ctx): boolean { if (!c.lists.size || !(x instanceof Res) || x.op !== 'cell') return false; for (const k of c.lists) if (String(x.x).startsWith(k) && /^[.[]/.test(String(x.x).slice(k.length))) return true; return false; }
 
 /** 另外的操作数流（瑞数：操作码一条、操作数另一条）：只读，指针每次往前走 */
 function findStreams(probe: Probe, seen: Seen[], program: Res, pc: Res, stack: VmStack | null): { arr: Res; ptr: Res }[] {
   const m = probe.m;
-  const c = new Map<string, { arr: Res; ptr: Res; hits: Set<Leaf>; fwd: number; back: number; wrote: boolean }>();
+  const c = new Map<string, { arr: Res; ptr: Res; hits: Set<Leaf>; fwd: Set<unknown>; back: Set<unknown>; wrote: boolean }>();
   for (const s of seen) {
     for (const r of s.all) {
       if (r.op !== 'elem' || !(r.a[0] instanceof Res) || r.a[0] === stack?.arr) continue;
@@ -254,12 +312,12 @@ function findStreams(probe: Probe, seen: Seen[], program: Res, pc: Res, stack: V
       if (!l || l.base === pc || l.base === stack?.ptr) continue;
       const k = r.a[0].id + '|' + l.base.id;
       let e = c.get(k);
-      if (!e) c.set(k, e = { arr: r.a[0], ptr: l.base, hits: new Set(), fwd: 0, back: 0, wrote: false });
-      if (!e.hits.has(s.leaf)) { e.hits.add(s.leaf); const now = m.linear(probe.now(s.leaf.st, l.base)); if (now?.base === l.base && now.off > l.off) e.fwd++; else e.back++; }
+      if (!e) c.set(k, e = { arr: r.a[0], ptr: l.base, hits: new Set(), fwd: new Set(), back: new Set(), wrote: false });
+      if (!e.hits.has(s.leaf)) { e.hits.add(s.leaf); const now = m.linear(probe.now(s.leaf.st, l.base)); (now?.base === l.base && now.off > l.off ? e.fwd : e.back).add(voter(s)); }
     }
   }
   for (const s of seen) for (const w of s.writes) for (const e of c.values()) if (e.arr === w.arr) e.wrote = true;
-  return [...c.values()].filter((e) => !e.wrote && e.fwd >= 3 && e.fwd > e.back * 2).map((e) => ({ arr: e.arr, ptr: e.ptr }));
+  return [...c.values()].filter((e) => !e.wrote && e.fwd.size >= 3 && e.fwd.size > e.back.size * 2).map((e) => ({ arr: e.arr, ptr: e.ptr }));
 }
 
 /** 里面有没有程序自己的值（栈上的、寄存器里的、调用的结果……） */
@@ -271,7 +329,7 @@ function programValue(v: V, s: Seen, c: Ctx): boolean {
   reach(v, c.m, s.leaf.st, new Set(), (r) => {
     if (hit) return;
     if (r.op === 'elem' && r.a[0] instanceof Res && r.a[0] !== c.program && !c.consts.has(nameOf(r.a[0], c.m, s.leaf.st))) hit = true;
-    if (r.op === 'cell' && c.locals.has(r.x)) hit = true;
+    if (r.op === 'cell' && (c.locals.has(r.x) || onList(r, c))) hit = true;
     if (r.op === 'call' || r.op === 'new' || r.op === 'vmcall' || (r.op === 'get' && !(r.a[0] instanceof Res && r.a[0].op === 'cell'))) hit = true;
   });
   if (v instanceof Res) s.own.set(v.id, hit);
@@ -450,10 +508,16 @@ function usesOperand(v: V, s: Seen, c: Ctx): boolean {
   reach(v, c.m, s.leaf.st, new Set(), (r) => { if (hit || !c.m.isWord!(r)) return; const l = posOf(r, c); if (l && (l.arr !== c.program || l.base !== c.pc || l.off >= c.lo + c.cell || (r.op === 'part' && !c.m.words(c.sel)?.has(r)) || (c.m.words(c.sel)?.has(r) && v !== c.sel))) hit = true; });
   return hit;
 }
+/** 程序自己的一个值：栈上的、寄存器里的、存在解释器变量里的 */
+function ownValue(x: V, s: Seen, c: Ctx): boolean { while (x instanceof Res && x.op === 'num') x = x.a[0]; return x instanceof Res && ((x.op === 'elem' && x.a[0] instanceof Res && !c.arrs.has(x.a[0]) && !c.consts.has(nameOf(x.a[0], c.m, s.leaf.st))) || (x.op === 'cell' && c.locals.has(x.x)) || onList(x, c)); }
+/** 调用的是程序给的函数：栈上、寄存器里取出来的，或者从程序的对象上按程序给的名字取的。解码器、回放、词法分析里没有这种 */
+function callsValue(r: Res, s: Seen, c: Ctx): boolean { if (r.op !== 'call' && r.op !== 'new') return false; const f = r.a[0]; return ownValue(f, s, c) || (f instanceof Res && f.op === 'get' && !isPrim(f.a[1]) && ownValue(f.a[0], s, c)); }
 /** 直接对程序的值（栈上的、寄存器里的、存在变量里的）做的一个运算 */
 function calcOf(v: V, s: Seen, c: Ctx): string | null {
+  // 压进串起来的栈：看压的那个值
+  if (v instanceof Ref && c.lists.size) { const h = c.m.h(s.leaf.st, v); for (const x of h.res || h.len !== undefined ? [] : h.cls === 'arr' ? c.m.itemsOf(h) : h.cls === 'obj' ? [...(h.props?.values() ?? [])] : []) { const r = x instanceof Res ? calcOf(x, s, c) : null; if (r) return r; } }
   if (!(v instanceof Res)) return null;
-  const own = (x: V): boolean => { while (x instanceof Res && x.op === 'num') x = x.a[0]; return x instanceof Res && ((x.op === 'elem' && x.a[0] instanceof Res && !c.arrs.has(x.a[0]) && !c.consts.has(nameOf(x.a[0], c.m, s.leaf.st))) || (x.op === 'cell' && c.locals.has(x.x))); };
+  const own = (x: V): boolean => ownValue(x, s, c);
   const p = plainOp(v);
   const [op, args] = p ? [p.op.replace(/^un/, 'u'), p.args] : v.op === 'bin' ? [v.x as string, v.a] : v.op === 'un' ? ['u' + v.x, v.a] : v.op === 'in' ? ['in', v.a] : [null, []];
   if (!op) return null;
@@ -497,8 +561,10 @@ function opOf(group: Seen[], labels: (number | string)[], c: Ctx): VmOp {
   const { m } = c;
   const node = group[0].leaf.node;
   const good = group.filter((s) => s.leaf.end !== 'deep' && s.leaf.end !== 'fail');
-  const base: VmOp = { labels, node, width: null, pops: 0, pushes: 0, varies: false, kind: 'other', detail: '', text: '', operands: 0, understood: false, why: '', stackOp: false, regOp: false, jump: false, toOperand: false, onValue: false, calc: null, leaves: group.map((s) => s.leaf) };
-  if (!good.length) { base.why = group[0].leaf.why || '没有走到头'; return base; }
+  const base: VmOp = { labels, node, width: null, pops: 0, pushes: 0, varies: false, kind: 'other', detail: '', text: '', operands: 0, understood: false, why: '', stackOp: false, regOp: false, jump: false, toOperand: false, onValue: false, calc: null, callsValue: false, leaves: group.map((s) => s.leaf) };
+  // 有一条路没有走：走过的那些不能当它的意思
+  const cut = group.find((s) => s.leaf.cut);
+  if (cut || !good.length) { base.why = (cut ?? group[0]).leaf.why || '没有走到头'; return base; }
   const hint = hintsOf(node);
   // 虚拟机里的函数在同一个循环里接着执行的那种调用：字节码换成了别的。看普通调用的那条路
   const inner = (s: Seen): boolean => c.program.op === 'cell' && c.probe.now(s.leaf.st, c.program) !== c.program;
@@ -595,6 +661,7 @@ function opOf(group: Seen[], labels: (number | string)[], c: Ctx): VmOp {
   for (const x of others) parts.push(q(x.c.x) + ' = ' + w(x.v));
   const copies = sh.pushes > 0 && sh.pushed.every((v) => v instanceof Res && v.op === 'elem' && v.a[0] === c.stack?.arr);
   if (sh.pushes) parts.push((copies && !sh.pops ? '复制 ' : '压入 ') + sh.pushed.map((v) => w(v)).join('、'));
+  base.callsValue = use.some((x) => x.ops.some((r) => callsValue(r, x, c)));
   base.calc = calcOf(sh.pushes ? sh.pushed[sh.pushes - 1] : (regs.find((x) => !isPrim(x.key)) ?? others.find((x) => local(x.c.x)) ?? regs[0])?.v, s, c);
   const addr = [...others, ...regs].some((x) => keepsAddress(x.v)) || sets.some((r) => keepsAddress(r.a[2]));
   if (returns.length) { kind = ['return', '']; parts.length = 0; parts.push('返回 ' + w(s.leaf.v)); } else if (hint.thrown && !isNewError(hint.thrown)) { kind = ['throw', '']; if (loops.length || s.leaf.end !== 'throw') { parts.length = 0; } parts.push('抛出 ' + (s.leaf.end === 'throw' && !loops.length ? w(s.leaf.v) : sh.names.get(0) ?? '…')); } else if (addr || hint.tried) { kind = ['try', '']; } else if (!base.jump) {
@@ -637,38 +704,82 @@ export type { Prim };
 
 export function factsOf(m: VmModel): VmFacts {
   const c = (f: (o: VmOp) => boolean): number => m.ops.filter(f).length;
-  return { ops: m.ops.length, understood: c((o) => o.understood), calcs: new Set(m.ops.map((o) => o.calc).filter((x) => x)).size, toOperand: c((o) => o.toOperand), onValue: c((o) => o.toOperand && o.onValue), stackOps: c((o) => o.stackOp), regOps: c((o) => o.regOp), operands: c((o) => o.operands > 0) };
+  return { ops: m.ops.length, understood: c((o) => o.understood), calcs: new Set(m.ops.map((o) => o.calc).filter((x) => x)).size, toOperand: c((o) => o.toOperand), onValue: c((o) => o.toOperand && o.onValue), stackOps: c((o) => o.stackOp), regOps: c((o) => o.regOp), operands: c((o) => o.operands > 0), calls: c((o) => o.callsValue) };
 }
 /**
  * 是不是虚拟机。两条都要有：对程序自己的值（栈上的、寄存器里的）做成套的运算；按程序算出来的值决定跳不跳、跳到操作数给的位置。
  * 2027-01-01 实测：26 个样本和 4 家真实网站的运算种类是 7～26 种、这种跳转 2 条以上；53 个反例（解码器、词法分析、回放、
- * 拼公式、平坦化……）运算种类 0～1，唯一有 12 种的（两个栈的算式求值）没有这种跳转
+ * 拼公式、平坦化……）运算种类 0～1，唯一有 12 种的（两个栈的算式求值）没有这种跳转。
+ * 程序是一条直线的，解释器里只留了用到的指令，一条跳转也没有：运算有 20 种以上的也算，计算器没有这么多种
  */
 export function verdict(f: VmFacts): 'high' | 'medium' | null {
-  if (f.ops < 16 || f.understood < f.ops * 0.8 || f.calcs < 6 || f.toOperand < 2 || f.onValue < 1 || f.stackOps + f.regOps < f.ops * 0.4) return null;
+  if (f.ops < 16 || f.understood < f.ops * 0.8 || f.calcs < 6 || f.stackOps + f.regOps < f.ops * 0.4) return null;
+  if (f.toOperand < 2 || f.onValue < 1) return f.ops >= 30 && f.calcs >= 20 ? 'medium' : null;
   return f.ops >= 30 && f.calcs >= 12 ? 'high' : 'medium';
 }
-/** 肯定不是虚拟机：每条都看懂了，却几乎没有对程序的值做运算，也不按程序的值跳 */
-export function notVm(f: VmFacts): boolean { return f.ops >= 10 && f.understood >= f.ops * 0.9 && f.calcs <= 1 && f.onValue === 0; }
+/**
+ * 肯定不是虚拟机：每条都看懂了，却几乎没有对程序的值做运算，也不按程序的值跳。
+ * 调用程序给的函数的不算（2027-01-01）：每个函数自带一个解释器的（京东），短函数里没有运算、没有跳转，只有取变量、调用、返回
+ */
+export function notVm(f: VmFacts): boolean { return f.ops >= 10 && f.understood >= f.ops * 0.9 && f.calcs <= 1 && f.onValue === 0 && !f.calls; }
 
-/** 整份脚本里像分发的地方都分析一遍。总时间有上限，超了的不再看 */
-export function scanVms(ast: t.File, ms = 2000): { found: Found[]; session: Session | null } {
-  const list = sites(ast);
-  if (!list.length) return { found: [], session: null };
-  const session = new Session(ast, list), found: Found[] = [], until = Date.now() + ms;
-  // 函数表的假候选多（混淆器的代理对象、模块表）：它们合起来有单独的上限
-  let tables = 0;
-  // 大的 switch、比较树先看，函数表的假候选多，放后面
-  for (const site of [...list].sort((a, b) => (a.kind === 'table' ? 1 : 0) - (b.kind === 'table' ? 1 : 0))) {
-    const t0 = Date.now();
-    if (t0 > until) break;
-    if (site.kind === 'table' && tables > 900) break;
+/** 已经认出来的解释器旁边，读同一份字节码的别的循环（每个函数自带一个、只用到几条指令的）：也推一遍 */
+export function companions(ast: t.File, found: Found[], session: Session): Found[] {
+  const names = new Set<string>();
+  for (const f of found) { const p = f.model.program, n = p.op === 'table' ? session.tableName(p) : p.op === 'cell' ? String(p.x) : null, at = n ? session.roots.get(n) : null; if (at) names.add(at.layout.names[at.slot]); }
+  if (!names.size) return [];
+  const out: Found[] = [];
+  for (const site of smallSites(ast, names, new Set(found.map((f) => f.site.loop).filter((x): x is t.Node => !!x)))) {
     try {
-      const p = new Probe(session, site, site.kind === 'table' ? 350 : 1200), sel = p.selector();
-      const model = sel ? modelOf(p, sel) : null;
-      if (model) { const facts = factsOf(model); found.push({ site, model, facts, level: verdict(facts) }); }
+      session.outer.dispatch.add(site.loop ?? site.fn);
+      const p = new Probe(session, site), sel = p.selector(), model = sel ? modelOf(p, sel) : null;
+      if (model) { const facts = factsOf(model); out.push({ site, model, facts, level: null }); }
     } catch (e) { if (!(e instanceof Fail) && !(e instanceof Unsupported) && !(e instanceof RangeError)) throw e; }
-    if (site.kind === 'table') tables += Date.now() - t0;
   }
-  return { found, session };
+  return out;
+}
+
+/** 保险用：正常的脚本几百毫秒、最大的几秒就看完了。只在两个地方之间看一眼，不会把一个解释器切成一半 */
+const SAFE_MS = 30_000;
+/** 一个分发的地方：推出来的表。推不出来给 null */
+function look(session: Session, site: Site, steps: number, sure: boolean, dull: { yes: boolean }): Found | null {
+  session.m.fuel = steps;
+  try {
+    const p = new Probe(session, site, steps), sel = p.selector(), model = sel ? modelOf(p, sel, sure, dull) : null;
+    if (!model) return null;
+    const facts = factsOf(model);
+    return { site, model, facts, level: verdict(facts) };
+  } catch (e) { if (!(e instanceof Fail) && !(e instanceof Unsupported) && !(e instanceof RangeError)) throw e; return null; }
+}
+/**
+ * 整份脚本里像分发的地方都分析一遍。总步数有上限（STEPS），用完了的不再看；按步数算，所以电脑忙不忙结果都一样。
+ * first：老规则认出来的循环，一定细看，也不占总数（去掉误报要靠推出来的表）。skipped：总数用完、没有看的有几处
+ */
+export function scanVms(ast: t.File, first: ReadonlySet<t.Node> | null = null): { found: Found[]; session: Session | null; skipped: number } {
+  const list = sites(ast);
+  if (!list.length) return { found: [], session: null, skipped: 0 };
+  const session = new Session(ast, list), found: Found[] = [], until = Date.now() + SAFE_MS;
+  const known = (x: Site): boolean => !!first?.has(x.loop ?? x.fn), taken = new Set<t.Node>();
+  // 大的 switch、比较树先看；函数表的假候选多（混淆器的代理对象、模块表），放后面，合起来另有上限
+  const rank = (x: Site): number => (x.kind === 'table' && !known(x) ? 1 : 0);
+  let all = STEPS.all, tables = STEPS.tables, skipped = 0;
+  for (const site of [...list].sort((a, b) => rank(a) - rank(b))) {
+    let best: Found | null = null;
+    for (const way of [site, ...(site.alt ?? [])]) {
+      // 换着试的走法：那个循环里已经认出一个了
+      if (taken.has(way.loop ?? way.fn)) continue;
+      const sure = known(way), steps = sure ? STEPS.site : Math.min(STEPS.site, way.kind === 'table' ? Math.min(tables, all) : all);
+      if (steps <= 0 || Date.now() > until) { if (way === site) skipped++; break; }
+      const dull = { yes: false }, got = look(session, way, steps, sure, dull), used = sure ? 0 : steps - Math.max(0, session.m.fuel);
+      all -= used;
+      if (way.kind === 'table') tables -= used;
+      if (got && (!best || (got.level && !best.level) || (!best.level && got.facts.understood > best.facts.understood))) best = got;
+      // 认出来了；或者一看就不是，从调用它的循环开始走也一样
+      if (best?.level || dull.yes || (got && got.facts.ops >= 12 && idle(got.facts))) break;
+    }
+    if (!best) continue;
+    if (best.level) taken.add(best.site.loop ?? best.site.fn);
+    found.push(best);
+  }
+  return { found, session, skipped };
 }

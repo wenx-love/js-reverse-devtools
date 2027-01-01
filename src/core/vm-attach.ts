@@ -108,6 +108,12 @@ function stackText(ses: Session, m: VmModel, at: t.Node): { arr: string | null; 
   return { arr, at: { top: off(k.top), second: off(k.top - k.dir), depth: ptr } };
 }
 
+/** 岔路太多、步数用完，没有走完的指令：写出来是哪几条，别让人以为漏了 */
+function unfinished(m: VmModel): string[] {
+  const l = m.ops.filter((o) => o.leaves.some((x) => x.cut)).map((o) => o.labels.join('/') + '（' + o.why + '）');
+  return l.length ? ['没有看懂的操作码：' + l.slice(0, 6).join('、') + (l.length > 6 ? ' 等 ' + l.length + ' 条' : '')] : [];
+}
+
 function build(ses: Session, f: Found, level: 'high' | 'medium'): VmInterpreter | null {
   const { model: m, site } = f;
   const fetch = fetchStatement(ses, f);
@@ -117,14 +123,14 @@ function build(ses: Session, f: Found, level: 'high' | 'medium'): VmInterpreter 
   const base = /^(.*)\.[^.]+$/s.exec(pc)?.[1] ?? null;
   const handlers = m.ops.map((o) => handlerOf(ses, f, o, base)).filter((x): x is VmHandler => !!x);
   const st = stackText(ses, m, fetch);
-  const length = m.program.op === 'table' ? (m.program.x as number) : null;
+  const length = m.program.op === 'table' ? (m.program.x as number) : ses.lengths.get(String(m.program.x)) ?? null;
   const fn: any = site.fn, holder: any = ses.unit.parentOf(fn);
   const name = fn.id?.name ?? (fn.key && t.isIdentifier(fn.key) ? fn.key.name : t.isVariableDeclarator(holder) && t.isIdentifier(holder.id) ? holder.id.name : t.isAssignmentExpression(holder) && t.isMemberExpression(holder.left) && t.isIdentifier(holder.left.property) ? holder.left.property.name : t.isAssignmentExpression(holder) && t.isIdentifier(holder.left) ? holder.left.name : null);
   const fa = f.facts;
   const evidence = ['取指 ' + (opcode || program + '[' + pc + ']'), fa.ops + ' 条指令，看懂 ' + fa.understood + ' 条', fa.operands + ' 条另外读操作数',
     ...(st.arr ? [fa.stackOps + ' 条用操作数栈 ' + st.arr] : []), ...(fa.regOps ? [fa.regOps + ' 条读写寄存器、变量'] : []),
     '对程序的值做 ' + fa.calcs + ' 种运算', fa.toOperand + ' 条跳到操作数给的位置，其中 ' + fa.onValue + ' 条看程序的值决定跳不跳',
-    length === null ? '字节码运行时组装，长度未知' : '字节码是源码里写死的 ' + length + (m.program.a.length ? ' 项' : ' 个字符')];
+    length === null ? '字节码运行时组装，长度未知' : '字节码是源码里写死的 ' + length + (m.program.a.length ? ' 项' : ' 个字符'), ...unfinished(m)];
   return hold({
     dispatch: site.kind === 'tree' ? 'if-tree' : site.kind, confidence: level, fnName: name, fn, loop: site.loop ?? fn, fetch, pc, program, opcode, stack: st.arr, stackAt: st.at,
     pcNode: nodeOf(m.pc), programNode: nodeOf(m.program), stackNode: m.stack ? nodeOf(m.stack.arr) : null, stateBase: site.kind === 'table' ? base : null,
@@ -143,11 +149,11 @@ function hold(v: VmInterpreter, f: Found): VmInterpreter { Object.defineProperty
 
 export function attachModels(ast: t.File, old: VmInterpreter[]): VmInterpreter[] {
   let scan: ReturnType<typeof scanVms>;
-  try { scan = scanVms(ast); } catch { return old; }
+  try { scan = scanVms(ast, new Set(old.map((v) => v.loop))); } catch { return old; }
   const { found, session } = scan;
   if (!session || !found.length) return old;
   const byLoop = new Map<t.Node, Found>();
-  for (const f of found) byLoop.set(f.site.loop ?? f.site.fn, f);
+  for (const f of found) { const k = f.site.loop ?? f.site.fn; if (!byLoop.get(k)?.level) byLoop.set(k, f); }
   const out: VmInterpreter[] = [];
   const programs = new Set<V>();
   const seen = new Set<t.Node>();
@@ -187,6 +193,7 @@ function attach(ses: Session, v: VmInterpreter, f: Found): void {
     const fresh = build(ses, f, f.level ?? v.confidence);
     if (fresh) v.evidence = fresh.evidence;
   } else {
+    v.evidence.push(...unfinished(f.model));
     for (const h of v.handlers) {
       const o = ops.find((x) => x.labels.some((l) => h.labels.includes(l)));
       if (!o || !o.understood) continue;

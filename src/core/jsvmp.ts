@@ -817,14 +817,18 @@ function programLiteralOf(read: ProgramRead, at: NodePath, fn: NodePath<t.Functi
   const lit = (n: t.Node | null | undefined): { length: number; numeric: boolean } | null => (t.isArrayExpression(n)
     ? { length: n.elements.length, numeric: n.elements.length > 0 && n.elements.every((e) => t.isNumericLiteral(e) || (t.isUnaryExpression(e) && e.operator === '-' && t.isNumericLiteral(e.argument))) }
     : t.isStringLiteral(n) ? { length: n.value.length, numeric: false } : null);
+  /** 看过的参数：解释器又调用自己时，传的常常就是自己的同名参数（run(code, 新位置)），从那里找不出什么，再找下去没有头 */
+  const passed = new Set<Binding>();
   const ofIdentifier = (scope: NodePath, name: string, depth = 0): { length: number; numeric: boolean } | null => {
     const b = scope.scope.getBinding(name);
-    if (!b) return null;
+    if (!b || passed.has(b)) return null;
     if (b.path.isVariableDeclarator() && b.constantViolations.length === 0) {
       const init = b.path.node.init;
       return t.isIdentifier(init) && depth < 3 ? ofIdentifier(b.path as NodePath, init.name, depth + 1) : lit(init);
     }
-    if (b.kind === 'param' && fn) {
+    // 2027-01-01：只认解释器自己的参数。调用处同名的可能是外面那个函数的参数（function start(code) { return run(code, 0) }），拿它的名字查解释器的参数表会绕回来
+    if (b.kind === 'param' && fn && b.scope.block === fn.node) {
+      passed.add(b);
       const idx = fn.node.params.findIndex((p) => t.isIdentifier(p, { name }));
       const fb = fn.isFunctionDeclaration() && fn.node.id ? fn.parentPath?.scope.getBinding(fn.node.id.name) : null;
       if (idx < 0 || !fb) return null;

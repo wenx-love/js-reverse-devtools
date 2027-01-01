@@ -21,7 +21,7 @@ export type Op =
   | 'jmp' | 'jf' | 'jt' | 'jn' | 'sw'
   | 'dup' | 'pop' | 'swap' | 'dup2' | 'rot3' | 'rot4'
   | 'ret' | 'throw' | 'try' | 'endtry' | 'penv' | 'xenv' | 'cpenv'
-  | 'forin' | 'nextin' | 'forof' | 'nextof' | 'loop';
+  | 'forin' | 'nextin' | 'forof' | 'nextof' | 'loop' | 'join';
 
 /** 一条小指令。a、b 是它的参数，n 是对应的源码节点（报错、定位用） */
 export interface Ins { o: Op; a: any; b: any; n: t.Node | null }
@@ -37,6 +37,8 @@ export interface Code {
   ins: Ins[];
   layout: Layout;
   params: number;
+  /** 参数都放好以后的第一条小指令 */
+  body: number;
   arrow: boolean;
   strict: boolean;
   /** 循环头在 ins 里的位置 → 循环语句（vm-find.ts 找分发循环用） */
@@ -51,7 +53,8 @@ type Ctx =
   | { k: 'loop'; labels: string[]; brk: number[]; cont: number[]; pops: number }
   | { k: 'switch'; labels: string[]; brk: number[] }
   | { k: 'block'; labels: string[]; brk: number[] }
-  | { k: 'try' } | { k: 'env' } | { k: 'finally'; body: t.BlockStatement };
+  /** held：finally 因异常而执行的那一份，栈上压着那个异常 */
+  | { k: 'try' } | { k: 'env' } | { k: 'finally'; body: t.BlockStatement } | { k: 'held'; pops: number };
 
 const isFn = (n: any): n is t.Function => t.isFunction(n);
 
@@ -92,6 +95,17 @@ function namesInFunctions(root: t.Node, cache: WeakMap<t.Node, Set<string>>): Se
   };
   go(root, false);
   return s;
+}
+
+/** case 的标号写成算式的（-0x1f3 + 0x21a * 0x3）：都是写死的数就算出来 */
+function constant(e: t.Node | null | undefined): number | null {
+  if (t.isNumericLiteral(e)) return e.value;
+  if (t.isParenthesizedExpression(e)) return constant(e.expression);
+  if (t.isUnaryExpression(e)) { const v = constant(e.argument); return v === null ? null : e.operator === '-' ? -v : e.operator === '+' ? v : e.operator === '~' ? ~v : null; }
+  if (!t.isBinaryExpression(e)) return null;
+  const a = constant(e.left), b = constant(e.right);
+  if (a === null || b === null) return null;
+  switch (e.operator) { case '+': return a + b; case '-': return a - b; case '*': return a * b; case '/': return a / b; case '%': return a % b; case '^': return a ^ b; case '&': return a & b; case '|': return a | b; case '<<': return a << b; case '>>': return a >> b; case '>>>': return a >>> b; default: return null; }
 }
 
 /** 一份脚本：记着节点的上级、各层作用域、编好的函数 */
@@ -230,6 +244,15 @@ export class Unit {
     return null;
   }
 
+  /** 这个函数（或者它所在的地方）是不是严格模式 */
+  strict(fn: t.Node): boolean {
+    for (let n: t.Node | null = fn; n; n = this.parentOf(n)) {
+      if (t.isClassBody(n) || (t.isProgram(n) && n.body.some((x) => t.isImportDeclaration(x) || t.isExportDeclaration(x)))) return true;
+      const d = isFn(n) ? (t.isBlockStatement(n.body) ? n.body.directives : []) : t.isProgram(n) ? n.directives : [];
+      if (d.some((x) => x.value.value === 'use strict')) return true;
+    }
+    return false;
+  }
   codeOf(fn: t.Function): Code {
     let c = this.codes.get(fn);
     if (!c) { c = new Compiler(this, ++this.codeIds).func(fn); this.codes.set(fn, c); }
@@ -282,27 +305,20 @@ class Compiler {
         this.e('set', undefined, undefined, f); this.e('pop');
       }
     }
+    const body = this.ins.length;
     if (t.isBlockStatement(fn.body)) {
       this.hoist(fn.body.body);
       for (const s of fn.body.body) this.stmt(s);
       this.e('const', undefined);
     } else this.expr(fn.body);
     this.e('ret');
-    return { id: this.id, node: fn, name: nameOfFn(fn), ins: this.ins, layout, params: fn.params.length, arrow: t.isArrowFunctionExpression(fn), strict: this.strict(fn), loops: this.loops };
+    return { id: this.id, node: fn, name: nameOfFn(fn), ins: this.ins, layout, params: fn.params.length, arrow: t.isArrowFunctionExpression(fn), strict: this.unit.strict(fn), loops: this.loops, body };
   }
   piece(node: t.Expression | t.Statement, scope: Scope): Code {
     this.scope = scope;
     if (t.isStatement(node)) { this.hoist([node]); this.stmt(node); this.e('const', undefined); } else this.expr(node);
     this.e('ret');
-    return { id: this.id, node, name: '', ins: this.ins, layout: scope.layout, params: 0, arrow: true, strict: false, loops: this.loops };
-  }
-  private strict(fn: t.Node): boolean {
-    for (let n: t.Node | null = fn; n; n = this.unit.parentOf(n)) {
-      if (t.isClassBody(n)) return true;
-      const d = isFn(n) ? (t.isBlockStatement(n.body) ? n.body.directives : []) : t.isProgram(n) ? n.directives : [];
-      if (d.some((x) => x.value.value === 'use strict')) return true;
-    }
-    return false;
+    return { id: this.id, node, name: '', ins: this.ins, layout: scope.layout, params: 0, arrow: true, strict: false, loops: this.loops, body: 0 };
   }
 
   // ---- 发指令、跳转 ----
@@ -310,6 +326,8 @@ class Compiler {
   private jump(o: Op, n: t.Node | null = null): Jump { return { at: this.e(o, -1, undefined, n) }; }
   private land(...js: Jump[]): void { for (const j of js) this.ins[j.at].a = this.ins.length; }
   private here(): number { return this.ins.length; }
+  /** 条件的两边在这里合上：翻字节码时可以当成一个位置，几十个条件连着也不会路路翻倍 */
+  private join(n: t.Node): void { this.loops.set(this.e('join', n), n); }
 
   private load(name: string, n: t.Node): void {
     if (name === 'undefined' && !this.unit.resolve(this.scope, name)) { this.e('const', undefined); return; }
@@ -393,8 +411,8 @@ class Compiler {
         this.expr(s.test);
         const no = this.jump('jf', s);
         this.stmt(s.consequent);
-        if (!s.alternate) { this.land(no); return; }
-        const end = this.jump('jmp'); this.land(no); this.stmt(s.alternate); this.land(end);
+        if (!s.alternate) { this.land(no); this.join(s); return; }
+        const end = this.jump('jmp'); this.land(no); this.stmt(s.alternate); this.land(end); this.join(s);
         return;
       }
       case 'BlockStatement': {
@@ -492,10 +510,10 @@ class Compiler {
     const c: Ctx = { k: 'switch', labels, brk: [] };
     this.expr(s.discriminant);
     const lit = (e: t.Expression | null | undefined): { v: any } | null => {
-      if (t.isNumericLiteral(e) || t.isStringLiteral(e) || t.isBooleanLiteral(e)) return { v: e.value };
-      if (t.isUnaryExpression(e) && e.operator === '-' && t.isNumericLiteral(e.argument)) return { v: -e.argument.value };
+      if (t.isStringLiteral(e) || t.isBooleanLiteral(e)) return { v: e.value };
       if (t.isNullLiteral(e)) return { v: null };
-      return null;
+      const n = constant(e);
+      return n === null ? null : { v: n };
     };
     const vals = s.cases.map((x) => (x.test ? lit(x.test) : null));
     const plain = s.cases.every((x, i) => !x.test || vals[i]);
@@ -575,7 +593,7 @@ class Compiler {
         if (d.k === 'try') this.e('endtry');
         else if (d.k === 'env') this.e('xenv');
         else if (d.k === 'finally') { const sc = this.scope; this.scope = this.unit.scopeAround(d.body); this.stmt(d.body); this.scope = sc; }
-        else if (d.k === 'loop') for (let k = 0; k < d.pops; k++) this.e('pop');
+        else if (d.k === 'loop' || d.k === 'held') for (let k = 0; k < d.pops; k++) this.e('pop');
       }
       this.ctx = was;
       const at = this.e('jmp', -1, undefined, s);
@@ -607,7 +625,7 @@ class Compiler {
     const end = this.jump('jmp');
     this.land(t0);
     // 栈上是异常：执行 finally，再抛出去
-    this.stmt(fin);
+    this.ctx.push({ k: 'held', pops: 1 }); this.stmt(fin); this.ctx.pop();
     this.e('throw', undefined, undefined, s);
     this.land(end);
   }
@@ -629,16 +647,16 @@ class Compiler {
     if (t.isParenthesizedExpression(e)) { this.drop(e.expression); return; }
     this.expr(e); this.e('pop');
   }
-  /** 成员读取的键（压栈）；返回是不是源码里写死的名字 */
-  private key(m: t.MemberExpression | t.OptionalMemberExpression): boolean {
+  /** 成员读取的键（压栈）；返回是不是源码里写死的名字。text：混淆器的取字符串函数（_0x5edc27(0x87)），参数都是写死的 */
+  private key(m: t.MemberExpression | t.OptionalMemberExpression): boolean | 'text' {
     if (!m.computed) {
       if (t.isPrivateName(m.property)) { this.e('const', '#' + m.property.id.name); return true; }
       this.e('const', (m.property as t.Identifier).name);
       return true;
     }
-    if (t.isStringLiteral(m.property)) { this.e('const', m.property.value); return true; }
+    if (t.isStringLiteral(m.property) || t.isNumericLiteral(m.property)) { this.e('const', m.property.value); return true; }
     this.expr(m.property as t.Expression);
-    return false;
+    return t.isCallExpression(m.property) && t.isIdentifier(m.property.callee) && m.property.arguments.length > 0 && m.property.arguments.every((x) => t.isNumericLiteral(x) || t.isStringLiteral(x)) ? 'text' : false;
   }
   private expr(e: t.Expression | t.PrivateName | t.V8IntrinsicIdentifier): void {
     switch (e.type) {
@@ -684,12 +702,12 @@ class Compiler {
       }
       case 'LogicalExpression': {
         this.expr(e.left);
-        if (e.operator === '??') { const has = this.jump('jn', e); const end = this.jump('jmp'); this.land(has); this.e('pop'); this.expr(e.right); this.land(end); return; }
-        this.e('dup'); const out = this.jump(e.operator === '&&' ? 'jf' : 'jt', e); this.e('pop'); this.expr(e.right); this.land(out);
+        if (e.operator === '??') { const has = this.jump('jn', e); const end = this.jump('jmp'); this.land(has); this.e('pop'); this.expr(e.right); this.land(end); this.join(e); return; }
+        this.e('dup'); const out = this.jump(e.operator === '&&' ? 'jf' : 'jt', e); this.e('pop'); this.expr(e.right); this.land(out); this.join(e);
         return;
       }
       case 'ConditionalExpression': {
-        this.expr(e.test); const no = this.jump('jf', e); this.expr(e.consequent); const end = this.jump('jmp'); this.land(no); this.expr(e.alternate); this.land(end);
+        this.expr(e.test); const no = this.jump('jf', e); this.expr(e.consequent); const end = this.jump('jmp'); this.land(no); this.expr(e.alternate); this.land(end); this.join(e);
         return;
       }
       case 'AssignmentExpression': this.assign(e); return;

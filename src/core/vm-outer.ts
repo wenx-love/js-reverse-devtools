@@ -21,8 +21,14 @@ const shared = new WeakMap<Unit, Map<t.Node, Map<string, Write[]>>>();
 /** 一组方法：同组的别的方法、构造函数、类存在哪个变量里 */
 export interface Group { methods: Map<string, t.Function>; ctor: t.Function | null; owner: { layout: Layout; slot: number } | null }
 
+/** 改成员、把变量整个传给立即执行的函数的地方（找分发的地方时顺便记下，见 vm-find.ts 的 sites） */
+export const edits = new WeakMap<Unit, t.Node[]>();
+
 export class Outer {
   private readonly writesBy: Map<t.Node, Map<string, Write[]>>;
+  /** 分发字节码的循环：里面也改数组（栈、状态），但那是在执行程序，不是在填初值 */
+  readonly dispatch = new Set<t.Node>();
+  private runs(s: t.Node): boolean { for (const d of this.dispatch) for (let p: t.Node | null = d; p; p = this.unit.parentOf(p)) { if (p === s) return true; if (FNS(p)) { const q = this.unit.parentOf(p); if (!(t.isCallExpression(q) && q.callee === p)) break; } } return false; }
   /** 已经执行过的改内容的语句：一条只执行一次 */
   private readonly done = new Set<t.Node>();
   constructor(readonly unit: Unit) { let w = shared.get(unit); if (!w) shared.set(unit, w = new Map()); this.writesBy = w; }
@@ -91,36 +97,119 @@ export class Outer {
     if (ws.length !== 1) return null;
     const w = ws[0];
     if (!w.value || !w.same || (w.kind !== 'init' && w.kind !== 'set')) return null;
-    // 在循环、条件里赋的值，不一定执行到
-    if (w.kind === 'set' && !this.straight(w.node, at)) return null;
+    // 在循环、条件里赋的值，不一定执行到。(function (Op) {…})(Op || (Op = {})) 里的一定会：执行到这里时它还没有值
+    const or = this.unit.parentOf(w.node);
+    if (!this.straight(t.isLogicalExpression(or, { operator: '||' }) && or.right === w.node && t.isIdentifier(or.left, { name }) ? or : w.node, at)) return null;
     return { expr: w.value, fn: null, node: w.node };
   }
   /** 一定会执行到的语句里（不在 if、循环、try、条件表达式里） */
   private straight(n: t.Node, scopeNode: t.Node): boolean {
-    for (let p = this.unit.parentOf(n); p && p !== scopeNode; p = this.unit.parentOf(p)) {
+    for (let p = this.unit.parentOf(n), from: t.Node = n; p && p !== scopeNode; from = p, p = this.unit.parentOf(p)) {
+      // for (var h = new Uint16Array(32768), g = 0; …)：第一格只执行一次
+      if (t.isForStatement(p) && p.init === from) continue;
       if (t.isIfStatement(p) || t.isLoop(p) || t.isTryStatement(p) || t.isConditionalExpression(p) || t.isLogicalExpression(p) || t.isSwitchStatement(p)) return false;
       if (FNS(p)) return p === scopeNode;
     }
     return true;
   }
 
-  /** 声明那一层里，改了 name 的内容的语句（按源码的先后） */
-  private definers(scopeNode: t.Node, name: string, after: t.Node | null): t.Statement[] {
+  private late: Map<string, Set<string>> | null = null;
+  /** 里面的函数会改这个变量的哪些成员（* 是说不清哪个）：这些成员的值不能按初值算 */
+  lateMembers(layout: Layout, slot: number): Set<string> | null {
+    if (!this.late) {
+      const late = this.late = new Map<string, Set<string>>();
+      const note = (m: t.Node): void => {
+        let x: t.Node = m, key = '*';
+        while (t.isMemberExpression(x)) { key = !x.computed && t.isIdentifier(x.property) ? x.property.name : t.isStringLiteral(x.property) || t.isNumericLiteral(x.property) ? String(x.property.value) : '*'; x = x.object; }
+        if (!t.isIdentifier(x) || x === m) return;
+        const r = this.unit.resolve(this.unit.scopeAround(m), x.name);
+        if (!r) return;
+        const at = r.scope.node, home = t.isProgram(at) || FNS(at) ? at : this.unit.enclosingFunction(at);
+        if (this.unit.enclosingFunction(m) === home) return;
+        const k = r.scope.layout.id + ':' + r.slot, l = late.get(k);
+        if (l) l.add(key); else late.set(k, new Set([key]));
+      };
+      const stack: any[] = [this.unit.ast.program];
+      while (stack.length) {
+        const n = stack.pop();
+        if (n.type === 'AssignmentExpression') note(n.left); else if (n.type === 'UpdateExpression' || (n.type === 'UnaryExpression' && n.operator === 'delete')) note(n.argument);
+        for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) { for (const e of v) if (e) stack.push(e); } else if (v) stack.push(v); }
+      }
+    }
+    return this.late.get(layout.id + ':' + slot) ?? null;
+  }
+
+  /** 可能改变量内容的地方，按变量整理好：不用为每个变量把那一层的语句都走一遍（大脚本的时间一半花在这上面） */
+  private spots: Map<unknown, Map<string, t.Node[]>> | null = null;
+  private spotsOf(scope: unknown, name: string): t.Node[] | null {
+    const all = edits.get(this.unit);
+    if (!all) return null;
+    if (!this.spots) {
+      const m = this.spots = new Map<unknown, Map<string, t.Node[]>>();
+      for (const e of all as any[]) {
+        const call = e.type === 'CallExpression';
+        for (let n of call ? [e.callee, ...e.arguments] : e.type === 'AssignmentExpression' ? [e.left] : []) {
+          if (n.type === 'LogicalExpression') n = n.left;
+          while (n.type === 'MemberExpression') n = n.object;
+          const sc = n.type === 'Identifier' ? this.unit.resolve(this.unit.scopeAround(e), n.name)?.scope : null;
+          if (!sc) continue;
+          const by = m.get(sc) ?? new Map<string, t.Node[]>(), l = by.get(n.name);
+          if (l) l.push(e); else by.set(n.name, [e]);
+          m.set(sc, by);
+        }
+      }
+    }
+    return this.spots.get(scope)?.get(name) ?? [];
+  }
+  /**
+   * 一个语句拆成依次执行的几段（2027-01-01）。压缩过的代码把 H[0] = …; H[1] = …; run(…) 用逗号连成一句，或者挪进后面 for 的第一格、return、if 里：
+   * 整句一起执行会碰到启动的那次调用，算不下去，表就丢了
+   */
+  private parts(s: t.Node): t.Node[] {
+    const flat = (e: t.Node | null | undefined): t.Node[] => (!e ? [] : t.isSequenceExpression(e) ? e.expressions.flatMap(flat) : [e]);
+    const lead = (e: t.Node | null | undefined): t.Node[] => (t.isSequenceExpression(e) ? flat(e).slice(0, -1) : []);
+    if (t.isExpressionStatement(s)) return t.isSequenceExpression(s.expression) ? flat(s.expression) : [s];
+    if (t.isReturnStatement(s) || t.isThrowStatement(s)) return [...lead(s.argument), s];
+    if (t.isIfStatement(s)) return [...lead(s.test), s];
+    if (t.isSwitchStatement(s)) return [...lead(s.discriminant), s];
+    if (t.isForStatement(s) && s.init && !t.isVariableDeclaration(s.init)) return [...flat(s.init), s];
+    return [s];
+  }
+  /** 有一段用到了别的段里给变量的值（i = 0, H[i++] = …, H[i++] = …）：要连着一起执行 */
+  private linked(ps: t.Node[], name: string): boolean {
+    const sets: Set<string>[] = [], uses: Set<string>[] = [];
+    for (const p of ps) {
+      const a = new Set<string>(), b = new Set<string>();
+      const go = (n: any): void => {
+        if (!n || typeof n.type !== 'string' || FNS(n)) return;
+        const to = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null;
+        if (to?.type === 'Identifier' && to.name !== name) a.add(to.name);
+        if (n.type === 'Identifier') b.add(n.name);
+        for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); }
+      };
+      go(p);
+      sets.push(a); uses.push(b);
+    }
+    return sets.some((a, i) => [...a].some((x) => uses.some((b, j) => j !== i && b.has(x))));
+  }
+  /** 声明那一层里，改了 name 的内容的语句（按源码的先后）。一组是要一起执行的：一个语句，或者拆出来的几段 */
+  private definers(scopeNode: t.Node, name: string, after: t.Node | null): t.Node[][] {
     const body: t.Statement[] = t.isProgram(scopeNode) || t.isBlockStatement(scopeNode) ? scopeNode.body : FNS(scopeNode) && t.isBlockStatement(scopeNode.body) ? scopeNode.body.body : [];
     const rootOf = (n: any): string | null => { while (t.isMemberExpression(n)) n = n.object; return t.isIdentifier(n) ? n.name : null; };
     const scope = this.unit.scopeOf(scopeNode);
     const isIt = (n: t.Node, at: t.Node): boolean => t.isIdentifier(n, { name }) && this.unit.resolve(this.unit.scopeAround(at), name)?.scope === scope;
-    const touches = (s: t.Node): boolean => {
+    const touches = (s: t.Node, but: ReadonlySet<t.Node>): boolean => {
       let hit = false;
       const go = (n: any): void => {
-        if (hit || !n || typeof n.type !== 'string') return;
+        if (hit || !n || typeof n.type !== 'string' || but.has(n)) return;
         if (t.isAssignmentExpression(n) && t.isMemberExpression(n.left) && rootOf(n.left) === name && isIt(t.identifier(name), n)) { hit = true; return; }
         if (t.isCallExpression(n)) {
           const c = n.callee as any;
           if (t.isMemberExpression(c) && isIt(c.object, n) && t.isIdentifier(c.property) && !c.computed && MUTATE.has(c.property.name)) { hit = true; return; }
           // (function (a, n) { … a.push(a.shift()) … })(表, 数)：整个表传进去的；Object.assign(表, …)
           const iife = FNS(c) || (t.isMemberExpression(c) && FNS(c.object)) || (t.isMemberExpression(c) && t.isIdentifier(c.object, { name: 'Object' }));
-          if (iife && n.arguments.some((a) => isIt(a as t.Node, n))) { hit = true; return; }
+          // 传进去的可以是它的成员：!function (e) { e.HmacMD5 = … }(表.exports)
+          if (iife && n.arguments.some((a) => t.isIdentifier(a) ? isIt(a, n) : t.isLogicalExpression(a) ? isIt(a.left, n) : t.isMemberExpression(a) && rootOf(a) === name && isIt(t.identifier(name), n))) { hit = true; return; }
           if (FNS(c)) { go(c.body); return; }
         }
         if (FNS(n) || t.isClass(n)) return;
@@ -131,13 +220,46 @@ export class Outer {
     };
     // 函数声明提到最前面，从头找；变量从声明那里往后找
     const from = after?.end ?? 0;
-    return body.filter((s) => !t.isFunctionDeclaration(s) && (s.end ?? 0) >= from && touches(s) && !(t.isVariableDeclaration(s) && s.declarations.length === 1 && s.declarations[0] === after));
+    const none: ReadonlySet<t.Node> = new Set();
+    // 有整理好的：只看里面有这种地方的语句
+    const spots = body.length > 8 ? this.spotsOf(scope, name) : null, box = t.isProgram(scopeNode) || t.isBlockStatement(scopeNode) ? scopeNode : (scopeNode as t.Function).body, tops = spots && new Set<t.Node>();
+    for (const e of spots ?? []) for (let p: t.Node | null = e; p; p = this.unit.parentOf(p)) if (this.unit.parentOf(p) === box) { tops!.add(p); break; }
+    return body.filter((s) => (!tops || tops.has(s)) && !t.isFunctionDeclaration(s) && (s.end ?? 0) >= from && touches(s, none) && !(t.isVariableDeclaration(s) && s.declarations.length === 1 && s.declarations[0] === after)).flatMap((s) => {
+      const ps = this.parts(s);
+      if (ps.length < 2) return [[s]];
+      // 拆出来的各段以外（循环体、if 的两边）也改它的：还是整句一起执行
+      const head = new Set(ps.filter((p) => p !== s));
+      if (head.size < ps.length && touches(s, head)) return [[s]];
+      const mine = [...head].filter((p) => touches(p, none)), lead = [...head].slice(0, [...head].indexOf(mine[mine.length - 1]) + 1);
+      return this.linked(lead, name) ? [lead] : mine.map((p) => [p]);
+    });
+  }
+  /** var Op = ((x) => {…})(Op || {})：执行到这里时 Op 还没有值，传进去的就是 {} */
+  private fresh(e: t.Expression, name: string): t.Expression {
+    const own = (a: t.Node): a is t.LogicalExpression => t.isLogicalExpression(a, { operator: '||' }) && t.isIdentifier(a.left, { name });
+    return t.isCallExpression(e) && FNS(e.callee) && e.arguments.some(own) ? t.callExpression(e.callee, e.arguments.map((a) => (own(a) ? a.right : a))) : e;
+  }
+
+  /** 赋过几次值，每次都一样（var glb = typeof window === 'undefined' ? global : window 写了两遍） */
+  private repeated(m: Machine, layout: Layout, slot: number): { v: V } | null {
+    const at = this.ownerOf(layout, slot), ws = this.writes(at).get(layout.names[slot]);
+    if (!ws || ws.length < 2 || ws.length > 4 || !ws.every((w) => w.value && w.same && (w.kind === 'init' || w.kind === 'set') && this.straight(w.node, at))) return null;
+    const env = m.outerEnv(layout);
+    let got: { v: V } | null = null;
+    try {
+      for (const w of ws) {
+        const v = m.evalBase(this.unit.snippet(w.value!, this.unit.scopeAround(w.value!)), env);
+        if (v instanceof Res || (got && !(Object.is(got.v, v) || (got.v instanceof Ref && v instanceof Ref && got.v.id === v.id)))) return null;
+        got = { v };
+      }
+    } catch (e) { if (e instanceof Fail || e instanceof Unsupported) return null; throw e; }
+    return got;
   }
 
   /** 这一格的值；不知道的返回 null */
   value(m: Machine, layout: Layout, slot: number): { v: V } | null {
     const c = this.constant(layout, slot);
-    if (!c) return null;
+    if (!c) return this.repeated(m, layout, slot);
     const at = this.ownerOf(layout, slot), name = layout.names[slot];
     const env = m.outerEnv(layout);
     try {
@@ -148,16 +270,20 @@ export class Outer {
         v = m.newBase(h);
       } else {
         // 类声明是语句：执行完从变量里取
-        if (t.isClassDeclaration(c.expr as t.Node)) { m.evalBase(this.unit.snippet(c.expr as any, this.unit.scopeAround(c.node)), env); v = m.base.get(env)!.list![slot]; }
-        else v = m.evalBase(this.unit.snippet(c.expr!, this.unit.scopeAround(c.expr!)), env);
+        if (t.isClassDeclaration(c.expr as t.Node)) { m.evalBase(this.unit.snippet(c.expr as any, this.unit.scopeAround(c.node)), env, undefined, slot); v = m.base.get(env)!.list![slot]; }
+        else v = m.evalBase(this.unit.snippet(this.fresh(c.expr!, name), this.unit.scopeAround(c.expr!)), env);
       }
       if (!(v instanceof Ref)) return v instanceof Res ? null : { v };
-      const ds = this.definers(at, name, c.fn ? null : c.node).filter((s) => !this.done.has(s));
-      if (ds.length) {
+      const all = this.definers(at, name, c.fn ? null : c.node);
+      if (all.some((g) => g.some((s) => this.runs(s)))) return null;
+      if (all.some((g) => g.some((s) => !this.done.has(s)))) {
         // 先放进去：改内容的语句要读到它
         m.base.get(env)!.list![slot] = v;
         try {
-          for (const s of ds) { if (this.done.has(s)) continue; this.done.add(s); m.evalBase(this.unit.snippet(s, this.unit.scopeAround(s)), env, m.globalRef); }
+          for (const g of all) { const ps = g.filter((s) => !this.done.has(s)); if (!ps.length) continue; for (const s of ps) this.done.add(s); m.evalBase(this.unit.snippet((ps.length > 1 ? t.sequenceExpression(ps as t.Expression[]) : ps[0]) as t.Statement | t.Expression, this.unit.scopeAround(ps[0])), env, m.globalRef, slot); }
+          // 声明就写在那条语句里的（for 的第一格）：执行完以后是另一个数组了
+          const now = m.base.get(env)!.list![slot];
+          if (now instanceof Ref) v = now;
         } catch (e) { delete m.base.get(env)!.list![slot]; if (e instanceof Fail || e instanceof Unsupported) return c.fn ? { v } : null; throw e; }
       }
       return { v };
@@ -221,13 +347,21 @@ export class Outer {
   }
   /** 构造函数里 this.name = 表达式（只赋一次的）：表达式 */
   fieldInit(group: Group, name: string): t.Expression | null {
-    const found: t.Expression[] = [];
-    let other = 0;
+    const f = this.fieldsOf(group).get(name);
+    return f && f.found.length === 1 && f.other === 0 ? f.found[0] : null;
+  }
+  private readonly fieldsBy = new Map<t.Node, Map<string, { found: t.Expression[]; other: number }>>();
+  /** 一组方法里给 this 的各个成员赋值的地方：整组只走一遍 */
+  private fieldsOf(group: Group): Map<string, { found: t.Expression[]; other: number }> {
+    const key = group.ctor ?? [...group.methods.values()][0], was = key && this.fieldsBy.get(key);
+    if (was) return was;
+    const all = new Map<string, { found: t.Expression[]; other: number }>();
+    const at = (name: string): { found: t.Expression[]; other: number } => { let x = all.get(name); if (!x) all.set(name, x = { found: [], other: 0 }); return x; };
     const scan = (f: t.Function, ctor: boolean): void => {
       const go = (n: any): void => {
         if (!n || typeof n.type !== 'string') return;
-        if (t.isAssignmentExpression(n) && t.isMemberExpression(n.left) && t.isThisExpression(n.left.object) && (n.left.computed ? t.isStringLiteral(n.left.property, { value: name }) : t.isIdentifier(n.left.property, { name }))) { if (ctor && n.operator === '=') found.push(n.right); else other++; }
-        if (t.isUpdateExpression(n) && t.isMemberExpression(n.argument) && t.isThisExpression(n.argument.object) && t.isIdentifier(n.argument.property, { name })) other++;
+        const m = n.type === 'AssignmentExpression' ? n.left : n.type === 'UpdateExpression' ? n.argument : null;
+        if (m?.type === 'MemberExpression' && m.object.type === 'ThisExpression') { const k = m.computed ? (n.type === 'AssignmentExpression' && m.property.type === 'StringLiteral' ? m.property.value : null) : m.property.type === 'Identifier' ? m.property.name : null; if (k !== null) { if (ctor && n.operator === '=') at(k).found.push(n.right); else at(k).other++; } }
         if (FNS(n) && n !== f && !t.isArrowFunctionExpression(n)) return;
         for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); }
       };
@@ -236,9 +370,10 @@ export class Outer {
     if (group.ctor) {
       scan(group.ctor, true);
       const p = this.unit.parentOf(group.ctor);
-      if (p && t.isClassBody(p)) for (const x of p.body) if (t.isClassProperty(x) && !x.static && t.isIdentifier(x.key, { name }) && x.value) found.push(x.value);
+      if (p && t.isClassBody(p)) for (const x of p.body) if (t.isClassProperty(x) && !x.static && t.isIdentifier(x.key) && x.value) at(x.key.name).found.push(x.value);
     }
     for (const f of group.methods.values()) scan(f, false);
-    return found.length === 1 && other === 0 ? found[0] : null;
+    if (key) this.fieldsBy.set(key, all);
+    return all;
   }
 }
