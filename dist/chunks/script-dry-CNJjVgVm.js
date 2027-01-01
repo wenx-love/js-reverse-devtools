@@ -52898,7 +52898,10 @@ class Compiler {
       this.hoist(fn.body.body);
       for (const s of fn.body.body) this.stmt(s);
       this.e("const", void 0);
-    } else this.expr(fn.body);
+    } else {
+      this.expr(fn.body);
+      if (this.ins[body]) this.ins[body].s = fn.body;
+    }
     this.e("ret");
     return { id: this.id, node: fn, name: nameOfFn(fn), ins: this.ins, layout, params: fn.params.length, arrow: $isArrowFunctionExpression(fn), strict: this.unit.strict(fn), loops: this.loops, body };
   }
@@ -52914,7 +52917,7 @@ class Compiler {
   }
   // ---- 发指令、跳转 ----
   e(o, a = void 0, b = void 0, n = null) {
-    this.ins.push({ o, a, b, n });
+    this.ins.push({ o, a, b, n, s: o === "call" || o === "callv" || o === "new" || o === "newv" ? n : null });
     return this.ins.length - 1;
   }
   jump(o, n = null) {
@@ -53019,6 +53022,14 @@ class Compiler {
   }
   // ---- 语句 ----
   stmt(s) {
+    const at = this.ins.length;
+    this.state(s);
+    let k = at;
+    while (this.ins[k]?.o === "loop") k++;
+    const i = this.ins[k];
+    if (i && (i.s === null || !$isStatement(i.s))) i.s = s;
+  }
+  state(s) {
     const labels = this.pending;
     this.pending = [];
     switch (s.type) {
@@ -55094,6 +55105,8 @@ class Machine {
     if (r === void 0) this.argUsers.set(c, r = c.ins.some((x, i) => x.o === "args" || (x.o === "rest" || x.o === "arg") && i >= c.body));
     return r;
   }
+  /** 翻字节码时：走到了能停的一处（vm-lift.ts 记下每条指令经过哪几处） */
+  trail = null;
   /** 一直执行到要停的地方 */
   run(st) {
     for (; ; ) {
@@ -55104,6 +55117,7 @@ class Machine {
       }
       const f = st.frames[st.frames.length - 1];
       const i = f.code.ins[f.ip++];
+      if (this.trail !== null && i.s !== null) this.trail(i.s, st);
       if (--this.fuel < 0) throw new Fail("执行的步数太多");
       if ((this.fuel & 1023) === 0) {
         if (Date.now() > this.deadline) throw new Fail("执行的时间太长");

@@ -1660,7 +1660,7 @@ function mergeWatches(ws) {
   }
   return [...by.values()];
 }
-const frameOf = (f) => ({
+const frameOf$1 = (f) => ({
   functionName: String(f.functionName ?? ""),
   scriptId: String(f.location?.scriptId ?? ""),
   url: String(f.url ?? ""),
@@ -4089,7 +4089,7 @@ class CallRecorder {
           this.wasmOpen = this.wasmOpen.filter((x) => x.fn !== b.fn || x.depth < frames.length);
           if (isWasmFrame(frames[1]) || this.wasmTooHot(b.fn)) continue;
           const t0 = Date.now();
-          const row = { seq: ++this.seq, time: Date.now(), point: -1, in: ++this.tick, label: f.label, kind: "wasm", what: "wasm", frames: frames.slice(0, 12).map(frameOf), args: [], ...this.underOf(frames, []) };
+          const row = { seq: ++this.seq, time: Date.now(), point: -1, in: ++this.tick, label: f.label, kind: "wasm", what: "wasm", frames: frames.slice(0, 12).map(frameOf$1), args: [], ...this.underOf(frames, []) };
           if (row.frames[0] && !row.frames[0].url) row.frames[0].url = f.url;
           const ask = (m, q) => this.read(gen, m, q, true);
           const vals = await wasmParams(ask, top, f.params).catch(() => []);
@@ -4281,7 +4281,7 @@ class CallRecorder {
         label: pr.label + (b.native ? "" : "（页面换上去的）"),
         kind: "prim",
         what: pr.what,
-        frames: frames.slice(0, 4).map(frameOf),
+        frames: frames.slice(0, 4).map(frameOf$1),
         args,
         within: owner.row.seq,
         ...exprs ? { argc: exprs.length } : {},
@@ -5204,7 +5204,7 @@ class CallRecorder {
       label: p.label,
       kind: p.kind,
       what: p.what,
-      frames: frames.slice(0, 12).map(frameOf),
+      frames: frames.slice(0, 12).map(frameOf$1),
       args: [],
       ...this.underOf(frames, ask)
     };
@@ -5251,7 +5251,7 @@ class CallRecorder {
       label: p.label,
       kind: p.kind,
       what: p.what,
-      frames: frames.slice(0, 12).map(frameOf),
+      frames: frames.slice(0, 12).map(frameOf$1),
       args: [],
       read: 0,
       paused: 0,
@@ -5491,7 +5491,7 @@ class CallRecorder {
         label: p.label,
         kind: "traced",
         what: "fn",
-        frames: frames.slice(i, i + 12).map(frameOf),
+        frames: frames.slice(i, i + 12).map(frameOf$1),
         // 这时不读它的变量：返回了字符串或字节才读（见 LAZY_MIN_TEXT）
         args: [],
         read: 0
@@ -7246,7 +7246,8 @@ function deliverPaused(tabId, params) {
   showPause(tabId, sid, params);
 }
 function showPause(tabId, sid, params) {
-  shownPause.set(tabId, { sid, stop: Number(params?.obStop ?? 0) });
+  const hits = Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints : [];
+  shownPause.set(tabId, { sid, stop: Number(params?.obStop ?? 0), own: hits.some((id) => userBps.get(tabId)?.has(publicBp(tabId, sid, String(id)))) });
   hooks.onShown?.(tabId, params);
   handlePaused(tabId, params);
 }
@@ -7486,7 +7487,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
     if (params?.url === READ_URL || params?.url === OVER_URL) return;
     if (isConditionScript(params)) {
-      hooks.onCondition?.(tabId, sid, Number(params.length));
+      const n = Number(params.length);
+      if (!isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n);
       return;
     }
     if (child && !child.full) {
@@ -7603,6 +7605,11 @@ async function open(tabId, again) {
 async function detach(tabId) {
   await attaching.get(tabId)?.catch(() => void 0);
   if (!attachedTabs.has(tabId)) return;
+  const at = shownPause.get(tabId);
+  if (at?.own && stillPaused(tabId, at.sid, at.stop)) {
+    await Promise.all([...userBps.get(tabId)?.keys() ?? []].map((id) => removeUserBreakpoint(tabId, id).catch(() => void 0)));
+    await sendCommand(tabId, "Debugger.resume", {}, SEND_TIMEOUT_MS, at.sid).catch(() => void 0);
+  }
   try {
     await chromeDetach(tabId);
   } catch (err) {
@@ -7709,7 +7716,7 @@ async function sendQuiet(tabId, method, stop) {
 }
 async function setUserBreakpoint(tabId, at) {
   if (floodOff.has(tabId)) throw new Error(FLOOD_OFF_WHY);
-  const pos = { lineNumber: Math.max(0, Math.floor(at.lineNumber)), columnNumber: Math.max(0, Math.floor(at.columnNumber)) };
+  const pos = { lineNumber: Math.max(0, Math.floor(at.lineNumber)), columnNumber: Math.max(0, Math.floor(at.columnNumber)), ...at.condition ? { condition: asCondition(at.condition) } : {} };
   if (at.url || at.scriptHash) {
     const params = { ...at.url ? { url: at.url } : { scriptHash: at.scriptHash }, ...pos };
     const r2 = await sendCommand(tabId, "Debugger.setBreakpointByUrl", params, SEND_TIMEOUT_MS, "");
@@ -7720,10 +7727,12 @@ async function setUserBreakpoint(tabId, at) {
     return { breakpointId, location: [r2?.locations, ...more].find((x) => Array.isArray(x) && x.length)?.[0] };
   }
   if (!at.scriptId) throw new Error("没有脚本地址或编号");
-  const r = await sendCommand(tabId, "Debugger.setBreakpoint", { location: { scriptId: at.scriptId, ...pos } });
+  const { condition, ...where } = pos;
+  const r = await sendCommand(tabId, "Debugger.setBreakpoint", { location: { scriptId: at.scriptId, ...where }, ...condition ? { condition } : {} });
   return { breakpointId: String(r?.breakpointId ?? ""), location: r?.actualLocation };
 }
 const userBps = /* @__PURE__ */ new Map();
+const isUserCondition = (tabId, length) => [...userBps.get(tabId)?.values() ?? []].some((b) => String(b.params.condition ?? "").length === length);
 async function placeUserBp(tabId, bp, sid) {
   try {
     const r = await sendCommand(tabId, "Debugger.setBreakpointByUrl", bp.params, SEND_TIMEOUT_MS, sid);
@@ -8040,6 +8049,19 @@ class ScriptCollector {
     return `${hash.toString(16)}_${source.length}`;
   }
 }
+async function findStop(send, scriptId, ranges) {
+  for (const [index, r] of ranges.entries()) {
+    const got = await send("Debugger.getPossibleBreakpoints", { start: { scriptId, ...r.start }, end: { scriptId, ...r.end }, restrictToFunction: true }).catch(() => null), at = got?.locations?.[0];
+    if (at) return { index, at: { lineNumber: Number(at.lineNumber), columnNumber: Number(at.columnNumber ?? 0) } };
+  }
+  return null;
+}
+const upTo = (a, b) => a.lineNumber < b.lineNumber || a.lineNumber === b.lineNumber && a.columnNumber <= b.columnNumber;
+const frameOf = (frames, fn) => frames.findIndex((f) => {
+  const at = f?.functionLocation;
+  return !!at && at.scriptId === fn.scriptId && upTo(fn.start, at) && upTo(at, fn.body);
+});
+const readAll = (vars) => "(() => { const __obRead$ = { __proto__: null }; " + vars.map((v) => "try { __obRead$[" + JSON.stringify(v.name) + "] = (" + v.expr + "); } catch {}").join(" ") + " return __obRead$; })()";
 const NOT_PAUSED = "当前没有处于暂停状态的调用栈（未收到用户断点暂停，或执行已恢复）";
 const STALE_PAUSE = "请求针对的那次暂停已经结束（执行已恢复或停在了下一处断点），没有在新的暂停里求值";
 const PAUSE_CHANGED = "读取期间暂停发生了变化（执行已恢复或停在了下一处断点），结果作废";
@@ -8226,6 +8248,29 @@ class ManualCapture {
       scopes.push(info);
     }
     return { success: true, frameIndex, functionName: frame.functionName || "(anonymous)", scopes };
+  }
+  /**
+   * 2027-01-02 停在翻出来的代码上，或者停在它调用的别的函数里（vm-stops.ts）：先看是哪一份（解释器在调用栈上、条件成立的），再读它要的变量。
+   * 一次读完，和读作用域一样记下对象的句柄（点开看完整的）。全程 throwOnSideEffect
+   */
+  async readTranslated(asks) {
+    const seq = this.pauseSeq, frames = this.pausedFrames;
+    if (!frames) return { success: false, error: NOT_PAUSED };
+    const on = asks.map((ask2, index2) => ({ ask: ask2, index: index2, n: frameOf(frames, ask2.frame) })).filter((x) => x.n >= 0).sort((a, b) => a.n - b.n);
+    if (!on.length) return { success: false, error: "调用栈上没有找到解释器" };
+    let pick = on[0];
+    for (const x of on.length > 1 ? on : []) {
+      const r2 = x.ask.test ? await this.send("Debugger.evaluateOnCallFrame", { callFrameId: frames[0].callFrameId, expression: "!!(" + x.ask.test + ")", silent: true, throwOnSideEffect: true, returnByValue: true }).catch(() => null) : { result: { value: true } };
+      if (r2?.result?.value === true && !r2.exceptionDetails) {
+        pick = x;
+        break;
+      }
+    }
+    const { ask, index, n } = pick;
+    const r = await this.send("Debugger.evaluateOnCallFrame", { callFrameId: frames[n].callFrameId, expression: readAll(ask.vars), silent: true, throwOnSideEffect: true });
+    if (r?.exceptionDetails || !r?.result?.objectId) return { success: false, error: String(r?.exceptionDetails?.exception?.description ?? r?.exceptionDetails?.text ?? "读不到变量").split("\n")[0].slice(0, 200) };
+    const scope = { type: "local", ...await this.readObject(r.result.objectId, true) };
+    return this.pauseSeq === seq ? { success: true, index, pauseId: seq, scope } : { success: false, error: PAUSE_CHANGED };
   }
   /**
    * 在指定帧中求值表达式。
@@ -10959,7 +11004,17 @@ async function handlePanelCommand(msg, port) {
       case "debugger-set-breakpoint":
       case "debugger-remove-breakpoint": {
         try {
-          const data = msg.type === "debugger-set-breakpoint" ? await setUserBreakpoint(msg.tabId, { url: msg.url, scriptHash: msg.scriptHash, scriptId: msg.scriptId, lineNumber: msg.lineNumber, columnNumber: msg.columnNumber }) : (await removeUserBreakpoint(msg.tabId, msg.breakpointId), {});
+          const data = msg.type === "debugger-set-breakpoint" ? await setUserBreakpoint(msg.tabId, { url: msg.url, scriptHash: msg.scriptHash, scriptId: msg.scriptId, lineNumber: msg.lineNumber, columnNumber: msg.columnNumber, condition: msg.condition }) : (await removeUserBreakpoint(msg.tabId, msg.breakpointId), {});
+          port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: true, data });
+        } catch (e) {
+          port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });
+        }
+        break;
+      }
+      case "vm-stop-find":
+      case "vm-stop-read": {
+        try {
+          const data = msg.type === "vm-stop-read" ? await getOrCreateManualCapture(msg.tabId).readTranslated(msg.asks) : { found: await findStop((method, params) => sendCommand(msg.tabId, method, params), msg.scriptId, msg.ranges), hash: scriptHash(msg.tabId, msg.scriptId) };
           port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: true, data });
         } catch (e) {
           port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });

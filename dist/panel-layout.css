@@ -594,7 +594,12 @@ button.bytecode-state:hover, button.bytecode-state[aria-pressed='true'] { box-sh
   .bytecode-why { grid-area: 2 / 1 / auto / -1; padding-left: 12px; }
   .bytecode-why:empty { display: none; }
 }
-#code-mapped td.line-num { cursor: pointer; }
+#code-mapped td.line-num, #code-bytecode td.line-num { cursor: pointer; }
+/* 2027-01-02 翻出来的代码上的断点（vm-stops.ts）：下了哪几处，点一个看那一行 */
+#code-bytecode tr.code-row:not(.bp-line) td.line-num:hover { background: #dbe8fb; color: #2f5fa8; }
+.bytecode-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; flex-basis: 100%; }
+.bytecode-stop { padding: 0 8px; border: 0; border-radius: 9px; background: #4a8af4; color: #ffffff; font-family: inherit; font-size: 11px; line-height: 18px; cursor: pointer; }
+.bytecode-stop:hover { background: #2f6fdc; }
 #btn-mapped.ready { color: #1a5fb4; }
 #btn-mapped[aria-pressed='true'] { background: #dbe8f7; }
 .src-origin { margin-left: 8px; padding: 0 5px; border-radius: 3px; background: #e8f0fb; color: #1a5fb4; font-size: 11px; white-space: nowrap; cursor: pointer; }

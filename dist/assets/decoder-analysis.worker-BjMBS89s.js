@@ -61303,12 +61303,12 @@ function apiRoleNames(ast, toOriginal, constants2 = detectCryptoConstants(ast)) 
     const body = fn.node.body;
     const last = $isBlockStatement(body) ? body.body[body.body.length - 1] : null;
     const atEnd = $isReturnStatement(last) && rets.some((r, i) => r.node === last.argument && kinds[i] === "result");
-    if (!atEnd && together(kinds) !== "result") return void 0;
+    if (!atEnd && together2(kinds) !== "result") return void 0;
     const b = bindingOf(fn), p = fn.parentPath;
     if (b) return b;
     return p?.isCallExpression() && p.node.arguments[0] === fn.node && lastName2(p.node.callee) === "then" ? returning(p, depth + 1) : void 0;
   };
-  function together(ks) {
+  function together2(ks) {
     return ks.includes("other") ? "other" : ks.includes("result") ? "result" : "plain";
   }
   function returnsOf(fn) {
@@ -61341,15 +61341,15 @@ function apiRoleNames(ast, toOriginal, constants2 = detectCryptoConstants(ast)) 
       const from = [valueKind2(b.path.get("init"), tr)];
       for (const v of b.constantViolations) from.push(v.isAssignmentExpression() && $isIdentifier(v.node.left) ? valueKind2(v.get("right"), tr) : "other");
       tr.seen.delete(b);
-      return together(from);
+      return together2(from);
     }
     if ($isSequenceExpression(n)) return at2("expressions." + (n.expressions.length - 1));
     if ($isAssignmentExpression(n)) return n.operator === "=" || n.operator === "+=" ? at2("right") : "other";
     if ($isAwaitExpression(n) || $isSpreadElement(n)) return at2("argument");
-    if ($isConditionalExpression(n)) return together([at2("consequent"), at2("alternate")]);
-    if ($isLogicalExpression(n)) return n.operator === "&&" ? at2("right") : together([at2("left"), at2("right")]);
-    if ($isBinaryExpression(n, { operator: "+" })) return together([at2("left"), at2("right")]);
-    if ($isTemplateLiteral(n)) return together(n.expressions.map((_, i) => at2("expressions." + i)));
+    if ($isConditionalExpression(n)) return together2([at2("consequent"), at2("alternate")]);
+    if ($isLogicalExpression(n)) return n.operator === "&&" ? at2("right") : together2([at2("left"), at2("right")]);
+    if ($isBinaryExpression(n, { operator: "+" })) return together2([at2("left"), at2("right")]);
+    if ($isTemplateLiteral(n)) return together2(n.expressions.map((_, i) => at2("expressions." + i)));
     if ($isMemberExpression(n) && lastName2(n) === "ciphertext") return at2("object");
     if ($isNewExpression(n) && $isIdentifier(n.callee, { name: "Uint8Array" })) return at2("arguments.0");
     if ($isCallExpression(n) || $isOptionalCallExpression(n)) {
@@ -61362,7 +61362,7 @@ function apiRoleNames(ast, toOriginal, constants2 = detectCryptoConstants(ast)) 
           const f = p.get("arguments.0"), param = f?.isFunction() ? f.get("params.0") : null;
           const pb = param?.isIdentifier() ? f.scope.getBinding(param.node.name) : void 0;
           if (!pb || recv() !== "result") return "other";
-          return together(returnsOf(f).map((r) => valueKind2(r, { ...tr, given: /* @__PURE__ */ new Set([...tr.given, pb]) })));
+          return together2(returnsOf(f).map((r) => valueKind2(r, { ...tr, given: /* @__PURE__ */ new Set([...tr.given, pb]) })));
         }
       }
       return CONVERT.test(name) && n.arguments.length ? at2("arguments.0") : "other";
@@ -65591,7 +65591,10 @@ class Compiler {
       this.hoist(fn.body.body);
       for (const s of fn.body.body) this.stmt(s);
       this.e("const", void 0);
-    } else this.expr(fn.body);
+    } else {
+      this.expr(fn.body);
+      if (this.ins[body]) this.ins[body].s = fn.body;
+    }
     this.e("ret");
     return { id: this.id, node: fn, name: nameOfFn(fn), ins: this.ins, layout, params: fn.params.length, arrow: $isArrowFunctionExpression(fn), strict: this.unit.strict(fn), loops: this.loops, body };
   }
@@ -65607,7 +65610,7 @@ class Compiler {
   }
   // ---- 发指令、跳转 ----
   e(o, a = void 0, b = void 0, n = null) {
-    this.ins.push({ o, a, b, n });
+    this.ins.push({ o, a, b, n, s: o === "call" || o === "callv" || o === "new" || o === "newv" ? n : null });
     return this.ins.length - 1;
   }
   jump(o, n = null) {
@@ -65712,6 +65715,14 @@ class Compiler {
   }
   // ---- 语句 ----
   stmt(s) {
+    const at2 = this.ins.length;
+    this.state(s);
+    let k = at2;
+    while (this.ins[k]?.o === "loop") k++;
+    const i = this.ins[k];
+    if (i && (i.s === null || !$isStatement(i.s))) i.s = s;
+  }
+  state(s) {
     const labels = this.pending;
     this.pending = [];
     switch (s.type) {
@@ -67795,6 +67806,8 @@ class Machine2 {
     if (r === void 0) this.argUsers.set(c, r = c.ins.some((x, i) => x.o === "args" || (x.o === "rest" || x.o === "arg") && i >= c.body));
     return r;
   }
+  /** 翻字节码时：走到了能停的一处（vm-lift.ts 记下每条指令经过哪几处） */
+  trail = null;
   /** 一直执行到要停的地方 */
   run(st) {
     for (; ; ) {
@@ -67805,6 +67818,7 @@ class Machine2 {
       }
       const f = st.frames[st.frames.length - 1];
       const i = f.code.ins[f.ip++];
+      if (this.trail !== null && i.s !== null) this.trail(i.s, st);
       if (--this.fuel < 0) throw new Fail("执行的步数太多");
       if ((this.fuel & 1023) === 0) {
         if (Date.now() > this.deadline) throw new Fail("执行的时间太长");
@@ -76516,7 +76530,7 @@ const bare$5 = (n) => {
 };
 const isMember$2 = (n) => n?.type === "MemberExpression" || n?.type === "OptionalMemberExpression";
 const isCall$2 = (n) => n?.type === "CallExpression" || n?.type === "OptionalCallExpression" || n?.type === "NewExpression";
-const member = (object, property, computed) => ({ type: "MemberExpression", object, property, computed });
+const member$1 = (object, property, computed) => ({ type: "MemberExpression", object, property, computed });
 const NOTHING = { type: "ObjectExpression", properties: [] };
 const isIndex = (k) => /^\d+$/.test(k);
 const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -76771,7 +76785,7 @@ class FlowObjects {
   synth(c, v, key2) {
     if (c.synth) return c.synth;
     if (!v.args) return null;
-    const first = v.args[0], some2 = member(first ?? UNDEFINED, SOME, true), make = (n) => c.synth = { ...n, synth: true };
+    const first = v.args[0], some2 = member$1(first ?? UNDEFINED, SOME, true), make = (n) => c.synth = { ...n, synth: true };
     const array = (...elements) => ({ type: "ArrayExpression", elements, loose: true, synth: true }), object = (properties, within2 = []) => ({ type: "ObjectExpression", properties, within: within2 });
     if (c.n.type === "NewExpression" || v.f.type === "Identifier" && (v.f.name === "Array" || v.f.name === "RegExp" || v.f.name === "Error")) {
       if (v.f.type !== "Identifier" || !EMPTY.has(v.f.name) || this.h.resolve(v.f.name, c.sc).loc.defs.length) return null;
@@ -76792,7 +76806,7 @@ class FlowObjects {
           return make(object(first ? [{ type: "SpreadElement", argument: first }] : []));
         case "Object.getOwnPropertyDescriptor":
         case "Reflect.getOwnPropertyDescriptor":
-          return first && v.args[1] ? make(object([{ type: "ObjectProperty", key: { type: "Identifier", name: "value" }, value: member(first, v.args[1], true), computed: false }])) : null;
+          return first && v.args[1] ? make(object([{ type: "ObjectProperty", key: { type: "Identifier", name: "value" }, value: member$1(first, v.args[1], true), computed: false }])) : null;
       }
     }
     if (key2 === "parse" && first && this.h.vals(v.f.object, c.sc).includes("JSON")) {
@@ -76816,7 +76830,7 @@ class FlowObjects {
   throughWith(x, sc) {
     if (!sc.withs.length || !x.name) return [];
     let l = this.through.get(x);
-    if (!l) this.through.set(x, l = sc.withs.map((w) => ({ n: member(w.n, { type: "Identifier", name: x.name }, false), sc: w.sc })));
+    if (!l) this.through.set(x, l = sc.withs.map((w) => ({ n: member$1(w.n, { type: "Identifier", name: x.name }, false), sc: w.sc })));
     return l;
   }
   // ---- 变量、参数的来源 ----
@@ -76838,7 +76852,7 @@ class FlowObjects {
       const v = this.h.unwrap(c.call), args = c.bind ? v.args?.slice(1) : v.args, j = i - c.skip, sc = c.call.sc;
       if (!args) {
         this.partial = true;
-        if (v.more) out.push({ n: member(v.more, SOME, true), sc });
+        if (v.more) out.push({ n: member$1(v.more, SOME, true), sc });
       } else if (j >= 0) out.push({ n: args[j] ?? UNDEFINED, sc });
     }
     return f.place && "call" in f.place ? [...out, ...this.fed(f, i, f.place.call)] : out;
@@ -76863,7 +76877,7 @@ class FlowObjects {
   /** 当成参数传给 forEach 这些的函数，它的第 i 个参数 */
   fed(f, i, call) {
     const c = this.h.callOf.get(call), v = this.h.unwrap(c), sc = c.sc, key2 = isMember$2(v.f) ? this.h.keyText(v.f.property, v.f.computed, sc) : null;
-    const item = { n: member(v.self, SOME, true), sc }, count2 = { n: COUNT, sc }, all = { n: v.self, sc };
+    const item = { n: member$1(v.self, SOME, true), sc }, count2 = { n: COUNT, sc }, all = { n: v.self, sc };
     if (key2 !== null && bare$5(v.args?.[0]) === f.node && !this.h.fnsOf(v.f, sc).length) {
       if (EACH.has(key2) && i < 3) return [[item], [count2], [all]][i];
       if (/^reduce(?:Right)?$/.test(key2) && i < 4) return [[v.args[1] ? { n: v.args[1], sc } : item, ...f.ret.defs], [item], [count2], [all]][i];
@@ -77384,7 +77398,7 @@ class GlobalFlow {
         const inner = new Scope(sc, sc.fn, false, sc.from, sc.pos), decl = n.left.type === "VariableDeclaration";
         const target = decl ? n.left.declarations[0].id : n.left;
         if (decl) this.declareAll(target, n.left.kind === "var" ? sc.home : inner, sc);
-        if (n.type === "ForOfStatement") this.assign(target, { n: member(n.right, { type: "Identifier", name: "" }, true), sc }, inner, n);
+        if (n.type === "ForOfStatement") this.assign(target, { n: member$1(n.right, { type: "Identifier", name: "" }, true), sc }, inner, n);
         else {
           this.looks.push({ kind: "list", o: n.right, key: null, computed: false, sc, at: n });
           this.assign(target, { n: { type: "FlowKeys", of: n.right }, sc }, inner, { type: "VariableDeclarator" });
@@ -77510,7 +77524,7 @@ class GlobalFlow {
     }
     if (x.type === "ArrayPattern") {
       x.elements.forEach((e, i) => {
-        if (e) this.assign(e.type === "RestElement" ? e.argument : e, e.type === "RestElement" ? { n: { type: "ArrayExpression", elements: [] }, sc } : { n: member(src.n, { type: "NumericLiteral", value: i }, true), sc: src.sc }, sc, at2);
+        if (e) this.assign(e.type === "RestElement" ? e.argument : e, e.type === "RestElement" ? { n: { type: "ArrayExpression", elements: [] }, sc } : { n: member$1(src.n, { type: "NumericLiteral", value: i }, true), sc: src.sc }, sc, at2);
       });
       return;
     }
@@ -77518,7 +77532,7 @@ class GlobalFlow {
     else {
       const k = p.computed ? constantText(p.key) : p.key.name ?? null;
       if (k !== null) this.memberRefs.add(k);
-      this.assign(p.value, { n: member(src.n, p.key, p.computed), sc: src.sc }, sc, at2);
+      this.assign(p.value, { n: member$1(src.n, p.key, p.computed), sc: src.sc }, sc, at2);
     }
   }
   /** 对象字面量、类里写的属性 */
@@ -78029,8 +78043,8 @@ class GlobalFlow {
     if (key2 !== null && PICKS.has(key2)) this.held(v.self, sc, add);
     for (const p of this.vals(v.f, sc)) {
       if (SAME.has(p) && first) this.vals(first, sc, out);
-      else if ((p === "Object.getPrototypeOf" || p === "Reflect.getPrototypeOf") && first) this.ofMember(member(first, { type: "Identifier", name: "__proto__" }, false), sc, out, add);
-      else if (p === "Reflect.get" && first && v.args[1]) this.ofMember(member(first, v.args[1], true), sc, out, add);
+      else if ((p === "Object.getPrototypeOf" || p === "Reflect.getPrototypeOf") && first) this.ofMember(member$1(first, { type: "Identifier", name: "__proto__" }, false), sc, out, add);
+      else if (p === "Reflect.get" && first && v.args[1]) this.ofMember(member$1(first, v.args[1], true), sc, out, add);
     }
     if (x.type === "NewExpression") {
       if (v.f.type === "Identifier" && v.f.name === "Proxy" && first) this.vals(first, sc, out);
@@ -78295,7 +78309,7 @@ class GlobalFlow {
     }
     if (args.length < 3 || !paths.some((p) => BY_KEY.has(p) && p !== "Reflect.deleteProperty")) return;
     c.noted = true;
-    const s = { o: args[0], key: args[1], computed: true, sc, at: c.n, value: { n: paths.includes("Reflect.set") ? args[2] : member(args[2], { type: "Identifier", name: "value" }, false), sc }, keeps: false, global: false, queued: false };
+    const s = { o: args[0], key: args[1], computed: true, sc, at: c.n, value: { n: paths.includes("Reflect.set") ? args[2] : member$1(args[2], { type: "Identifier", name: "value" }, false), sc }, keeps: false, global: false, queued: false };
     this.defined.push(s);
     this.enqueue(s);
   }
@@ -91871,7 +91885,7 @@ function jsonPath(root, value) {
   }
   return null;
 }
-const parsed = (text2) => {
+const parsed$1 = (text2) => {
   if (text2 === null) return void 0;
   try {
     return JSON.parse(text2);
@@ -91900,7 +91914,7 @@ function shapeOf(plain2, text2, value, cipherOut, depth = 0) {
   }
   const b = bytesIn(value);
   if (b) return sameBytes(b.bytes, plain2) ? { kind: "bytes", type: b.type } : null;
-  const data = cipherOut ? void 0 : parsed(text2);
+  const data = cipherOut ? void 0 : parsed$1(text2);
   if (data !== void 0) {
     const path2 = jsonPath(data, value);
     if (path2) return { kind: "json", path: path2, ...typeof value === "string" ? { str: true } : {} };
@@ -91914,7 +91928,7 @@ function shapeOf(plain2, text2, value, cipherOut, depth = 0) {
 }
 function resultShape(plain2, text2, got, cipherOut) {
   let s;
-  if (got.parsed) s = text2 !== null && sameData(parsed(text2), got.value) ? { kind: "text" } : null;
+  if (got.parsed) s = text2 !== null && sameData(parsed$1(text2), got.value) ? { kind: "text" } : null;
   else s = shapeOf(plain2, text2, got.value, cipherOut);
   for (const key2 of [...got.path ?? []].reverse()) s = s && { kind: "object", items: [{ key: key2, shape: s }] };
   return s;
@@ -93418,10 +93432,16 @@ function xorLead(j) {
   }
   return { env, writer: null };
 }
+const ALL_ARGS = new Res(-9, "arguments", [], void 0, null);
+const parsed = /* @__PURE__ */ new Map();
 const segs = (path2) => {
+  let x = parsed.get(path2);
+  if (x) return x;
   const m = /^([^.[]+)(.*)$/s.exec(path2);
-  return { root: m[1], rest: [...m[2].matchAll(/\.([^.[\]]+)|\[([^[\]]+)\]/g)].map((x) => x[1] !== void 0 ? x[1] : /^\d+$/.test(x[2]) ? Number(x[2]) : x[2]) };
+  parsed.set(path2, x = { root: m[1], rest: [...m[2].matchAll(/\.([^.[\]]+)|\[([^[\]]+)\]/g)].map((x2) => x2[1] !== void 0 ? x2[1] : /^\d+$/.test(x2[2]) ? Number(x2[2]) : x2[2]) });
+  return x;
 };
+const member = (k) => $isValidIdentifier(k, false) ? "." + k : "[" + JSON.stringify(k) + "]";
 function trunk(path2) {
   const { root, rest } = segs(path2);
   const out = [];
@@ -93446,6 +93466,11 @@ const short = (s) => {
 const fixed = (v) => v instanceof Res ? v.op === "getv" && v.x.of ? "%带进来的" + v.x.id : FREE$1.has(v.op) ? "%" + v.op + ":" + String(v.x ?? "") : null : v instanceof Ref || v instanceof Slot ? null : typeof v + ":" + (Object.is(v, -0) ? "-0" : short(String(v)));
 const same = (a, b) => a === b || fixed(a) !== null && fixed(a) === fixed(b);
 const THROWS = /* @__PURE__ */ new Set(["call", "new", "get", "set", "delete", "glob", "setglob", "in", "keysin", "spread"]);
+const ACTING = /* @__PURE__ */ new Set(["call", "new", "set", "setglob", "delete", "vmcall", "spread", "setv"]);
+const acted = (st) => {
+  for (let o = st.out; o; o = o.prev) if (ACTING.has(o.r.op)) return true;
+  return false;
+};
 const throws = (r) => THROWS.has(r.op) || r.op === "bin" && r.x === "instanceof";
 const MAX_NODES = 6e4;
 const MAX_SAME = 48;
@@ -93493,8 +93518,10 @@ class World {
         const p = trunk(r), rest = segs(r).rest;
         return holders.some((h) => h !== p && h.startsWith(p) && /^[.[]/.test(h.slice(p.length))) && rest.length ? p + (typeof rest[0] === "number" ? "[" + rest[0] + "]" : "." + rest[0]) : p;
       }))];
+      const home = $isFunction(node2) ? node2 : this.unit.enclosingFunction(node2) ?? this.unit.ast.program;
       this.points.set(node2, {
         node: node2,
+        frame: { start: home.start ?? 0, body: ($isFunction(home) ? home.body.start : home.start) ?? 0, end: home.end ?? 0 },
         pc: model.pc.x,
         code: model.program.op === "table" && typeof model.program.x === "number" ? model.program.x : model.program.op === "cell" ? String(model.program.x) : null,
         scopes,
@@ -93528,6 +93555,30 @@ class World {
   lifted = 0;
   /** 走到过的解释器函数 */
   ran = /* @__PURE__ */ new Set();
+  /** 这样读到的对象，原型是外面一层作用域 */
+  chained = /* @__PURE__ */ new Set();
+  /** 能停的各处 → 在那里怎么认出是哪条指令；怎么也认不出的是 null */
+  spotted = /* @__PURE__ */ new Map();
+  /** 各个分发的地方：指令指针、字节码怎么读 */
+  readAt(p) {
+    const x = this.points.get(p);
+    return { top: x.stack ? x.stack.ptr !== null ? this.page(x.stack.ptr) : this.page(x.stack.arr) + ".length" : "", frame: x.frame, pc: this.page(x.pc), code: typeof x.code === "string" ? this.page(x.code) : null };
+  }
+  /** 解释器函数里、分发的循环外面：走到那里时这条指令已经做完了。写在它里面的处理函数不算 */
+  after(x, point) {
+    const a = x.start ?? -1, b = x.end ?? -1;
+    return $isLoop(point) && x !== point && !(a >= (point.start ?? 0) && b <= (point.end ?? 0)) && this.unit.enclosingFunction(x) === this.unit.enclosingFunction(point);
+  }
+  /** 从解释器里面看，这个名字指的是不是这个外层变量 */
+  sees(p, v) {
+    const r = this.unit.resolve(this.unit.scopeAround(p), v.name);
+    return !!r && this.outside.get(r.scope.layout.id + ":" + r.slot) === v;
+  }
+  /** 换回源码里的名字：几个解释器用同样的变量名时，识别阶段给它们编过号 */
+  page(path2) {
+    const { root } = segs(path2), h = this.ses.roots.get(root);
+    return h ? h.layout.names[h.slot] + path2.slice(root.length) : path2;
+  }
   /** 每个作用域的变量表：按「哪个函数、在字节码哪里、第几个」认同一个作用域 */
   tables = /* @__PURE__ */ new Map();
   fnIds = 0;
@@ -93985,6 +94036,9 @@ class Lifter {
   own = /* @__PURE__ */ new Set();
   tables = /* @__PURE__ */ new Set();
   blocks = /* @__PURE__ */ new Map();
+  steps = /* @__PURE__ */ new Map();
+  home = null;
+  codeAt = void 0;
   alias = /* @__PURE__ */ new Map();
   landings = /* @__PURE__ */ new Map();
   ids = 0;
@@ -94019,6 +94073,11 @@ class Lifter {
     this.nodes = /* @__PURE__ */ new Map();
     this.count = /* @__PURE__ */ new Map();
     this.queue = [];
+    this.steps = /* @__PURE__ */ new Map();
+    this.nests.clear();
+    this.home = null;
+    this.step = null;
+    this.m.trail = null;
     this.blocks = /* @__PURE__ */ new Map();
     this.alias = /* @__PURE__ */ new Map();
     this.landings = /* @__PURE__ */ new Map();
@@ -94058,14 +94117,234 @@ class Lifter {
       this.cur = n.light ? n.src : n;
       const reads = n.reads, st = n.light ? n.ins : n.ins.clone();
       if (n.light) n.ins = null;
-      this.alias.set(n.block, this.emit(this.attach(this.walk(st)), reads));
+      if (n.point && n.pc >= 0) try {
+        this.watch(n, st);
+      } catch (e) {
+        if (!(e instanceof Fail)) throw e;
+      }
+      const id2 = this.emit(this.attach(this.walk(st)), reads), step = this.step;
+      this.alias.set(n.block, id2);
+      if (step) {
+        this.forked();
+        this.step = null;
+        this.m.trail = null;
+        if (n.point && step.through.every((x) => x === n.point.node || this.w.after(x, n.point.node))) {
+          const b = this.blocks.get(id2), l = this.steps.get(n.pc);
+          b.last = -1;
+          for (const r of b.ops) r.pc = -1;
+          l.pop();
+          if (!l.length) this.steps.delete(n.pc);
+        }
+      }
     }
     return entry;
   }
+  // ---- 停在一条指令上时要用的 ----
+  step = null;
+  /** 各个作用域怎么走得到：看作用域变量现在指着哪个对象（进出一层就换） */
+  nests = /* @__PURE__ */ new Map();
+  fixedAt = [];
+  slotsAt = [];
+  watch(n, st) {
+    const p = n.point, depth = st.frames.length - 1, w = this.w, m = this.m, was = this.steps.get(n.pc);
+    if (was && was.length >= 8) return;
+    if (!this.home) {
+      this.home = p.node;
+      this.codeAt = typeof p.code === "string" ? this.look(st, p.code) : void 0;
+      this.fixedAt = this.given(st, p);
+    }
+    const root = p.scopes.map((x) => {
+      const v = this.look(st, x);
+      return v instanceof Ref ? v.id : "";
+    }).join();
+    let nest = this.nests.get(root);
+    if (!nest) this.nests.set(root, nest = this.nested(st, p));
+    const held = [], where = [], real = (q2, v) => v instanceof Ref ? m.h(q2, v).res : v;
+    const now = (q2, at2) => {
+      try {
+        return real(q2, this.read(q2, at2));
+      } catch (e) {
+        if (e instanceof Fail) return NO;
+        throw e;
+      }
+    };
+    const put2 = (path2, at2, deep, rel) => {
+      const r = at2 && real(st, this.read(st, at2));
+      if (!(r instanceof Res) || r.op !== "arg" && FREE$1.has(r.op)) return;
+      if (r.phi && r.from.slice(r.from.indexOf("|") + 1) !== (deep < 0 ? "s:" + path2 : "stack#" + at2.key)) return;
+      held.push([w.page(path2), r, deep, void 0, rel]);
+      where.push(at2);
+    };
+    for (const x of p.soft) put2(x, this.locate(st, x), -1);
+    for (const { layout, slot, v } of this.slotsAt) {
+      let e = st.top.env;
+      while (e && m.h(st, e).layout !== layout) e = m.h(st, e).up;
+      if (e && m.h(st, e).list[slot] === v) {
+        held.push([layout.names[slot], v, -1]);
+        where.push({ env: e, slot });
+      }
+    }
+    const k = p.stack, arr = k && this.look(st, k.arr), h = arr instanceof Ref && st.heap.has(arr.id) ? m.h(st, arr) : null, top = (q2, f) => {
+      try {
+        if (k?.ptr) return Number(this.look(q2, k.ptr, f));
+        const x = k && this.look(q2, k.arr, f);
+        return x instanceof Ref ? Number(m.lengthOf(m.h(q2, x))) : NaN;
+      } catch (e) {
+        if (e instanceof Fail) return NaN;
+        throw e;
+      }
+    }, sp = top(st, st.top);
+    if (k && h?.list) {
+      const floor = h.floor ?? 0;
+      let i = k.ptr === null ? h.list.length - 1 : Number(this.look(st, k.ptr)) + k.top;
+      for (let d = 0; d < 16 && (i - floor) * k.dir >= 0 && i >= 0 && i < h.list.length; d++, i -= k.dir) put2(k.arr, { ref: arr, key: i }, d, i - sp);
+    }
+    const step = this.step = { through: [], sure: -1, bad: null, held, tables: nest, fixed: this.fixedAt };
+    if (was) was.push(step);
+    else this.steps.set(n.pc, [step]);
+    const pc = this.locate(st, p.pc);
+    let near2 = 0, calls2 = 0;
+    m.trail = (x, q2) => {
+      const deep = q2.frames.length - 1 - depth, list = step.through;
+      if (deep < 0 || deep > 1) return;
+      if (list.includes(x)) {
+        (step.bad ??= /* @__PURE__ */ new Set()).add(x);
+        return;
+      }
+      if (x.type === "CallExpression" || x.type === "NewExpression" ? ++calls2 > 16 : list.length >= 90) return;
+      if (deep && ++near2 > 12) return;
+      if (step.sure < 0 && acted(q2)) step.sure = list.length;
+      list.push(x);
+      let s = w.spotted.get(x);
+      if (s === void 0) {
+        try {
+          s = this.spot(q2, q2.frames[depth], p, n.pc);
+          if (s) s.shift = top(q2, q2.frames[depth]) - sp || 0;
+        } catch (e) {
+          if (!(e instanceof Fail)) throw e;
+          s = null;
+        }
+        w.spotted.set(x, s);
+      }
+      if (!s) return;
+      if (!pc || now(q2, pc) !== n.pc + s.off) {
+        (step.bad ??= /* @__PURE__ */ new Set()).add(x);
+        return;
+      }
+      if (s.checks >= 8) return;
+      s.checks++;
+      held.forEach(([path2, v, d], i) => {
+        if (now(q2, where[i]) !== v) {
+          if (d < 0) s.gone.add(path2);
+          else s.lost |= 1 << d;
+        }
+      });
+    };
+  }
+  /** 从这里起，走哪边要看程序的值 */
+  forked() {
+    if (this.step && this.step.sure < 0) this.step.sure = this.step.through.length;
+  }
+  /** 各个作用域（外面几层、装一个变量的小盒子也是）怎么走得到 */
+  nested(st, p) {
+    const m = this.m, out = [], seen = /* @__PURE__ */ new Set(), chained = this.w.chained;
+    const go = (v, path2, deep) => {
+      if (!(v instanceof Ref) || seen.has(v.id) || deep > 6) return;
+      const h = m.h(st, v);
+      if (h.res || h.data || h.name || h.cls !== "arr" && h.cls !== "obj") return;
+      seen.add(v.id);
+      const skip = /* @__PURE__ */ new Set();
+      if (h.vars) out.push([path2, h.vars, -1, skip]);
+      if (h.list) {
+        for (let i = 0; i < h.list.length; i++) if (h.list[i] instanceof Ref) {
+          skip.add(String(i));
+          go(h.list[i], path2 + "[" + i + "]", deep + 1);
+        }
+      }
+      if (h.props) {
+        for (const [k, x] of h.props) if (x instanceof Ref) {
+          skip.add(k);
+          go(x, path2 + member(k), deep + 1);
+        }
+      }
+      if (h.proto instanceof Ref) {
+        chained.add(path2);
+        go(h.proto, "Object.getPrototypeOf(" + path2 + ")", deep + 1);
+      }
+    };
+    for (const x of p.scopes) go(this.look(st, x), this.w.page(x), 0);
+    return out;
+  }
+  /** 刚进函数时：参数、参数表、this 放在哪（一个函数里只看一次） */
+  given(st, p) {
+    const m = this.m, out = [], names2 = /* @__PURE__ */ new Set(), seen = /* @__PURE__ */ new Set(), shared2 = p.stack && this.look(st, p.stack.arr);
+    if (shared2 instanceof Ref) seen.add(shared2.id);
+    this.slotsAt = [];
+    const go = (v, path2, deep) => {
+      if (v instanceof Res) {
+        if (v.op === "arg" || v.op === "this" || v.op === "arguments") out.push([path2, v, -1]);
+        return;
+      }
+      if (!(v instanceof Ref) || seen.has(v.id)) return;
+      const h = m.h(st, v);
+      if (h.isArgs || h.argsLike) {
+        out.push([path2, ALL_ARGS, -1]);
+        return;
+      }
+      if (h.res || h.data || h.name || h.cls !== "arr" && h.cls !== "obj") return;
+      seen.add(v.id);
+      if (deep > 3 || (h.list?.length ?? 0) > 200) return;
+      h.list?.forEach((x, i) => {
+        if (typeof x === "object" && x !== null) go(x, path2 + "[" + i + "]", deep + 1);
+      });
+      if (h.props) {
+        for (const [k, x] of h.props) if (typeof x === "object" && x !== null) go(x, path2 + member(k), deep + 1);
+      }
+    };
+    for (let e = st.top.env; e && st.heap.has(e); e = m.h(st, e).up) {
+      const h = m.h(st, e);
+      if (h.layout && h.list) for (let i = 0; i < h.layout.names.length; i++) {
+        const name = h.layout.names[i];
+        if (names2.has(name)) continue;
+        names2.add(name);
+        const v = h.list[i];
+        if (v instanceof Res) {
+          if (v.op === "arg" || v.op === "this") this.slotsAt.push({ layout: h.layout, slot: i, v });
+        } else go(v, name, 0);
+      }
+    }
+    go(st.top.self, "this", 0);
+    return out;
+  }
+  /** 在现在停着的地方怎么读指令指针和字节码。处理函数另写成一个函数的：从它自己看得见的变量里找 */
+  spot(st, home, p, pc) {
+    const at2 = this.locate(st, p.pc, home), v = at2 && this.read(st, at2), c = typeof p.code === "string" ? this.locate(st, p.code, home) : null;
+    if (!at2 || typeof v !== "number") return null;
+    const rest = { off: v - pc, shift: 0, lost: 0, gone: /* @__PURE__ */ new Set(), checks: 0 };
+    if (st.top === home) return { pc: this.w.page(p.pc), code: typeof p.code === "string" ? this.w.page(p.code) : null, ...rest };
+    const text2 = this.seenAs(st, at2);
+    return text2 === null ? null : { pc: text2, code: c && this.seenAs(st, c), ...rest };
+  }
+  /** 这一格从现在执行着的函数里怎么读 */
+  seenAs(st, at2) {
+    const m = this.m, names2 = /* @__PURE__ */ new Set(), key2 = "ref" in at2 ? typeof at2.key === "number" ? "[" + at2.key + "]" : "." + at2.key : "";
+    if ("ref" in at2 && st.top.self instanceof Ref && st.top.self.id === at2.ref.id) return "this" + key2;
+    for (let e = st.top.env; e; e = m.h(st, e).up) {
+      const h = m.h(st, e), layout = h.layout;
+      if (!layout) continue;
+      for (let i = 0; i < layout.names.length; i++) {
+        const name = layout.names[i];
+        if (names2.has(name)) continue;
+        names2.add(name);
+        if ("env" in at2 ? at2.env === e && at2.slot === i : h.list?.[i] instanceof Ref && h.list[i].id === at2.ref.id) return name + key2;
+      }
+    }
+    return null;
+  }
   // ---- 状态里的东西 ----
   /** 变量路径（vm.stack、d[7]）在这份状态里是哪一格 */
-  locate(st, path2) {
-    const { root, rest } = segs(path2), m = this.m, f = st.top;
+  locate(st, path2, f = st.top) {
+    const { root, rest } = segs(path2), m = this.m;
     let at2 = null;
     let v;
     if (root === "this") v = f.self;
@@ -94110,8 +94389,8 @@ class Lifter {
       h.list[at2.key] = v;
     } else (h.props ??= /* @__PURE__ */ new Map()).set(String(at2.key), v);
   }
-  look(st, path2) {
-    const at2 = this.locate(st, path2);
+  look(st, path2, f = st.top) {
+    const at2 = this.locate(st, path2, f);
     return at2 ? this.read(st, at2) : void 0;
   }
   /** 到了分发的地方，操作数栈、累加器里的值整理成统一的样子。at：哪个位置的哪一格 */
@@ -94150,6 +94429,7 @@ class Lifter {
     };
     if (!w.vars) {
       const table = w.vars = this.w.table(this.id, tag + "#" + count2.n++);
+      this.nests.clear();
       this.tables.add(table);
       const moved = [];
       if (w.cls === "arr") {
@@ -95057,6 +95337,7 @@ class Lifter {
           this.keyed.add(s.n);
           throw new Again("连着的条件");
         }
+        this.forked();
         const before = piece({ k: "ret", v: void 0 }), b = st.clone();
         let failed = "";
         const side = (x, yes2) => {
@@ -95115,9 +95396,10 @@ class Lifter {
   }
   /** 在这里抛出异常，解释器把它送到哪：处理代码的位置；没有人接的是 null */
   thrown(st) {
-    const m = this.m, exc = this.exc, was = this.caught, place = m.place, save = m.onEffect;
+    const m = this.m, exc = this.exc, was = this.caught, place = m.place, save = m.onEffect, trail = m.trail;
     st.out = null;
     m.onEffect = null;
+    m.trail = null;
     this.caught = exc;
     try {
       for (; ; ) {
@@ -95161,6 +95443,7 @@ class Lifter {
       this.caught = was;
       m.place = place;
       m.onEffect = save;
+      m.trail = trail;
     }
   }
   /** 条件算不出来，但只有一边是程序真会走的 */
@@ -95385,12 +95668,14 @@ class Lifter {
     }
     return { to: n.block, moves };
   }
-  emit(p, reads) {
+  /** side：条件的一边，字节码里没有单独的指令 */
+  emit(p, reads, side = false) {
     const id2 = ++this.ids, tail = p.tail;
     const b = { id: id2, ops: reads.length ? [...reads, ...p.ops] : p.ops, end: { k: "ret", v: void 0 }, handler: null, exc: null, pc: p.pc, free: p.exc === void 0, from: null };
+    if (side) b.last = -1;
     this.blocks.set(id2, b);
     if (tail.k === "to") b.end = { k: "goto", to: this.edge(tail.at.node, tail.at.d) };
-    else if (tail.k === "if") b.end = { k: "if", cond: tail.cond, yes: { to: this.emit(tail.yes, []), moves: [] }, no: { to: this.emit(tail.no, []), moves: [] } };
+    else if (tail.k === "if") b.end = { k: "if", cond: tail.cond, yes: { to: this.emit(tail.yes, [], true), moves: [] }, no: { to: this.emit(tail.no, [], true), moves: [] } };
     else b.end = { k: tail.k, v: tail.v };
     if (p.exc) b.handler = this.landing(p.exc);
     return id2;
@@ -95592,6 +95877,17 @@ class Lifter {
       else preds.set(s, [b.id]);
     }
     this.regions(blocks, entry, preds, succ2);
+    for (const b of blocks.values()) b.cells = b.last === void 0 && b.pc >= 0 ? [b.pc] : [];
+    const cells = [...this.steps.keys()].sort((a, b) => a - b), after2 = new Map(cells.map((c, i) => [c, cells[i + 1]])), jumps = /* @__PURE__ */ new Set(), falls = /* @__PURE__ */ new Set(), away = /* @__PURE__ */ new Set();
+    for (const b of blocks.values()) for (const s of succ2(b)) {
+      const n = blocks.get(s);
+      if (n.pc === after2.get(b.pc)) falls.add(b.pc);
+      else if (n.pc !== b.pc) {
+        jumps.add(n.pc);
+        away.add(b.pc);
+      }
+    }
+    for (const c of away) falls.delete(c);
     for (const b of [...blocks.values()]) {
       if (!blocks.has(b.id)) continue;
       while (b.end.k === "goto" && !b.end.to.moves.length) {
@@ -95603,12 +95899,19 @@ class Lifter {
         }
         b.ops = [...b.ops, ...n.ops];
         b.end = n.end;
+        b.cells.push(...n.cells);
         for (const s of succ2(n)) {
           const l = preds.get(s);
           l[l.indexOf(n.id)] = b.id;
         }
         blocks.delete(n.id);
       }
+    }
+    for (const b of blocks.values()) {
+      const pcs = new Set(b.ops.map((r) => r.pc));
+      let i = b.cells.length;
+      while (i > 0 && !pcs.has(b.cells[i - 1])) i--;
+      b.last = b.cells[i] ?? b.cells[b.cells.length - 1] ?? -1;
     }
     const order = [...blocks.values()].sort((a, b) => a.pc - b.pc || a.id - b.id), num = new Map(order.map((b, i) => [b.id, i]));
     for (const b of order) {
@@ -95664,7 +95967,7 @@ class Lifter {
         throw new Again("参数不止 " + ARGS + " 个");
       }
     }
-    return { func, params: this.params, inner, caps: /* @__PURE__ */ new Map(), reads: [], need: /* @__PURE__ */ new Set(), scopes: this.scopes, cells: this.cells, notes: this.notes, tables: this.tables, own: this.own, aliased: this.aliased, entry: this.entryPc, cyclic: cyclic(func) };
+    return { steps: this.steps, jumps, falls, point: this.home, code: this.codeAt, func, params: this.params, inner, caps: /* @__PURE__ */ new Map(), reads: [], need: /* @__PURE__ */ new Set(), scopes: this.scopes, cells: this.cells, notes: this.notes, tables: this.tables, own: this.own, aliased: this.aliased, entry: this.entryPc, cyclic: cyclic(func) };
   }
   /**
    * 没有会抛异常的运算的块，在不在 try 里都一样：怎么好写怎么放。一个 try 里会抛的那些块找到共同的入口，
@@ -96274,7 +96577,7 @@ function eachOp(ops, f, home) {
   }
 }
 const HEAP_R = 1, HEAP_W = 2, GLOB_R = 4, GLOB_W = 8, CALL = 16, THROW = 32, WEAK = 64;
-const ACTS = CALL | HEAP_W | GLOB_W;
+const ACTS$1 = CALL | HEAP_W | GLOB_W;
 const NONE$1 = { bits: 0, rv: [], wv: [] };
 const join$1 = (a, b) => b === NONE$1 || !b.bits && !b.rv.length && !b.wv.length ? a : a === NONE$1 ? b : { bits: a.bits | b.bits, rv: b.rv.length ? [.../* @__PURE__ */ new Set([...a.rv, ...b.rv])] : a.rv, wv: b.wv.length ? [.../* @__PURE__ */ new Set([...a.wv, ...b.wv])] : a.wv };
 function effOf(o) {
@@ -96335,16 +96638,16 @@ function clash(a, b, caught) {
   };
   return !!(a.bits & b.bits & THROW) || one(a, b) || one(b, a);
 }
-const PC = (a, b) => a < 0 ? b : b < 0 ? a : Math.min(a, b);
 function mk(k, kids2, x, own2, op) {
-  let eff = own2, depth = 0, size2 = 1, pc = op?.pc ?? -1;
-  for (const c of kids2) {
+  let eff = own2, depth = 0, size2 = 1, pc = -1;
+  const maybe = k === "cond" || k === "and" || k === "or";
+  for (const [i, c] of kids2.entries()) {
     eff = join$1(eff, c.eff);
     depth = Math.max(depth, c.depth);
     size2 += c.size;
-    pc = PC(pc, c.pc);
+    if (pc < 0 && (!maybe || i === 0)) pc = c.pc;
   }
-  return { k, kids: kids2, x, eff, depth: depth + 1, size: size2, pc, op };
+  return { k, kids: kids2, x, eff, depth: depth + 1, size: size2, pc: pc < 0 ? op?.pc ?? -1 : pc, op };
 }
 const lit = (v) => mk("lit", [], v, NONE$1, null);
 const MAX_DEPTH$1 = 60, MAX_SIZE = 500;
@@ -96381,7 +96684,7 @@ class Builder {
   unpack(e) {
     const arr = e.node.kids[0], kids2 = [...arr.kids];
     let last = kids2.length - 1;
-    while (last >= 0 && !(kids2[last].eff.bits & ACTS)) last--;
+    while (last >= 0 && !(kids2[last].eff.bits & ACTS$1)) last--;
     if (arr.k !== "array" || last < 0 || kids2.slice(0, last + 1).some((c) => c.k === "spread")) return;
     const at2 = this.queue.indexOf(e);
     this.queue.splice(at2, 1);
@@ -96537,7 +96840,7 @@ class Builder {
         const fn = o.a[0], sure = isOp(fn) && (fn.op === "builtin" || fn.op === "closure" || fn.op === "get" && fn.a[0] !== void 0 && sameVal(fn.a[0], o.a[1]));
         if (!sure && o.a[1] !== void 0 && o.a[1] !== null) for (const v of o.a.slice(1)) {
           const e = isOp(v) ? v.entry : null;
-          if (e && this.queue.includes(e) && e.node.eff.bits & ACTS) {
+          if (e && this.queue.includes(e) && e.node.eff.bits & ACTS$1) {
             if (e.op.op === "spread") this.unpack(e);
             else this.flush(e);
           }
@@ -96628,7 +96931,7 @@ class Lowering {
     this.count();
     for (const b of this.blocks.values()) this.links(b.ops, b);
     this.carriers();
-    return this.write();
+    return { ...this.write(), named: this.namesOf(), dropped: this.dropped };
   }
   // ── 整理 ──
   read() {
@@ -96643,6 +96946,7 @@ class Lowering {
       }
       return o;
     };
+    this.first = ops;
     for (const [r, o] of ops) {
       o.a = r.a.map(val);
       if (r.op === "object") {
@@ -96654,16 +96958,16 @@ class Lowering {
     }
     const setv = (m, pc) => new Op("setv", [val(m.v)], m.to, pc, false, null);
     for (const b of this.f.blocks.values()) {
-      const list = b.ops.map((r) => ops.get(r)), e = b.end, pc = b.ops[b.ops.length - 1]?.pc ?? -1;
+      const list = b.ops.map((r) => ops.get(r)), e = b.end, pc = b.last ?? b.ops[b.ops.length - 1]?.pc ?? -1;
       const edge = (x, at2) => {
         if (!x.moves.length) return x.to;
-        this.blocks.set(b.id + at2, { id: b.id + at2, ops: x.moves.map((m) => setv(m, pc)), end: { k: "goto", to: x.to }, handler: b.handler, exc: null });
+        this.blocks.set(b.id + at2, { id: b.id + at2, ops: x.moves.map((m) => setv(m, -1)), end: { k: "goto", to: x.to }, handler: b.handler, exc: null, last: pc });
         return b.id + at2;
       };
       const end = e.k === "goto" ? { k: "goto", to: e.to.to } : e.k === "if" ? { k: "if", cond: val(e.cond), yes: edge(e.yes, 0.25), no: edge(e.no, 0.5) } : { k: e.k, v: val(e.v) };
       if (e.k === "goto") list.push(...e.to.moves.map((m) => setv(m, pc)));
       for (const x of e.k === "goto" ? [e.to] : e.k === "if" ? [e.yes, e.no] : []) for (const m of x.moves) this.joins.add(m.to);
-      this.blocks.set(b.id, { id: b.id, ops: list, end, handler: b.handler, exc: b.exc });
+      this.blocks.set(b.id, { id: b.id, ops: list, end, handler: b.handler, exc: b.exc, last: pc });
     }
     const first = this.blocks.get(this.entry);
     first.ops = first.ops.filter((o) => {
@@ -96844,8 +97148,14 @@ class Lowering {
     if (changed) this.reach();
     return changed;
   }
+  /** 读进来时各个值对应的运算；后来换成了什么 */
+  first = /* @__PURE__ */ new Map();
+  became = /* @__PURE__ */ new Map();
+  /** 没有人读、没有写出来的赋值：页面里变量那时装着它，翻出来的代码里还是以前的 */
+  dropped = /* @__PURE__ */ new Set();
   /** 把一些运算的结果换成别的值 */
   rewrite(alias) {
+    for (const [o, v] of alias) this.became.set(o, v);
     const real = (v) => {
       while (isOp(v) && alias.has(v)) v = alias.get(v);
       return v;
@@ -96971,6 +97281,7 @@ class Lowering {
           const v = o.a[0];
           if (!isOp(v) || FREE.has(v.op) || this.joins.has(o.x) || v.uses === 1 || v.uses === 2 && v.home === b && this.usedIn(b, v, o) && !this.calledAs(b, v) || b.ops.some((q2) => q2 !== o && q2.op === "setv" && q2.a[0] === v && !this.joins.has(q2.x))) {
             b.ops.splice(i, 1);
+            if (o.res) this.dropped.add(o.res);
             if (isOp(v)) v.uses--;
             changed = true;
             continue;
@@ -97072,6 +97383,7 @@ class Lowering {
       }
     };
     for (const b of this.blocks.values()) walk2(b.ops, /* @__PURE__ */ new Map());
+    for (const [o, v] of alias) this.became.set(o, v);
     if (alias.size) for (const b of this.blocks.values()) {
       eachOp(b.ops, (o) => {
         o.a = o.a.map(real);
@@ -97236,9 +97548,9 @@ class Lowering {
     const put2 = (o) => {
       a.ops.push(o);
       return o;
-    }, just = (s, v) => !s.ops.length && sameVal(s.v, v);
+    }, just = (s, v) => !s.ops.length && sameVal(s.v, v), at2 = a.last >= 0 ? a.last : c.pc;
     const make = (op, y, n) => {
-      const o = new Op(op, [op === "or" ? c : bare(c)], null, c.pc, false, null);
+      const o = new Op(op, [op === "or" ? c : bare(c)], null, at2, false, null);
       o.yes = y;
       o.no = n;
       return put2(o);
@@ -97290,6 +97602,7 @@ class Lowering {
         if (b === a || b.id === this.entry || entries.get(b.id) !== 1 || b.handler !== a.handler || b.exc) break;
         a.ops.push(...b.ops);
         a.end = b.end;
+        if (b.last >= 0) a.last = b.last;
         this.blocks.delete(b.id);
         changed = true;
       }
@@ -97586,11 +97899,13 @@ class Lowering {
         w.last(void 0, void 0);
         end = { kind: "goto", to: b.end.to };
       } else {
-        const n = w.last(this.endVal(b.end), b.end.cov), e = this.gen(n);
-        if (b.end.k === "if") end = { kind: "if", test: e, then: b.end.yes, else: b.end.no };
-        else {
+        const n = w.last(this.endVal(b.end), b.end.cov), e = this.gen(n), pc = n.pc >= 0 ? n.pc : b.last;
+        if (b.end.k === "if") {
+          end = { kind: "if", test: e, then: b.end.yes, else: b.end.no };
+          if (pc >= 0) addressOf.set(e, pc);
+        } else {
           const s = b.end.k === "ret" ? n.k === "lit" && n.x === void 0 ? $returnStatement() : $returnStatement(e) : $throwStatement(e);
-          if (n.pc >= 0) addressOf.set(s, n.pc);
+          if (pc >= 0) addressOf.set(s, pc);
           tail.push(s);
           end = { kind: "exit" };
         }
@@ -97616,6 +97931,37 @@ class Lowering {
     const own2 = new Set([...handlers].flatMap((h) => params.get(h) ?? []));
     const declare = [.../* @__PURE__ */ new Set([...[...wrote].filter((v) => v.own).map((v) => this.nameOf(v)), ...this.temps])].filter((n) => !own2.has(n));
     return { graph: { entry: this.entry, blocks, tries: this.regions(handlers, params), fresh: (x) => this.ctx.fresh(x) }, declare };
+  }
+  /**
+   * 各个值在写出来的代码里叫什么，只给说得准的：先存下来的临时变量；汇合处的变量，代码里还照样读着它的；只赋过一次值的变量（from：赋值的那条指令）。
+   * 两条路合成一个式子的、后来又改过的，那时变量里不一定是它
+   */
+  namesOf() {
+    const out = /* @__PURE__ */ new Map(), live = /* @__PURE__ */ new Set(), writes = /* @__PURE__ */ new Map(), stored = /* @__PURE__ */ new Map(), each2 = (f) => {
+      for (const b of this.blocks.values()) eachOp(b.ops, f, b);
+    };
+    each2((o) => {
+      live.add(o);
+      const x = o.op === "setv" ? o.x : o.op === "upd" ? o.x.v : null;
+      if (x) writes.set(x, (writes.get(x) ?? 0) + 1);
+    });
+    each2((o) => {
+      const v = o.op === "setv" ? o.a[0] : void 0;
+      if (isOp(v) && o.pc >= 0 && writes.get(o.x) === 1 && !stored.has(v)) stored.set(v, { name: this.nameOf(o.x), from: o.pc });
+    });
+    for (const [r, was] of this.first) {
+      let o = was;
+      for (let n = 0; isOp(o) && this.became.has(o) && n < 60; n++) o = this.became.get(o);
+      if (!isOp(o)) continue;
+      if (o.temp !== null) out.set(r, { name: o.temp, from: o.pc });
+      else if (o.op === "getv" && live.has(o)) {
+        if (o.x === r.phi || (writes.get(o.x) ?? 0) <= 1) out.set(r, { name: this.nameOf(o.x), from: -1 });
+      } else {
+        const x = stored.get(o);
+        if (x) out.set(r, x);
+      }
+    }
+    return out;
   }
   varsOf(b) {
     const out = b.exc ? [b.exc] : [];
@@ -99768,6 +100114,351 @@ const drop = (list, s) => {
   if (i >= 0) list.splice(i, 1);
 };
 const prune = { defs: (unit, ast, w) => new Defs(unit, ast, w) };
+const ACTS = /* @__PURE__ */ new Set(["call", "new", "set", "setglob", "delete", "vmcall", "spread", "setv", "get", "glob", "in", "keysin"]);
+function headOf(n) {
+  const e = $isIfStatement(n) || $isWhileStatement(n) || $isConditionalExpression(n) ? n.test : $isSwitchStatement(n) ? n.discriminant : $isForStatement(n) ? n.init ?? n.test : $isForInStatement(n) || $isForOfStatement(n) ? n.right : $isDoWhileStatement(n) || $isTryStatement(n) || $isLabeledStatement(n) ? null : n;
+  return [n.start ?? -1, e?.end ?? -1];
+}
+function together(mine, theirs, owners2, line) {
+  const go = (a, b, cur) => {
+    if (!a || typeof a.type !== "string") return;
+    if (b && b.type !== a.type) b = null;
+    const own2 = owners2.get(a) ?? ($isFunction(a) ? { used: /* @__PURE__ */ new Set(), stmts: [] } : cur);
+    if ($isStatement(a)) own2.stmts.push(a);
+    if (a.type === "Identifier") own2.used.add(a.name);
+    if (b && (own2 !== cur || $isStatement(a))) line(a, b);
+    for (const k of $VISITOR_KEYS[a.type] ?? []) {
+      const x = a[k], y = b?.[k];
+      if (Array.isArray(x)) for (let i = 0; i < x.length; i++) go(x[i], Array.isArray(y) ? y[i] : null, own2);
+      else if (x) go(x, y, own2);
+    }
+    if (own2 !== cur) for (const n of own2.used) cur.used.add(n);
+  };
+  go(mine, theirs, { used: /* @__PURE__ */ new Set(), stmts: [] });
+}
+function startOf(n) {
+  if (!n || typeof n.type !== "string") return null;
+  const own2 = addressOf.get(n);
+  if (own2 !== void 0) return own2;
+  if ($isFunction(n)) return null;
+  for (const k of $VISITOR_KEYS[n.type] ?? []) {
+    const v = n[k];
+    for (const x of Array.isArray(v) ? v : [v]) {
+      const y = startOf(x);
+      if (y !== null) return y;
+    }
+  }
+  return null;
+}
+function addressIn(s) {
+  const own2 = addressOf.get(s);
+  if (own2 !== void 0) return own2;
+  if ($isIfStatement(s) || $isWhileStatement(s) || $isDoWhileStatement(s)) return startOf(s.test);
+  if ($isForStatement(s)) return startOf(s.init) ?? startOf(s.test);
+  if ($isForOfStatement(s) || $isForInStatement(s)) return startOf(s.right);
+  if ($isSwitchStatement(s)) return startOf(s.discriminant);
+  return $isExpressionStatement(s) || $isReturnStatement(s) || $isThrowStatement(s) || $isVariableDeclaration(s) ? startOf(s) : null;
+}
+function debugOf(w, ast, theirs, placed, named) {
+  const m = w.m, blank = new State(), words = [], wordIds = /* @__PURE__ */ new Map(), word = (s) => {
+    let i = wordIds.get(s);
+    if (i === void 0) {
+      wordIds.set(s, i = words.length);
+      words.push(s);
+    }
+    return i;
+  };
+  const hits2 = /* @__PURE__ */ new Map(), cells = /* @__PURE__ */ new Map(), once = /* @__PURE__ */ new Set();
+  for (const { l } of placed) {
+    if (once.has(l) || !l.point) continue;
+    once.add(l);
+    cells.set(l.point, (cells.get(l.point) ?? 0) + l.steps.size);
+    for (const q2 of l.steps.values()) for (const x of q2.length === 1 ? q2[0].through : new Set(q2.flatMap((s) => s.through))) hits2.set(x, (hits2.get(x) ?? 0) + 1);
+  }
+  const spots = [], spotIds = /* @__PURE__ */ new Map();
+  const shareOf = (x, point) => (hits2.get(x) ?? 0) / Math.max(1, cells.get(point) ?? 1);
+  const spotOf2 = (x, point) => {
+    let i = spotIds.get(x);
+    if (i !== void 0) return i;
+    const at2 = w.spotted.get(x), [start, end] = headOf(x);
+    if (!at2 || start < 0 || end <= start) i = -1;
+    else {
+      i = spots.length;
+      spots.push({ start, end, pc: at2.pc, off: at2.off, code: at2.code, share: Math.round(shareOf(x, point) * 1e3) / 10 });
+    }
+    spotIds.set(x, i);
+    return i;
+  };
+  const engines = [], engineIds = /* @__PURE__ */ new Map(), codes = /* @__PURE__ */ new Map();
+  const keyOf2 = (v) => v instanceof Ref ? v.id : v, sizeOf2 = (v) => typeof v === "string" ? v.length : v instanceof Ref ? m.lengthOf(m.h(blank, v)) : 0;
+  const cellOf = (v, i) => {
+    const x = typeof v === "string" ? v[i] : v instanceof Ref ? m.at(m.h(blank, v), i) : void 0;
+    return typeof x === "string" || typeof x === "number" ? x : null;
+  };
+  for (const { l } of placed) if (l.point && (l.code instanceof Ref ? m.base.has(l.code.id) : typeof l.code === "string")) {
+    const q2 = codes.get(l.point) ?? codes.set(l.point, /* @__PURE__ */ new Map()).get(l.point);
+    q2.set(keyOf2(l.code), l.code);
+  }
+  const tells2 = /* @__PURE__ */ new Map(), copies = /* @__PURE__ */ new Map();
+  const engineOf = (p) => {
+    let i = engineIds.get(p);
+    if (i !== void 0) return i;
+    const read2 = w.readAt(p), list = [...codes.get(p) ?? []], keys = [], tell = /* @__PURE__ */ new Map();
+    const sizes = /* @__PURE__ */ new Map();
+    for (const x of list) {
+      const n = sizeOf2(x[1]);
+      const q2 = sizes.get(n);
+      if (q2) q2.push(x);
+      else sizes.set(n, [x]);
+    }
+    for (const same2 of sizes.values()) for (const [id2, v] of same2) {
+      const mine = [];
+      for (const [other, o] of same2) {
+        if (other === id2 || mine.some((k2) => cellOf(v, keys[k2]) !== cellOf(o, keys[k2]))) continue;
+        let k = keys.findIndex((x) => cellOf(v, x) !== cellOf(o, x));
+        if (k < 0) {
+          const n = sizeOf2(v);
+          let x = 0;
+          while (x < n && cellOf(v, x) === cellOf(o, x)) x++;
+          if (x === n) {
+            copies.set(id2, (copies.get(id2) ?? 0) + 1);
+            continue;
+          }
+          k = keys.length;
+          keys.push(x);
+        }
+        mine.push(k);
+      }
+      tell.set(id2, mine);
+    }
+    tells2.set(p, tell);
+    engineIds.set(p, i = engines.length);
+    engines.push({ frame: read2.frame, pc: read2.pc, code: read2.code, keys, many: list.length > 1 });
+    return i;
+  };
+  const inside2 = /* @__PURE__ */ new Map();
+  for (const [id2, h] of m.base) if (h.cls === "arr" && h.list) h.list.forEach((v, i) => {
+    if (v instanceof Ref && !inside2.has(v.id)) inside2.set(v.id, [id2, i]);
+  });
+  const exactly = (code, point) => {
+    let tail = "";
+    for (let id2 = code instanceof Ref ? code.id : -1, n = 0; id2 >= 0 && n < 6; n++) {
+      const h = m.base.get(id2), q2 = inside2.get(id2);
+      if (h?.name) return w.sees(point, h.name) ? h.name.name + tail : null;
+      if (!q2) return null;
+      tail = "[" + q2[1] + "]" + tail;
+      id2 = q2[0];
+    }
+    return null;
+  };
+  const lineOf = /* @__PURE__ */ new Map(), parts2 = /* @__PURE__ */ new Map(), owners2 = /* @__PURE__ */ new Map();
+  for (const p of placed) {
+    const x = { used: /* @__PURE__ */ new Set(), stmts: [] };
+    parts2.set(p, x);
+    for (const n of p.node ? [p.node] : p.list) owners2.set(n, x);
+  }
+  together(ast.program, theirs.program ?? theirs, owners2, (a, b) => {
+    if (b.loc) lineOf.set(a, [b.loc.start.line, b.loc.end.line]);
+  });
+  const shown2 = (n) => named.get(n) ?? n;
+  const fns = [];
+  for (const p of placed) {
+    let usable2 = function(cell2) {
+      const sets = l.steps.get(cell2).map((q2) => q2.through.slice(0, q2.sure).filter((x) => !q2.bad?.has(x) && !w.after(x, l.point) && spotOf2(x, l.point) >= 0));
+      return sets[0].filter((x) => sets.every((q2) => q2.includes(x)));
+    }, choose2 = function(first) {
+      let best = null;
+      for (let i = rank.get(first); i < order.length; i++) {
+        const cell2 = order[i];
+        if (cell2 !== first && (firsts.has(cell2) || l.jumps.has(cell2) || (times.get(cell2) ?? 0) > 1)) break;
+        const at2 = usable2(cell2), least = Math.min(...at2.map((q2) => shareOf(q2, l.point))), x = at2.find((q2) => shareOf(q2, l.point) <= least * 1.25);
+        if (x && (!best || shareOf(x, l.point) < best.share * 0.7)) best = { cell: cell2, places: x === at2[0] ? [x] : [x, at2[0]], share: shareOf(x, l.point) };
+        if (acts.has(cell2) || !l.falls.has(cell2)) break;
+      }
+      return best;
+    };
+    const { l } = p, top = p.node ? lineOf.get(p.node) : void 0, lines = p.node ? top ? [top] : [] : p.list.flatMap((s) => {
+      const x = lineOf.get(s);
+      return x ? [x] : [];
+    });
+    if (!l.point || !lines.length) continue;
+    const vm = engineOf(l.point), e = engines[vm], id2 = keyOf2(l.code), own2 = e.many && codes.get(l.point).has(id2);
+    if (e.many && !own2) continue;
+    const { used, stmts } = parts2.get(p);
+    const firsts = /* @__PURE__ */ new Set(), list = [], acts = /* @__PURE__ */ new Set(), order = [...l.steps.keys()].sort((a, b) => a - b), rank = new Map(order.map((c, i) => [c, i]));
+    for (const b of l.func.blocks.values()) for (const r of b.ops) if (ACTS.has(r.op)) acts.add(r.pc);
+    for (const s of stmts) {
+      const at2 = addressIn(s), line = lineOf.get(s)?.[0];
+      if (at2 !== null && at2 >= 0 && line !== void 0 && l.steps.has(at2)) {
+        firsts.add(at2);
+        list.push([line, at2]);
+      }
+    }
+    const scopes = [], scopeIds = /* @__PURE__ */ new Map(), scopeKeys = /* @__PURE__ */ new Map();
+    const scopeOf = (tables) => {
+      let i = scopeIds.get(tables);
+      if (i !== void 0) return i;
+      const x = [], got2 = /* @__PURE__ */ new Set();
+      for (const [n, path2] of cellsOf(tables, p.vars)) {
+        const q2 = readable2(n);
+        if (q2 && !got2.has(q2)) {
+          got2.add(q2);
+          x.push(word(q2), word(path2));
+        }
+      }
+      const k = x.join();
+      i = scopeKeys.get(k);
+      if (i === void 0) {
+        scopeKeys.set(k, i = scopes.length);
+        scopes.push(x);
+      }
+      scopeIds.set(tables, i);
+      return i;
+    };
+    const times = /* @__PURE__ */ new Map();
+    for (const b of l.func.blocks.values()) for (const c of b.cells ?? []) times.set(c, (times.get(c) ?? 0) + 1);
+    const stale = staleAt(p), topOf = w.readAt(l.point).top;
+    const rows = [], have = /* @__PURE__ */ new Set(), b0 = base2(l), readable2 = (name) => {
+      const x = name && shown2(name);
+      return x && used.has(x) ? x : null;
+    };
+    for (const [line, first] of list) {
+      if (have.has(line)) continue;
+      const pick2 = choose2(first);
+      if (!pick2) continue;
+      have.add(line);
+      const at2 = pick2.places.map((x) => w.spotted.get(x)), lost = at2.reduce((n, x) => n | x.lost, 0), gone = (path2) => at2.some((x) => x.gone.has(path2));
+      const names2 = l.steps.get(pick2.cell).map((s) => new Map(s.held.flatMap(([path2, v, deep, , rel]) => {
+        if (!(v instanceof Res) || (deep >= 0 ? lost >> deep & 1 : gone(path2))) return [];
+        const n = p.named.get(v), x = readable2(v.op === "arg" ? p.args.get(v.x) : n && n.from < first ? n.name : void 0);
+        if (!x || rel === void 0) return x ? [[path2, x]] : [];
+        const n2 = rel - at2[0].shift;
+        return at2.every((q2) => q2.shift === at2[0].shift) ? [[path2 + "[" + topOf + (n2 ? (n2 < 0 ? " - " : " + ") + Math.abs(n2) : "") + "]", x]] : [];
+      })));
+      const vars = [], given = /* @__PURE__ */ new Set();
+      for (const [path2, x] of names2[0]) if (!given.has(x) && names2.every((q2) => q2.get(path2) === x)) {
+        given.add(x);
+        vars.push(word(x), word(path2));
+      }
+      const unsure2 = [...stale(pick2.cell)].flatMap((x) => {
+        const q2 = readable2(p.vars.get(x));
+        return q2 && !given.has(q2) ? [word(q2)] : [];
+      });
+      const row = [line, first, pick2.cell, pick2.places.map((x) => spotOf2(x, l.point)), vars, scopeOf(l.steps.get(pick2.cell)[0].tables)];
+      if (unsure2.length) row.push(unsure2);
+      rows.push(row);
+    }
+    rows.sort((x, y) => x[0] - y[0]);
+    const next = onward(p.node ? [p.node.body] : p.list, have);
+    const all = [], got = /* @__PURE__ */ new Set(), add = (name, expr) => {
+      const x = readable2(name);
+      if (x && !got.has(x)) {
+        got.add(x);
+        all.push(word(x), word(expr));
+      }
+    };
+    let self2 = null;
+    for (const [path2, v] of b0.fixed) if (v instanceof Res) {
+      if (v.op === "arg") add(p.args.get(v.x), path2);
+      else if (v.op === "this") self2 ??= path2;
+    }
+    for (const q2 of l.steps.values()) {
+      if (self2) break;
+      self2 = q2[0].held.find(([, v]) => v instanceof Res && v.op === "this")?.[0] ?? null;
+    }
+    for (const [path2, v] of b0.fixed) if (v === ALL_ARGS) for (const [i, n] of p.args) add(n, path2 + "[" + i + "]");
+    fns.push({ id: p.id, from: Math.min(...lines.map((x) => x[0])), to: Math.max(...lines.map((x) => x[1])), vm, size: own2 ? sizeOf2(l.code) : 0, cells: own2 ? e.keys.map((k) => cellOf(l.code, k)) : [], tell: own2 ? tells2.get(l.point).get(id2) ?? [] : [], rows, next, scopes, args: all, self: self2, ...e.many ? /* @__PURE__ */ ((x, n) => x ? { exact: x } : n ? { twins: n } : {})(exactly(l.code, l.point), copies.get(id2)) : {} });
+  }
+  return { engines, spots, words, fns };
+  function staleAt({ l, dropped }) {
+    const some2 = new Set([...dropped].map((r) => r.x)), none = /* @__PURE__ */ new Set(), blocks = [...l.func.blocks.values()];
+    if (!some2.size) return () => none;
+    const into = new Map(blocks.map((b) => [b.id, /* @__PURE__ */ new Set()])), at2 = /* @__PURE__ */ new Map();
+    for (const b of blocks) (b.cells ?? []).forEach((c, i) => {
+      if (!at2.has(c)) at2.set(c, [b, i]);
+    });
+    const through = (b, upTo, all) => {
+      const s = new Set(into.get(b.id)), rank = upTo < Infinity ? new Map((b.cells ?? []).map((c, i) => [c, i])) : null;
+      if (all) for (const v of s) all.add(v);
+      for (const r of b.ops) {
+        if (rank && (rank.get(r.pc) ?? -1) >= upTo) break;
+        if (r.op !== "setv" || !some2.has(r.x)) continue;
+        if (dropped.has(r)) {
+          s.add(r.x);
+          all?.add(r.x);
+        } else s.delete(r.x);
+      }
+      return s;
+    };
+    for (let again = true; again; ) {
+      again = false;
+      for (const b of blocks) {
+        const all = b.handler === null ? null : /* @__PURE__ */ new Set(), out = through(b, Infinity, all), put2 = (to, x) => {
+          const q2 = into.get(to);
+          if (q2) {
+            for (const v of x) if (!q2.has(v)) {
+              q2.add(v);
+              again = true;
+            }
+          }
+        };
+        for (const e of b.end.k === "goto" ? [b.end.to] : b.end.k === "if" ? [b.end.yes, b.end.no] : []) put2(e.to, out);
+        if (all) put2(b.handler, all);
+      }
+    }
+    return (cell2) => {
+      const q2 = at2.get(cell2);
+      return q2 ? through(q2[0], q2[1], null) : none;
+    };
+  }
+  function onward(list, have) {
+    const out = [], done = /* @__PURE__ */ new Set();
+    const enter = (s, to, loop) => {
+      if (!s) return to;
+      const line = lineOf.get(s)?.[0], own2 = line !== void 0 && have.has(line) && !$isBlockStatement(s);
+      let first = to;
+      if ($isBlockStatement(s)) return seq(s.body, to, loop);
+      if ($isLabeledStatement(s)) first = enter(s.body, to, loop);
+      else if ($isIfStatement(s)) {
+        const a = enter(s.consequent, to, loop);
+        if (s.alternate) enter(s.alternate, to, loop);
+        first = a;
+      } else if ($isLoop(s)) {
+        const top = own2 ? line : null;
+        first = enter(s.body, top ?? to, to);
+      } else if ($isTryStatement(s)) {
+        first = enter(s.block, s.finalizer ? null : to, loop);
+        if (s.handler) enter(s.handler.body, to, loop);
+        if (s.finalizer) enter(s.finalizer, to, loop);
+      } else if ($isSwitchStatement(s)) {
+        let after2 = to;
+        for (const c of [...s.cases].reverse()) after2 = seq(c.consequent, after2, to);
+      } else if ($isBreakStatement(s)) first = loop;
+      if (own2) return line;
+      if (line !== void 0 && first !== null && first !== line && !done.has(line)) {
+        done.add(line);
+        out.push(line, first);
+      }
+      return first;
+    };
+    const seq = (l, to, loop) => {
+      for (let i = l.length - 1; i >= 0; i--) to = enter(l[i], to, loop);
+      return to;
+    };
+    seq(list, null, null);
+    return out;
+  }
+  function base2(l) {
+    let best = null;
+    for (const q2 of l.steps.values()) for (const x of q2) if (!best || x.tables.length > best.tables.length) best = x;
+    return best;
+  }
+  function* cellsOf(tables, vars) {
+    for (const [path2, v, , skip] of tables) if (v instanceof VarTable) {
+      for (const [k, x] of v) if (!skip?.has(k)) yield [vars.get(x), w.chained.has(path2) ? "Object.getOwnPropertyDescriptor(" + path2 + ", " + JSON.stringify(k) + ").value" : path2 + (/^\d+$/.test(k) ? "[" + k + "]" : $isValidIdentifier(k, false) ? "." + k : "[" + JSON.stringify(k) + "]")];
+    }
+  }
+}
 const FN = (n) => $isFunction(n);
 const VAGUE = /^(?:按算不出来的值分发|没有走到字节码|走了很久没有走到字节码)$/;
 function decompileVms(source, values, { ms: ms2 = 6e4, checkMs = 3e4, onStep = () => void 0, onCode } = {}) {
@@ -99822,13 +100513,42 @@ class Work {
     before.sweep();
     this.leftover(new Set(roots.flatMap((r) => [...r.ran])));
     this.strings(roots, source);
+    const ids = this.identifiers();
     applyReadableNames(this.ast, { counters: true, only: this.names.made });
+    this.named = new Map([...ids].map(([n, x]) => [n, x.name]));
     const draft = held ? generateCode(this.ast) : "";
     held?.restore(this.ast.program);
-    const code = generateCode(this.ast), { functions, starts, born } = this.lines(code);
-    if (checkMs > 0) onCode?.({ code, functions: functions.map((f) => ({ ...f })), needs: null, notes: [...this.notes] });
+    const code = generateCode(this.ast), { functions, starts, born, root } = this.lines(code), debug = this.debug(root);
+    if (checkMs > 0) onCode?.({ code, functions: functions.map((f) => ({ ...f })), needs: null, notes: [...this.notes], debug });
     if (checkMs > 0) this.check(source, draft || code, functions, draft ? this.lines(draft).starts : starts, born, checkMs, values);
-    return { code, functions, needs: null, notes: [...this.notes] };
+    return { code, functions, needs: null, notes: [...this.notes], debug };
+  }
+  /** 写好的各段；翻译时编的名字 → 最后显示的名字 */
+  placed = [];
+  named = /* @__PURE__ */ new Map();
+  /** 编的名字各不相同：每个找一处，改名以后看它变成什么 */
+  identifiers() {
+    const out = /* @__PURE__ */ new Map(), mine = this.names.made;
+    const go = (n) => {
+      if (!n || typeof n.type !== "string") return;
+      if (n.type === "Identifier" && mine.has(n.name) && !out.has(n.name)) out.set(n.name, n);
+      for (const k of $VISITOR_KEYS[n.type] ?? []) {
+        const v = n[k];
+        if (Array.isArray(v)) v.forEach(go);
+        else go(v);
+      }
+    };
+    go(this.ast.program);
+    return out;
+  }
+  /** 下断点、停下时看变量要用的。造不出来不影响代码 */
+  debug(root) {
+    const ids = idsOf(this.made);
+    try {
+      return debugOf(this.w, this.ast, root, this.placed.map(({ slot, ...x }) => ({ ...x, id: slot ? ids.get(slot) ?? "" : "", node: slot?.node ?? null })), this.named);
+    } catch {
+      return void 0;
+    }
   }
   /** 还留在脚本里的解释器：它执行的字节码没有翻。翻过的还留着，是因为挂在全局对象上，别的脚本可能还要用 */
   leftover(ran) {
@@ -100214,7 +100934,8 @@ class Work {
   stills = /* @__PURE__ */ new Map();
   /**
    * 这张表只在声明时给过，之后没有人改得到它：名字只出现在读「表.x」的地方。传给别的函数、放进别的东西、另起名字的，都可能在别处改。
-   * 翻出来的函数里 x = 表 的不算另起名字（变量名是编的，不重名）：x 照样只能拿来读，或者 f = x.y; f.call(x, …)
+   * 翻出来的函数里 x = 表 的不算另起名字（变量名是编的，不重名）：x 照样只能拿来读，或者 f = x.y; f.call(x, …)。
+   * 脚本最外层声明的，还能从 window 上拿到：别处有叫这个名字的属性就不算
    */
   still(scope2, name) {
     const r = this.unit.resolve(scope2, name), key2 = r.scope.layout.id + ":" + r.slot, had = this.stills.get(key2);
@@ -100237,8 +100958,13 @@ class Work {
       const k = $isIdentifier(m.property) && !m.computed ? m.property.name : $isStringLiteral(m.property) ? m.property.value : null, v = table.properties.find((x) => ($isIdentifier(x.key) ? x.key.name : x.key.value) === k)?.value;
       return $isArrowFunctionExpression(v) || $isFunctionExpression(v) && !usesThis(v.body);
     };
+    const outermost = $isProgram(r.scope.layout.at[r.slot]);
     const go = (n, up, k, top, topKey, home) => {
       if (!ok || !n || typeof n.type !== "string") return;
+      if (outermost && k === "property" && (up.computed ? $isStringLiteral(n, { value: name }) : $isIdentifier(n, { name }))) {
+        ok = false;
+        return;
+      }
       home = homes.get(n) ?? home;
       if (isIt(n, home) && !((k === "property" || k === "key") && !up.computed) && !($isVariableDeclarator(up) && k === "id")) {
         const named = $isVariableDeclarator(up) && k === "init" ? up.id : $isAssignmentExpression(up, { operator: "=" }) && k === "right" && $isExpressionStatement(top) ? up.left : null;
@@ -100290,6 +101016,7 @@ class Work {
       this.put(at2, got, g);
     } finally {
       for (const m of this.made.slice(had)) m.home = at2;
+      this.placed.push(...g.placed);
     }
   }
   put(at2, got, g) {
@@ -100305,6 +101032,7 @@ class Work {
       return;
     }
     const body = g.body(got, true);
+    if (g.last) g.placed.push({ ...g.last, slot: null, list: body });
     const p = this.unit.parentOf(at2);
     const only2 = body.length === 1 && $isReturnStatement(body[0]) ? body[0].argument ?? $unaryExpression("void", $numericLiteral(0)) : null;
     let to;
@@ -100350,7 +101078,7 @@ class Work {
   }
   /** 每个函数在翻出来的代码里的第几行、第几个字符：按先后对上 */
   lines(code) {
-    const walk2 = (root) => {
+    const walk2 = (root2) => {
       const out = [];
       const go = (n) => {
         if (!n || typeof n.type !== "string") return;
@@ -100361,13 +101089,13 @@ class Work {
           else go(v);
         }
       };
-      go(root);
+      go(root2);
       return out;
     };
-    const mine = walk2(this.ast.program), theirs = walk2(parseCode(code).program), at2 = new Map(mine.map((n, i) => [n, theirs[i]]));
+    const root = parseCode(code).program, mine = walk2(this.ast.program), theirs = walk2(root), at2 = new Map(mine.map((n, i) => [n, theirs[i]]));
     const names2 = nameFunctions(this.ast.program), ids = idsOf(this.made);
     const there = this.made.filter((m) => at2.has(m.node));
-    return { functions: there.map((m) => ({ id: ids.get(m), name: names2.get(m.node) ?? "function", line: at2.get(m.node)?.loc?.start.line ?? 1, cells: m.cells, state: m.state, why: m.why })), starts: there.map((m) => at2.get(m.node)?.start ?? null), born: there.map((m) => m.born) };
+    return { functions: there.map((m) => ({ id: ids.get(m), name: names2.get(m.node) ?? "function", line: at2.get(m.node)?.loc?.start.line ?? 1, cells: m.cells, state: m.state, why: m.why })), starts: there.map((m) => at2.get(m.node)?.start ?? null), born: there.map((m) => m.born), root };
   }
 }
 function reached(l) {
@@ -100469,6 +101197,10 @@ class Gen {
     this.varNames = /* @__PURE__ */ new Map();
   }
   varNames;
+  /** 写好的各段：下断点、停下时看变量用（vm-debug.ts） */
+  placed = [];
+  /** 刚写好的一段 */
+  last = null;
   nameOf(v) {
     if (!v.own) return v.name;
     let n = this.varNames.get(v);
@@ -100519,6 +101251,7 @@ class Gen {
     }
     const f = $functionExpression(null, params.map((n) => $identifier(n)), $blockStatement(body));
     slot.node = f;
+    if (this.last) this.placed.push({ ...this.last, slot });
     const bad = [...l.inner.values()].filter((x) => "failed" in x).length;
     if (bad) {
       slot.state = "partial";
@@ -100567,7 +101300,7 @@ class Gen {
       local: (name) => this.names.local.has(name),
       keys: (o) => $callExpression($identifier(this.keys()), [o])
     };
-    const { graph, declare } = toFlow(l.func, ctx);
+    const { graph, declare, named: called, dropped } = toFlow(l.func, ctx);
     const s = structure(graph);
     if (s.fallback) this.notes.add("有的地方还原不成 if / while，写成了「循环 + 状态变量」：" + (s.reason ?? ""));
     for (const v of [...l.own, ...[...l.tables].flatMap((x) => [...x.values()])]) mine.add(v);
@@ -100580,6 +101313,7 @@ class Gen {
     const out = polish(s.body, [...list], (base2) => this.names.make(base2));
     const last = out[out.length - 1];
     if ($isReturnStatement(last) && (!last.argument || $isIdentifier(last.argument, { name: "undefined" })) && !inline) out.pop();
+    this.last = { list: [], l, named: called, dropped, args: argNames, vars: this.varNames };
     return out;
   }
   stubOf(why) {
