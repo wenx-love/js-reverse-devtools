@@ -609,15 +609,13 @@ const DES_S = [
   [4, 11, 2, 14, 15, 0, 8, 13, 3, 12, 9, 7, 5, 10, 6, 1, 13, 0, 11, 7, 4, 9, 1, 10, 14, 3, 5, 12, 2, 15, 8, 6, 1, 4, 11, 13, 12, 3, 7, 14, 10, 15, 6, 8, 0, 5, 9, 2, 6, 11, 13, 8, 1, 4, 10, 7, 9, 5, 0, 15, 14, 2, 3, 12],
   [13, 2, 8, 4, 6, 15, 11, 1, 10, 9, 3, 14, 5, 0, 12, 7, 1, 15, 13, 8, 10, 3, 7, 4, 12, 5, 6, 11, 0, 14, 9, 2, 7, 11, 4, 1, 9, 12, 14, 2, 0, 6, 10, 13, 15, 3, 5, 8, 2, 1, 14, 7, 4, 10, 8, 13, 15, 12, 9, 0, 3, 5, 6, 11]
 ];
-const permute = (bits, table) => {
-  const out = new Uint8Array(table.length);
-  for (let i = 0; i < table.length; i++) out[i] = bits[table[i] - 1];
-  return out;
-};
-function toBits(src, off, n) {
-  const out = new Uint8Array(n * 8);
-  for (let i = 0; i < n; i++) for (let b = 0; b < 8; b++) out[i * 8 + b] = src[off + i] >> 7 - b & 1;
-  return out;
+function pick28(src, table, from) {
+  let v = 0;
+  for (let i = from; i < from + 28; i++) {
+    const p = table[i] - 1;
+    v = v << 1 | src[p >> 3] >> 7 - (p & 7) & 1;
+  }
+  return v;
 }
 const DES_SP = lazy(() => DES_S.map((box, j) => Uint32Array.from({ length: 64 }, (_, v) => {
   const pre = box[(v >> 4 & 2 | v & 1) * 16 + (v >> 1 & 15)] << 28 - 4 * j >>> 0;
@@ -627,45 +625,68 @@ const DES_SP = lazy(() => DES_S.map((box, j) => Uint32Array.from({ length: 64 },
 })));
 function des(key) {
   const SP = DES_SP();
-  const cd = permute(toBits(key, 0, 8), DES_PC1);
-  let c = cd.slice(0, 28), d = cd.slice(28);
-  const sub = [];
-  for (const sh of DES_SHIFTS) {
-    c = Uint8Array.from([...c.slice(sh), ...c.slice(0, sh)]);
-    d = Uint8Array.from([...d.slice(sh), ...d.slice(0, sh)]);
-    const k = permute(Uint8Array.from([...c, ...d]), DES_PC2);
-    sub.push(Uint8Array.from({ length: 8 }, (_, j) => {
+  let c = pick28(key, DES_PC1, 0), d = pick28(key, DES_PC1, 28);
+  const sub = new Uint8Array(128);
+  for (let n = 0; n < 16; n++) {
+    const sh = DES_SHIFTS[n];
+    c = (c << sh | c >>> 28 - sh) & 268435455;
+    d = (d << sh | d >>> 28 - sh) & 268435455;
+    for (let j = 0, i = 0; j < 8; j++) {
       let v = 0;
-      for (let n = 0; n < 6; n++) v = v << 1 | k[j * 6 + n];
-      return v;
-    }));
+      for (const end = i + 6; i < end; i++) {
+        const p = DES_PC2[i];
+        v = v << 1 | (p <= 28 ? c >>> 28 - p : d >>> 56 - p) & 1;
+      }
+      sub[n * 8 + j] = v;
+    }
   }
-  const word = (bits, from) => {
-    let v = 0;
-    for (let i = 0; i < 32; i++) v = v << 1 | bits[from + i];
-    return v >>> 0;
-  };
   const crypt = (src, so, dst, o, dec) => {
-    const bits = permute(toBits(src, so, 8), DES_IP);
-    let l = word(bits, 0), r = word(bits, 32);
+    let l = src[so] << 24 | src[so + 1] << 16 | src[so + 2] << 8 | src[so + 3];
+    let r = src[so + 4] << 24 | src[so + 5] << 16 | src[so + 6] << 8 | src[so + 7];
+    let t = (l >>> 4 ^ r) & 252645135;
+    r ^= t;
+    l ^= t << 4;
+    t = (l >>> 16 ^ r) & 65535;
+    r ^= t;
+    l ^= t << 16;
+    t = (r >>> 2 ^ l) & 858993459;
+    l ^= t;
+    r ^= t << 2;
+    t = (r >>> 8 ^ l) & 16711935;
+    l ^= t;
+    r ^= t << 8;
+    t = (l >>> 1 ^ r) & 1431655765;
+    r ^= t;
+    l ^= t << 1;
     for (let i = 0; i < 16; i++) {
-      const k = sub[dec ? 15 - i : i];
+      const k = (dec ? 15 - i : i) * 8;
       let f = 0;
-      for (let j = 0; j < 8; j++) f |= SP[j][rotl(r, (4 * j + 5) % 32) & 63 ^ k[j]];
-      const nr = (l ^ f) >>> 0;
+      for (let j = 0; j < 8; j++) f |= SP[j][rotl(r, (4 * j + 5) % 32) & 63 ^ sub[k + j]];
+      const nr = l ^ f;
       l = r;
       r = nr;
     }
-    const pre = new Uint8Array(64);
-    for (let i = 0; i < 32; i++) {
-      pre[i] = r >>> 31 - i & 1;
-      pre[32 + i] = l >>> 31 - i & 1;
-    }
-    const out = permute(pre, DES_FP);
-    for (let i = 0; i < 8; i++) {
-      let v = 0;
-      for (let b = 0; b < 8; b++) v = v << 1 | out[i * 8 + b];
-      dst[o + i] = v;
+    t = l;
+    l = r;
+    r = t;
+    t = (l >>> 1 ^ r) & 1431655765;
+    r ^= t;
+    l ^= t << 1;
+    t = (r >>> 8 ^ l) & 16711935;
+    l ^= t;
+    r ^= t << 8;
+    t = (r >>> 2 ^ l) & 858993459;
+    l ^= t;
+    r ^= t << 2;
+    t = (l >>> 16 ^ r) & 65535;
+    r ^= t;
+    l ^= t << 16;
+    t = (l >>> 4 ^ r) & 252645135;
+    r ^= t;
+    l ^= t << 4;
+    for (let i = 0; i < 4; i++) {
+      dst[o + i] = l >>> 24 - 8 * i;
+      dst[o + 4 + i] = r >>> 24 - 8 * i;
     }
   };
   return { blockSize: 8, encryptBlock: (s, so, t, o) => crypt(s, so, t, o, false), decryptBlock: (s, so, t, o) => crypt(s, so, t, o, true) };
@@ -825,29 +846,62 @@ function evpBytesToKey(pass, salt, keyLen, ivLen) {
   }
   return { key: all.subarray(0, keyLen), iv: all.subarray(keyLen, keyLen + ivLen) };
 }
+const GHASH_REDUCE = lazy(() => Uint32Array.from({ length: 16 }, (_, rem) => {
+  let hi = 0, lo = rem;
+  for (let i = 0; i < 4; i++) {
+    const out = lo & 1;
+    lo = lo >>> 1 | (hi & 1) << 31;
+    hi = hi >>> 1 ^ (out ? 3774873600 : 0);
+  }
+  return hi >>> 0;
+}));
 function aesGcmDecrypt(key, iv, data, aad = new Uint8Array(0)) {
   const c = blockCipher("AES", key);
   if (!c || data.length < 16 || iv.length === 0) return null;
   const h = new Uint8Array(16);
   c.encryptBlock(new Uint8Array(16), 0, h, 0);
-  const mulH = (x) => {
-    const z = new Uint8Array(16), v = Uint8Array.from(h);
-    for (let i = 0; i < 128; i++) {
-      if (x[i >> 3] >> 7 - (i & 7) & 1) for (let k = 0; k < 16; k++) z[k] ^= v[k];
-      const lsb = v[15] & 1;
-      for (let k = 15; k > 0; k--) v[k] = v[k] >> 1 | (v[k - 1] & 1) << 7;
-      v[0] >>= 1;
-      if (lsb) v[0] ^= 225;
-    }
-    return z;
-  };
+  const word = (b, i) => (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
+  const half = (v) => Uint32Array.of(v[0] >>> 1 ^ (v[3] & 1 ? 3774873600 : 0), v[1] >>> 1 | v[0] << 31, v[2] >>> 1 | v[1] << 31, v[3] >>> 1 | v[2] << 31);
+  const M = Array.from({ length: 16 }, () => new Uint32Array(4));
+  M[8] = Uint32Array.of(word(h, 0), word(h, 4), word(h, 8), word(h, 12));
+  for (let i = 4; i > 0; i >>= 1) M[i] = half(M[i * 2]);
+  for (let i = 2; i < 16; i *= 2) for (let j = 1; j < i; j++) M[i + j] = M[i].map((x, k) => x ^ M[j][k]);
   const ghash = (...parts) => {
-    let y = new Uint8Array(16);
+    let a = 0, b = 0, e = 0, f = 0;
+    const block = new Uint8Array(16), reduce = GHASH_REDUCE();
     for (const p of parts) for (let o = 0; o < p.length; o += 16) {
-      for (let i = 0; i < 16 && o + i < p.length; i++) y[i] ^= p[o + i];
-      y = mulH(y);
+      let s = p, at = o;
+      if (p.length - o < 16) {
+        block.fill(0);
+        block.set(p.subarray(o));
+        s = block;
+        at = 0;
+      }
+      a ^= word(s, at);
+      b ^= word(s, at + 4);
+      e ^= word(s, at + 8);
+      f ^= word(s, at + 12);
+      let z0 = 0, z1 = 0, z2 = 0, z3 = 0;
+      for (let n = 31; n >= 0; n--) {
+        const rem = z3 & 15;
+        z3 = z3 >>> 4 | z2 << 28;
+        z2 = z2 >>> 4 | z1 << 28;
+        z1 = z1 >>> 4 | z0 << 28;
+        z0 = z0 >>> 4 ^ reduce[rem];
+        const m = M[(n < 8 ? a : n < 16 ? b : n < 24 ? e : f) >>> 28 - 4 * (n & 7) & 15];
+        z0 ^= m[0];
+        z1 ^= m[1];
+        z2 ^= m[2];
+        z3 ^= m[3];
+      }
+      a = z0;
+      b = z1;
+      e = z2;
+      f = z3;
     }
-    return y;
+    const out = new Uint8Array(16), dv = new DataView(out.buffer);
+    [a, b, e, f].forEach((x, i) => dv.setUint32(i * 4, x, false));
+    return out;
   };
   const lens = (a, b) => {
     const o = new Uint8Array(16);
@@ -1046,8 +1100,8 @@ const __viteBrowserExternal = /* @__PURE__ */ Object.freeze(/* @__PURE__ */ Obje
   __proto__: null
 }, Symbol.toStringTag, { value: "Module" }));
 export {
-  utf16leBytes as A,
-  sm3 as B,
+  DES_TABLES as A,
+  utf16leBytes as B,
   isSbox as C,
   DIGESTS as D,
   encryptMode as E,
@@ -1079,8 +1133,8 @@ export {
   swappedDigest as t,
   utf8Bytes as u,
   hmac as v,
-  SM4_FK as w,
-  SM4_SBOX as x,
-  DES_TABLES as y,
+  sm3 as w,
+  SM4_FK as x,
+  SM4_SBOX as y,
   zlibInflate as z
 };

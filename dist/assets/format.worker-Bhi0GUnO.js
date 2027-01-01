@@ -1,12 +1,12 @@
 function getDefaultExportFromCjs(x) {
   return x && x.__esModule && Object.prototype.hasOwnProperty.call(x, "default") ? x["default"] : x;
 }
-var lib$4 = {};
+var lib$5 = {};
 var hasRequiredLib$4;
 function requireLib$4() {
-  if (hasRequiredLib$4) return lib$4;
+  if (hasRequiredLib$4) return lib$5;
   hasRequiredLib$4 = 1;
-  Object.defineProperty(lib$4, "__esModule", {
+  Object.defineProperty(lib$5, "__esModule", {
     value: true
   });
   function _objectWithoutPropertiesLoose(r, e) {
@@ -5346,7 +5346,7 @@ function requireLib$4() {
       return state;
     }
   }
-  var _isDigit = function isDigit(code2) {
+  var _isDigit = function isDigit2(code2) {
     return code2 >= 48 && code2 <= 57;
   };
   const forbiddenNumericSeparatorSiblings = {
@@ -14745,10 +14745,10 @@ function requireLib$4() {
     }
     return cls;
   }
-  lib$4.parse = parse;
-  lib$4.parseExpression = parseExpression;
-  lib$4.tokTypes = tokTypes;
-  return lib$4;
+  lib$5.parse = parse;
+  lib$5.parseExpression = parseExpression;
+  lib$5.tokTypes = tokTypes;
+  return lib$5;
 }
 var libExports$2 = requireLib$4();
 const DEFAULT_OPTIONS = {
@@ -14767,7 +14767,7 @@ const DEFAULT_OPTIONS = {
 function parseCode(code, options) {
   return libExports$2.parse(code, { ...DEFAULT_OPTIONS, ...options });
 }
-var lib$3 = {};
+var lib$4 = {};
 var sourceMap = {};
 var genMapping_umd$1 = { exports: {} };
 var sourcemapCodec_umd$1 = { exports: {} };
@@ -16662,7 +16662,7 @@ function requireBuffer() {
 }
 var node = {};
 var parentheses = {};
-var lib$2 = {};
+var lib$3 = {};
 var isReactComponent = {};
 var buildMatchMemberExpression = {};
 var matchesPattern = {};
@@ -19698,7 +19698,7 @@ function requireIs() {
   return is;
 }
 var isValidIdentifier = {};
-var lib$1 = {};
+var lib$2 = {};
 var identifier = {};
 var hasRequiredIdentifier;
 function requireIdentifier() {
@@ -19812,7 +19812,7 @@ function requireKeyword() {
 }
 var hasRequiredLib$3;
 function requireLib$3() {
-  if (hasRequiredLib$3) return lib$1;
+  if (hasRequiredLib$3) return lib$2;
   hasRequiredLib$3 = 1;
   (function(exports) {
     Object.defineProperty(exports, "__esModule", {
@@ -19868,8 +19868,8 @@ function requireLib$3() {
     });
     var _identifier = requireIdentifier();
     var _keyword = requireKeyword();
-  })(lib$1);
-  return lib$1;
+  })(lib$2);
+  return lib$2;
 }
 var hasRequiredIsValidIdentifier;
 function requireIsValidIdentifier() {
@@ -19891,18 +19891,18 @@ function requireIsValidIdentifier() {
   }
   return isValidIdentifier;
 }
-var lib = {};
+var lib$1 = {};
 var hasRequiredLib$2;
 function requireLib$2() {
-  if (hasRequiredLib$2) return lib;
+  if (hasRequiredLib$2) return lib$1;
   hasRequiredLib$2 = 1;
-  Object.defineProperty(lib, "__esModule", {
+  Object.defineProperty(lib$1, "__esModule", {
     value: true
   });
-  lib.readCodePoint = readCodePoint;
-  lib.readInt = readInt;
-  lib.readStringContents = readStringContents;
-  var _isDigit = function isDigit(code) {
+  lib$1.readCodePoint = readCodePoint;
+  lib$1.readInt = readInt;
+  lib$1.readStringContents = readStringContents;
+  var _isDigit = function isDigit2(code) {
     return code >= 48 && code <= 57;
   };
   const forbiddenNumericSeparatorSiblings = {
@@ -20185,7 +20185,7 @@ function requireLib$2() {
       pos
     };
   }
-  return lib;
+  return lib$1;
 }
 var constants = {};
 var hasRequiredConstants;
@@ -30161,7 +30161,7 @@ function requireToSequenceExpression() {
 }
 var hasRequiredLib$1;
 function requireLib$1() {
-  if (hasRequiredLib$1) return lib$2;
+  if (hasRequiredLib$1) return lib$3;
   hasRequiredLib$1 = 1;
   (function(exports) {
     var define_process_env_default = {};
@@ -30743,8 +30743,8 @@ function requireLib$1() {
     if (define_process_env_default.BABEL_TYPES_8_BREAKING) {
       console.warn("BABEL_TYPES_8_BREAKING is not supported anymore. Use the latest Babel 8.0.0 pre-release instead!");
     }
-  })(lib$2);
-  return lib$2;
+  })(lib$3);
+  return lib$3;
 }
 var hasRequiredParentheses;
 function requireParentheses() {
@@ -35866,13 +35866,13 @@ ${" ".repeat(indentSize)}`);
 }
 var hasRequiredLib;
 function requireLib() {
-  if (hasRequiredLib) return lib$3;
+  if (hasRequiredLib) return lib$4;
   hasRequiredLib = 1;
-  Object.defineProperty(lib$3, "__esModule", {
+  Object.defineProperty(lib$4, "__esModule", {
     value: true
   });
-  lib$3.default = void 0;
-  lib$3.generate = generate2;
+  lib$4.default = void 0;
+  lib$4.generate = generate2;
   var _sourceMap = requireSourceMap();
   var _printer = requirePrinter();
   function normalizeOptions(code, opts, ast) {
@@ -35951,7 +35951,7 @@ function requireLib() {
     }
     return format;
   }
-  lib$3.CodeGenerator = class CodeGenerator {
+  lib$4.CodeGenerator = class CodeGenerator {
     constructor(ast, opts = {}, code) {
       this._ast = void 0;
       this._format = void 0;
@@ -35971,12 +35971,16 @@ function requireLib() {
     const printer2 = new _printer.default(format, map, ast.tokens, typeof code === "string" ? code : null);
     return printer2.generate(ast);
   }
-  lib$3.default = generate2;
-  return lib$3;
+  lib$4.default = generate2;
+  return lib$4;
 }
 var libExports$1 = requireLib();
 var _generate = /* @__PURE__ */ getDefaultExportFromCjs(libExports$1);
 var libExports = requireLib$1();
+var lib = /* @__PURE__ */ getDefaultExportFromCjs(libExports);
+const pick = (k) => lib[k];
+const $isIfStatement = /* @__PURE__ */ pick("isIfStatement");
+const $isStatement = /* @__PURE__ */ pick("isStatement");
 var nodesExports = requireNodes();
 const COMPOUND = /* @__PURE__ */ new Set([
   "IfStatement",
@@ -35993,7 +35997,7 @@ const COMPOUND = /* @__PURE__ */ new Set([
 const isCompound = (n) => !!n && COMPOUND.has(n.type);
 function lastStatement(s) {
   const body = s?.body;
-  return body && libExports.isStatement(body) ? lastStatement(body) : s;
+  return body && $isStatement(body) ? lastStatement(body) : s;
 }
 const PRINTER_METHODS = ["printAndIndentOnComments", "word", "space", "tokenChar", "print", "newline", "indent", "dedent", "endsWith"];
 function patchPrintBlock(printer2) {
@@ -36019,7 +36023,7 @@ function ifStatement(node2) {
   this.print(node2.test);
   this.tokenChar(41);
   this.space();
-  const needsBlock = !!node2.alternate && libExports.isIfStatement(lastStatement(node2.consequent));
+  const needsBlock = !!node2.alternate && $isIfStatement(lastStatement(node2.consequent));
   const ownLine = !needsBlock && isCompound(node2.consequent);
   if (needsBlock) {
     this.tokenChar(123);
@@ -36042,7 +36046,7 @@ function ifStatement(node2) {
     else this.space();
     this.word("else");
     this.space();
-    const altOwnLine = isCompound(node2.alternate) && !libExports.isIfStatement(node2.alternate);
+    const altOwnLine = isCompound(node2.alternate) && !$isIfStatement(node2.alternate);
     if (altOwnLine) {
       this.newline();
       this.indent();
@@ -36091,8 +36095,21 @@ const generate = typeof _generate === "function" ? _generate : _generate.default
     };
   }
 }
+const KEEP_FROM = 2e4, KEEP_TEXTS = 8;
+const kept = [];
 function lineStartOffsets(text) {
+  if (text.length < KEEP_FROM) return countLines(text);
+  const i = kept.findIndex((x) => x.text === text);
+  const got = i < 0 ? { text, starts: countLines(text) } : kept.splice(i, 1)[0];
+  if (kept.unshift(got) > KEEP_TEXTS) kept.pop();
+  return got.starts;
+}
+function countLines(text) {
   const out = [0];
+  if (!text.includes("\r") && !text.includes("\u2028") && !text.includes("\u2029")) {
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) out.push(i + 1);
+    return out;
+  }
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c === 13 && text.charCodeAt(i + 1) === 10) continue;
@@ -36133,6 +36150,202 @@ function generateCodeWithLineOrigins(ast, input, options = {}) {
     positions[n++] = inputOffset;
   }
   return { code, lineOrigins, positions: positions.slice(0, n) };
+}
+const REGEX_AFTER_WORD = /* @__PURE__ */ new Set(["return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await"]);
+const isIdStart$1 = (c) => c >= 65 && c <= 90 || c >= 97 && c <= 122 || c === 36 || c === 95 || c > 127;
+const isIdPart$1 = (c) => isIdStart$1(c) || c >= 48 && c <= 57;
+const isDigit = (c) => c >= 48 && c <= 57;
+function findAllPairs(code) {
+  const out = { opens: [], closes: [] };
+  const pairs = scanPairs(code, out);
+  return { pairs, parens: { opens: Int32Array.from(out.opens), closes: Int32Array.from(out.closes) } };
+}
+function scanPairs(code, parens, onString) {
+  const pairs = [];
+  const pStack = [];
+  const bStack = [];
+  const stack = [];
+  const n = code.length;
+  let i = 0;
+  let inTemplate = false;
+  let regexOk = true;
+  const skipString = (q) => {
+    i++;
+    while (i < n) {
+      const c = code.charCodeAt(i);
+      if (c === 92) {
+        i += 2;
+        continue;
+      }
+      if (c === q) {
+        i++;
+        return;
+      }
+      if (c === 10) return;
+      i++;
+    }
+  };
+  const skipRegex = () => {
+    i++;
+    let inClass = false;
+    while (i < n) {
+      const c = code.charCodeAt(i);
+      if (c === 92) {
+        i += 2;
+        continue;
+      }
+      if (c === 10) return;
+      if (inClass) {
+        if (c === 93) inClass = false;
+      } else if (c === 91) inClass = true;
+      else if (c === 47) {
+        i++;
+        while (i < n && isIdPart$1(code.charCodeAt(i))) i++;
+        return;
+      }
+      i++;
+    }
+  };
+  while (i < n) {
+    if (inTemplate) {
+      const c2 = code.charCodeAt(i);
+      if (c2 === 92) {
+        i += 2;
+        continue;
+      }
+      if (c2 === 96) {
+        inTemplate = false;
+        regexOk = false;
+        i++;
+        continue;
+      }
+      if (c2 === 36 && code.charCodeAt(i + 1) === 123) {
+        stack.push(-1);
+        inTemplate = false;
+        regexOk = true;
+        i += 2;
+        continue;
+      }
+      i++;
+      continue;
+    }
+    const c = code.charCodeAt(i);
+    if (c === 32 || c === 9 || c === 10 || c === 13 || c === 160 || c === 65279 || c === 8232 || c === 8233) {
+      i++;
+      continue;
+    }
+    if (c === 47) {
+      const d = code.charCodeAt(i + 1);
+      if (d === 47) {
+        while (i < n && code.charCodeAt(i) !== 10) i++;
+        continue;
+      }
+      if (d === 42) {
+        const e = code.indexOf("*/", i + 2);
+        i = e < 0 ? n : e + 2;
+        continue;
+      }
+      if (regexOk) {
+        skipRegex();
+        regexOk = false;
+        continue;
+      }
+      i++;
+      regexOk = true;
+      continue;
+    }
+    if (c === 39 || c === 34) {
+      skipString(c);
+      regexOk = false;
+      continue;
+    }
+    if (c === 96) {
+      inTemplate = true;
+      i++;
+      continue;
+    }
+    if (isIdStart$1(c)) {
+      const s = i;
+      while (i < n && isIdPart$1(code.charCodeAt(i))) i++;
+      regexOk = REGEX_AFTER_WORD.has(code.slice(s, i));
+      continue;
+    }
+    if (isDigit(c) || c === 46 && isDigit(code.charCodeAt(i + 1))) {
+      while (i < n && (isIdPart$1(code.charCodeAt(i)) || code.charCodeAt(i) === 46)) i++;
+      regexOk = false;
+      continue;
+    }
+    if (c === 123) {
+      stack.push(i);
+      regexOk = true;
+      i++;
+      continue;
+    }
+    if (c === 125) {
+      if (stack.length > 0) {
+        const top = stack.pop();
+        if (top === -1) {
+          inTemplate = true;
+          i++;
+          continue;
+        }
+        pairs.push({ open: top, close: i });
+      }
+      regexOk = false;
+      i++;
+      continue;
+    }
+    if (parens) {
+      if (c === 40) pStack.push(i);
+      else if (c === 91) bStack.push(i);
+      else if (c === 41 && pStack.length) {
+        parens.opens.push(pStack.pop());
+        parens.closes.push(i);
+      } else if (c === 93 && bStack.length) {
+        parens.opens.push(bStack.pop());
+        parens.closes.push(i);
+      }
+    }
+    regexOk = !(c === 41 || c === 93);
+    i++;
+  }
+  pairs.sort((a, b) => a.open - b.open);
+  return pairs;
+}
+function lineStarts(code) {
+  const out = [0];
+  for (let i = code.indexOf("\n"); i >= 0; i = code.indexOf("\n", i + 1)) out.push(i + 1);
+  return out;
+}
+function lineAt(starts, offset) {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = lo + hi + 1 >> 1;
+    if (starts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+function scopeGuides(code, pairs, starts, tabSize = 2) {
+  const out = [];
+  const indent = (line) => {
+    let col = 0;
+    for (let i = starts[line]; i < code.length; i++) {
+      const c = code.charCodeAt(i);
+      if (c === 32) col++;
+      else if (c === 9) col += tabSize - col % tabSize;
+      else break;
+    }
+    return col;
+  };
+  pairs.forEach((p, k) => {
+    const a = lineAt(starts, p.open);
+    const b = lineAt(starts, p.close);
+    if (b - a < 2) return;
+    out.push({ pair: k, col: indent(a), fromLine: a + 1, toLine: b - 1 });
+  });
+  return out;
 }
 const KEYWORDS = /* @__PURE__ */ new Set([
   "break",
@@ -36350,6 +36563,44 @@ function highlightLinesFrom(lines, start) {
   }
   return { html: out, state: { mode, prevEndsExpr, prevWasDot } };
 }
+const TAB = 2;
+function paneFacts(code, colors = true) {
+  const starts = lineStarts(code), { pairs, parens } = findAllPairs(code);
+  const n = pairs.length + parens.opens.length, byOpen = new Int32Array(n * 2), byClose = new Int32Array(n * 2);
+  const M = code.length + 1, keys = new Float64Array(n);
+  const put = (out, key) => {
+    for (let k = 0; k < n; k++) keys[k] = key(k);
+    keys.sort();
+    for (let k = 0; k < n; k++) {
+      out[2 * k] = Math.floor(keys[k] / M);
+      out[2 * k + 1] = keys[k] % M;
+    }
+  };
+  const open = (k) => k < pairs.length ? pairs[k].open : parens.opens[k - pairs.length];
+  const close = (k) => k < pairs.length ? pairs[k].close : parens.closes[k - pairs.length];
+  put(byOpen, (k) => open(k) * M + close(k));
+  put(byClose, (k) => close(k) * M + open(k));
+  const guides = scopeGuides(code, pairs, starts, TAB).flatMap((g) => [g.fromLine, g.toLine, g.col, pairs[g.pair].open]);
+  return { hl: colors ? chunkStates(code) : void 0, byOpen, byClose, guides: Int32Array.from(guides), folds: foldsOf(code, starts, byOpen) };
+}
+function foldsOf(code, starts, byOpen) {
+  const out = [];
+  for (let k = 0; k < byOpen.length; k += 2) {
+    const ch = code.charCodeAt(byOpen[k]);
+    if (ch !== 123 && ch !== 91) continue;
+    const from = lineAt(starts, byOpen[k]), last = lineAt(starts, byOpen[k + 1]);
+    if (last <= from) continue;
+    const closer = /^\s*[\]}][)\]};,]*\s*$/.test(code.slice(starts[last], last + 1 < starts.length ? starts[last + 1] - 1 : code.length));
+    const end = closer ? last : last - 1, at = out.length - 3;
+    if (end <= from) continue;
+    if (at >= 0 && out[at] === from) {
+      if (out[at + 1] < end) out.splice(at, 3, from, end, closer ? 1 : 0);
+      continue;
+    }
+    out.push(from, end, closer ? 1 : 0);
+  }
+  return Int32Array.from(out);
+}
 self.onmessage = (ev) => {
   const port = ev.data?.port;
   if (!port) return;
@@ -36358,7 +36609,7 @@ self.onmessage = (ev) => {
     const code = String(e.data?.source ?? "");
     try {
       const f = generateCodeWithLineOrigins(parseCode(code), code, { indent: "    " });
-      port.postMessage({ id, ok: true, result: { code: f.code, lineOrigins: f.lineOrigins, posMap: f.positions, hl: chunkStates(f.code) } }, [f.positions.buffer]);
+      port.postMessage({ id, ok: true, result: { code: f.code, lineOrigins: f.lineOrigins, posMap: f.positions, facts: paneFacts(f.code) } }, [f.positions.buffer]);
     } catch (err) {
       port.postMessage({ id, ok: false, error: err && err.message ? err.message : String(err) });
     }

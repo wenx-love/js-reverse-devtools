@@ -583,6 +583,8 @@ body { overflow: hidden; }
 .code-chunk.ph { content-visibility: hidden; }
 /* 块比内容宽时（最小宽度取全文最长一行），表格会把多出的宽度分给每一列：行号列固定为内容宽度，多出的都给代码列 */
 .code-chunk .line-num { width: 1px; }
+/* 很长的一行分成的小段（long-line.ts）：屏幕外的段浏览器不排版、不画，按字数占宽度。有自己的盒子就没有基线，靠上对齐，行高不变 */
+.lseg { display: inline-block; content-visibility: auto; contain-intrinsic-height: 1.6em; white-space: pre; vertical-align: top; }
 /* 2026-11-29 用户要求：工具栏可收起；文件名截断、点击看完整；设置页占满整个插件 */
 .toolbar { position: relative; }
 .tb-file { max-width: min(28%, 220px); border: 0; background: transparent; padding: 0 4px; height: var(--ctl-h); cursor: pointer; font-family: inherit; border-radius: 4px; text-align: left; }
