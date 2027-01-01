@@ -90,7 +90,7 @@ function handlerOf(ses: Session, f: Found, o: VmOp, base: string | null): VmHand
     start: t.isFunction(node) ? node.start ?? null : first?.start ?? null, end: t.isFunction(node) ? node.end ?? null : last?.end ?? null, stmts, sem: semOf(ses, o) };
 }
 function semOf(ses: Session, o: VmOp): NonNullable<VmHandler['sem']> {
-  return { text: opText(o.text), pops: o.pops, pushes: o.pushes, width: o.width, varies: o.varies,
+  return { text: opText(o.text), pops: o.pops, pushes: o.pushes, width: o.width, varies: o.varies, popsAs: o.popsAs, pushesAs: o.pushesAs, reads: o.reads,
     render: (show) => opText(o.text, (name) => { const w = ses.roots.get(name), d = w ? ses.outer.declOf(w.layout, w.slot) : null; return d ? show(d) : name.replace(/\$\d+$/, (m) => (w ? '' : m)); }) };
 }
 
@@ -119,7 +119,7 @@ function build(ses: Session, f: Found, level: 'high' | 'medium'): VmInterpreter 
   const fetch = fetchStatement(ses, f);
   if (!fetch) return null;
   const nodeOf = (v: V): t.Node => { if (v instanceof Res && v.op === 'cell') { const { root, rest } = rootOf(v.x); const w = ses.roots.get(root), d = w ? ses.outer.declOf(w.layout, w.slot) : null; if (!rest && d) return d; const s = d ? withRest(d, rest) : root === 'this' ? withRest(t.thisExpression(), rest) : null; if (s) return s; } if (v instanceof Res && v.op === 'table') { const k = ses.tableName(v), w = k ? ses.roots.get(k) : null; const d = w ? ses.outer.declOf(w.layout, w.slot) : null; if (d) return d; } return t.identifier(pageExpr(ses, v, fetch) ?? '…'); };
-  const pc = pageExpr(ses, m.pc, fetch) ?? m.pc.x, program = pageExpr(ses, m.program, fetch) ?? '…', opcode = pageExpr(ses, m.sel, fetch) ?? '';
+  const pc = pageExpr(ses, m.pc, fetch) ?? m.pc.x, program = pageExpr(ses, m.program, fetch) ?? '…', opcode = pageExpr(ses, m.opcode, fetch) ?? '';
   const base = /^(.*)\.[^.]+$/s.exec(pc)?.[1] ?? null;
   const handlers = m.ops.map((o) => handlerOf(ses, f, o, base)).filter((x): x is VmHandler => !!x);
   const st = stackText(ses, m, fetch);
@@ -201,6 +201,8 @@ function attach(ses: Session, v: VmInterpreter, f: Found): void {
       if (h.kind === 'other' && o.kind !== 'other') { h.kind = o.kind; h.detail = o.detail; }
     }
   }
+  // 两层分发的（switch (o & 3) 里面再 switch (o >> 2)），老规则给的取法只有外面一层：记录时 20 条指令只分得出 4 种
+  if (f.model.opcode !== f.model.sel) { const e = pageExpr(ses, f.model.opcode, v.fetch); if (e) v.opcode = e; else v.evidence.push('分发有两层，记录到的操作码只是外面一层'); }
   v.histogram = count(v.handlers);
   if (f.level === 'high') v.confidence = 'high';
   v.noteAt = fetchNode(f.model.sel);

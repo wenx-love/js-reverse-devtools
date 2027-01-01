@@ -49,7 +49,7 @@ export interface VmHandler {
    * 2027-01-01 JSVMP 升级：从解释器自己的代码推出来的含义（vm-ops.ts）。text 里 a、b、c 是栈上从深到浅的几个值，n1、n2 是操作数；
    * render 把里面的变量名换成右栏里显示的名字
    */
-  sem?: { text: string; render: (show: (n: t.Node) => string) => string; pops: number; pushes: number; width: number | null; varies: boolean };
+  sem?: { text: string; render: (show: (n: t.Node) => string) => string; pops: number; pushes: number; width: number | null; varies: boolean; popsAs: string | null; pushesAs: string | null; reads: number };
 }
 
 export interface VmInterpreter {
@@ -121,11 +121,16 @@ export interface VmOp {
   width: number | null;
   pops: number;
   pushes: number;
-  /** 弹几个由操作数决定（pops 按样本数 2 算的） */
+  /** 弹几个、循环几圈由操作数决定（pops 按样本数 2 算的；写法见 popsAs） */
   varies: boolean;
+  /** 弹几个、压几个不是一个固定的数时的写法：n1 + 2、0 或 1；固定的是 null。和 text 一样，用到时才算 */
+  popsAs: string | null;
+  pushesAs: string | null;
+  /** 读了几个操作数：几格拼成一个数的算一个（operands 是按格数的） */
+  reads: number;
   kind: VmOpKind;
   detail: string;
-  /** 做什么，写成一行；里面的变量名是解释器源码里的原名，用 \u0001名字\u0002 括着（显示时换成改过的名字） */
+  /** 做什么，写成一行（vm-rows.ts，用到时才写）；里面的变量名是解释器源码里的原名，用 \u0001名字\u0002 括着（显示时换成改过的名字，见 opText） */
   text: string;
   /** 另外从字节码读了几个操作数 */
   operands: number;
@@ -149,6 +154,8 @@ export interface VmStack { arr: Res; ptr: Res; /** 往上长是 1，往下长是
 export interface VmModel {
   probe: Probe;
   sel: Res;
+  /** 每条指令不一样的那个数，labels 就是它的值。一层分发就是 sel；两层的（switch (o & 3) 里面再 switch (o >> 2)）是两层都由它算出来的 o */
+  opcode: Res;
   program: Res;
   pc: Res;
   /** 操作码自己占几格 */

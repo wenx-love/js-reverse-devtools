@@ -1442,10 +1442,11 @@ export function kindCounts(vm: Pick<VmInterpreter, 'handlers' | 'histogram'>): [
 
 export function handlerNote(h: VmHandler, show?: (n: t.Node) => string): string {
   const labels = h.labels.filter((l) => l !== 'default');
-  const head = labels.length ? '指令 ' + labels.join('、') : '其余指令';
+  // 2027-01-01 两层分发里外面一层就处理完的，一条占几十个操作码
+  const head = !labels.length ? '其余指令' : '指令 ' + (labels.length > 8 ? labels.slice(0, 6).join('、') + ' 等 ' + labels.length + ' 个' : labels.join('、'));
   // 推得出含义的（右栏里）：写它做什么；瑞数这种每个分支是一句普通语句、操作数另有一条流的，照原来的写
   if (h.sem && show && !(h.operandFrom ?? []).length) {
-    const n = [h.sem.pops ? '弹 ' + h.sem.pops + (h.sem.varies ? '（参数按 2 个写）' : '') : '', h.sem.pushes ? '压 ' + h.sem.pushes : '', h.operands ? '读 ' + h.operands + ' 个操作数' : ''].filter((x) => x).join('，');
+    const s = h.sem, n = [s.pops || s.popsAs ? '弹 ' + (s.popsAs ?? s.pops) : '', s.pushes || s.pushesAs ? '压 ' + (s.pushesAs ?? s.pushes) : '', s.reads ? '读 ' + s.reads + ' 个操作数' : ''].filter((x) => x).join('，');
     return head + '：' + h.sem.render(show) + (n ? '（' + n + '）' : '');
   }
   const detail = h.detailNode && show ? show(h.detailNode) : h.detail;

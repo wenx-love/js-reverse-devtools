@@ -23,12 +23,14 @@ export interface Leaf {
   end: 'loop' | 'ret' | 'throw' | 'deep' | 'fail';
   v: V;
   why: string;
-  /** 依次判断过的条件 */
-  conds: { c: Res; yes: boolean }[];
+  /** 依次判断过的条件。loop：是哪个循环要不要再转一圈；pick：处理代码自己的 switch，c 等于 of 里的 v（null 是都不等于）。处理代码里按操作数再分的 switch（不是选操作码的）也写成一个个条件 */
+  conds: { c: Res; yes: boolean; loop?: t.Node; pick?: { v: Prim | null; of: Prim[] } }[];
   /** 选中的是哪个操作码：按哪个值分、分到了哪 */
   picks: { on: Res; v: Prim | null }[];
   /** 步数、条数用完了，这条路没有走：这个操作码做什么就说不准 */
   cut?: boolean;
+  /** 选定操作码时的那份状态：换一个样本数再走一遍用（见 Probe.again） */
+  root?: unknown;
 }
 
 /**
@@ -336,8 +338,13 @@ const MAX_LEAVES = 8000;
  * 混淆得厉害的（字符串解码、代理函数）一条指令就要一两千步，整个要十几万步
  */
 export const PAUSE = 10_000;
+/** 换一个样本数再走一遍，最多走几步 */
+const RERUN = 100_000;
 
 // ── 从分发的地方执行一圈 ──
+
+/** 还没有走的一条路：make 时才复制状态 */
+interface Job { make: () => State; conds: Leaf['conds']; /** 里面有几个是判断真假的（switch 不算） */ asked: number; picks: Leaf['picks']; /** 最近一个 switch 选的，不管是不是选操作码的 */ last: Leaf['picks'][number] | null; turns: Map<number, number>; node: t.Node | null; root: Job | null }
 
 /** 一个变量（cell）存在哪：外层变量表的哪一格，或者哪个 cell 的哪个成员 */
 type Loc = { env: number; slot: number } | { of: Res; key: string };
@@ -499,7 +506,7 @@ export class Probe {
     const m = this.m = ses.m, unit = this.unit = ses.unit, fn = site.fn, via = new Set(site.via ?? []);
     if (t.isProgram(fn)) throw new Fail('分发循环在脚本最外层');
     m.fuel = steps;
-    m.isWord = null; m.pcCell = null; m.samples.clear();
+    m.isWord = null; m.pcCell = null;
     m.again = site.loop ? null : fn;
     // 别的解释器、解释器自己：不往里走；这一个从循环走到分发要经过的函数除外
     m.opaque = new Set(ses.sites.filter((x) => x.kind !== 'table').flatMap((x) => [x.fn, ...(x.via ?? [])]).filter((x) => !via.has(x)));
@@ -510,7 +517,8 @@ export class Probe {
     const layout = site.loop ? this.layoutAt(site.loop) : this.code.layout;
     const st = this.start = new State();
     const f = m.frame(this.code, m.outerEnv(layout), m.cell('this'), undefined, undefined);
-    if (site.loop) f.ip = this.ip + 1;
+    // 从循环开始走的：arguments 是什么不知道，不是没有
+    if (site.loop) { f.ip = this.ip + 1; f.args = m.cell('arguments'); }
     else { const a = m.array(st, fn.params.map((p, i) => m.cell(t.isIdentifier(p) ? p.name : 'arg' + i))); m.w(st, a).isArgs = true; f.args = a; m.settle(st); }
     st.frames.push(f);
     const group = this.groupFor(fn), made = new Map<string, V | null>();
@@ -518,6 +526,24 @@ export class Probe {
       if (group && c.x === 'this') { if (!made.has(name)) made.set(name, this.member(group, name)); const v = made.get(name) ?? null; if (v !== null) return v; }
       return ses.slicer(s, name);
     };
+    this.hooks = { method: m.method, opaque: m.opaque, again: m.again };
+  }
+  private readonly hooks: Pick<Machine, 'method' | 'opaque' | 'again'>;
+  /** 后来又推过别的解释器以后，还照推这一个时的样子用机器（写说明是用到时才写的）。word、pc：哪些是字节码里的数，指针是哪个 */
+  within<T>(word: Machine['isWord'], pc: Res | null, f: () => T): T {
+    const m = this.m, was = { method: m.method, opaque: m.opaque, again: m.again, isWord: m.isWord, pcCell: m.pcCell, fuel: m.fuel };
+    Object.assign(m, this.hooks, { isWord: word, pcCell: pc });
+    try { return f(); } finally { Object.assign(m, was); }
+  }
+  /** 一个选择值是不是选操作码的（两层分发有两个）；别的 switch 是处理代码自己的，写成条件。modelOf 认出字节码以后给 */
+  chooses: ((on: Res) => boolean) | null = null;
+  /** 这个操作码再走一遍：循环几次、切几个由操作数定的，样本数换成 n */
+  again(leaf: Leaf, n: number): Leaf[] {
+    const j = leaf.root as Job | undefined, m = this.m, pin = m.pin;
+    if (!j) return [];
+    m.fuel = RERUN;
+    m.pin = (st, v) => pin.call(m, st, v, n);
+    try { return this.leaves(null, 0, { ...j, turns: new Map() }); } finally { m.pin = pin; }
   }
   private layoutAt(loop: t.Node): Layout { return (t.isFor(loop) ? this.unit.scopeOf(loop) : this.unit.scopeAround(loop)).layout; }
   /** this 是哪一组方法的：箭头函数、里面的函数用的是外面方法的 this */
@@ -583,6 +609,48 @@ export class Probe {
     return out;
   }
 
+  /** 走到过的处理代码：一条指令一个函数的，这些函数不算别的指令造出来的 */
+  private readonly nodes = new Set<t.Node>();
+  private ears: Map<string, t.Node[]> | null = null;
+  /**
+   * 当成临时变量不算的改动，别的指令造的函数会读它（一条存 v，另一条压入 function () { return v; }）：不是临时变量。
+   * 处理代码自己写的回调（a.forEach(function (x) { b.push(x); })）不算
+   */
+  heard(c: Res, node: t.Node | null): boolean { const l = this.ses.locs.get(c.id); return !!l && 'env' in l && this.hears(this.m.base.get(l.env)!.layout!, l.slot, node); }
+  /** 同上，还没有当成变量认过的（没有哪条路先读后写） */
+  unread(st: State, node: t.Node | null): { c: Res; v: V }[] {
+    const out: { c: Res; v: V }[] = [];
+    for (const [id, h] of st.heap) if (h.cls === 'env' && h.kind === 'outer' && h.layout === this.code.layout) for (const k of Object.keys(h.list!)) {
+      const slot = Number(k), base = this.m.base.get(id)!;
+      if (!(slot in base.list!)) { if (!this.hears(h.layout!, slot, node)) continue; base.list![slot] = this.ses.variable(h.layout!, slot); this.late.add(id + ':' + slot); } else if (!this.late.has(id + ':' + slot) || !this.hears(h.layout!, slot, node)) continue;
+      if (base.list![slot] instanceof Res) out.push({ c: base.list![slot] as Res, v: h.list![slot] });
+    }
+    return out;
+  }
+  private readonly late = new Set<string>();
+  private hears(layout: Layout, slot: number, node: t.Node | null): boolean {
+    if (!node) return false;
+    if (!this.ears) {
+      const m = this.ears = new Map<string, t.Node[]>();
+      const go = (n: any, fn: t.Node | null): void => {
+        if (!n || typeof n.type !== 'string') return;
+        if (fn && n.type === 'Identifier') { const l = m.get(n.name); if (!l) m.set(n.name, [n]); else l.push(n); }
+        const into = FNS(n) && n !== this.site.fn && !this.site.via?.includes(n) && !this.nodes.has(n) && !this.atOnce(n) ? n : fn;
+        for (const k of KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) for (const e of v) go(e, into); else go(v, into); }
+      };
+      go(this.site.fn, null);
+    }
+    const name = layout.names[slot];
+    return (this.ears.get(name) ?? []).some((x) => { const r = this.unit.resolve(this.unit.scopeAround(x), name); return !!r && r.scope.layout === layout && r.slot === slot && !this.inside(x, node); });
+  }
+  /** 当场就执行完的函数：写完就调用的、交给 forEach 这一类方法的。不会留到别的指令改了变量以后再执行 */
+  private atOnce(f: t.Node): boolean {
+    const up: any = this.unit.parentOf(f);
+    if (up?.type !== 'CallExpression' && up?.type !== 'OptionalCallExpression') return false;
+    if (up.callee === f) return !(f as any).async && !(f as any).generator;
+    const p = up.callee.type === 'MemberExpression' ? up.callee.property : null;
+    return up.arguments[0] === f && /^(?:forEach|map|filter|some|every|reduce|reduceRight|find|findIndex|sort|replace)$/.test(p?.type === 'StringLiteral' ? p.value : p?.type === 'Identifier' && !up.callee.computed ? p.name : '');
+  }
   private readonly inner = new Map<number, boolean>();
   /** 这一层的变量有没有被里面的函数用到。分发单独写在一个函数里的（execute、step），那个函数自己用的不算：处理代码的临时变量声明在外面 */
   private usedInside(layout: Layout, slot: number): boolean {
@@ -627,13 +695,14 @@ export class Probe {
     }
     return null;
   }
+  /** x 在 y 里面（或者就是 y）。按上下级看，不按位置（还原过的代码里有的节点没有位置） */
+  private inside(x: t.Node, y: t.Node): boolean { for (let p: t.Node | null = x; p; p = this.unit.parentOf(p)) if (p === y) return true; return false; }
   /** 停下的地方是不是要找的那个分发 */
   private covers(n: t.Node | null): boolean {
     const a = this.site.at;
     if (!n) return false;
-    // 在里面的；包着它的（两层分发外面那层）。按上下级看，不按位置（还原过的代码里有的节点没有位置）
-    const within = (x: t.Node, y: t.Node): boolean => { for (let p: t.Node | null = x; p; p = this.unit.parentOf(p)) if (p === y) return true; return false; };
-    return within(n, a) || (!t.isLoop(n) && within(a, n));
+    // 在里面的；包着它的（两层分发外面那层）
+    return this.inside(n, a) || (!t.isLoop(n) && this.inside(a, n));
   }
   /** 条件里和数字比较的那个值 */
   compared(c: Res): Res | null {
@@ -666,7 +735,7 @@ export class Probe {
       out.push({ make: () => { const b = st.clone(); b.top.ip = s.other; b.own().doms.set(s.on.id, { lo: d?.lo ?? -Infinity, hi: d?.hi ?? Infinity, is: null, not: new Set([...(d?.not ?? []), ...s.to.map((x) => x.v as number)]) }); return b; }, c: null, yes: true, pick: { on: s.on, v: null }, node: caseOf(null) });
       return out.reverse();
     }
-    return s.keys.map((key) => { const b = st.clone(); s.go(b, key); const f = b.top.st[b.top.st.length - 1]; const h = f instanceof Ref ? this.m.h(b, f) : null; return { make: () => b, c: null, yes: true, pick: { on: s.on, v: key }, node: (h?.code?.node as t.Node) ?? null }; }).reverse();
+    return s.keys.map((key) => { const go = (): State => { const b = st.clone(); s.go(b, key); return b; }; let b: State | null = go(); const f = b.top.st[b.top.st.length - 1]; const h = f instanceof Ref ? this.m.h(b, f) : null; return { make: () => { const r = b ?? go(); b = null; return r; }, c: null, yes: true, pick: { on: s.on, v: key }, node: (h?.code?.node as t.Node) ?? null }; }).reverse();
   }
 
   /**
@@ -675,10 +744,9 @@ export class Probe {
    * 步数、条数用完了，剩下的路不走，但都记一条（cut）：没有走完的指令要写明，不能拿走过的那一半当它的意思。
    * few：先试试，从后面的分支看起，每条指令只看两条正常走完的（解释器自己检查出错、抛异常的不算，但也有上限），一共最多走这么多步
    */
-  leaves(stop: ((soFar: Leaf[], round: 0 | 1 | 2 | 3, all: number) => boolean) | null = null, few = 0): Leaf[] {
+  leaves(stop: ((soFar: Leaf[], round: 0 | 1 | 2 | 3, all: number) => boolean) | null = null, few = 0, start: Job | null = null): Leaf[] {
     const out: Leaf[] = [];
-    interface Job { make: () => State; conds: Leaf['conds']; picks: Leaf['picks']; turns: Map<number, number>; node: t.Node | null }
-    const todo: Job[] = [{ make: () => this.start.clone(), conds: [], picks: [], turns: new Map(), node: null }];
+    const todo: Job[] = [start ?? { make: () => this.start.clone(), conds: [], asked: 0, picks: [], last: null, turns: new Map(), node: null, root: null }];
     // 岔路、步数按操作码各算各的：一条指令的岔路再多，别的指令也要看到
     const most = few ? 16 : PER_OP, per = new Map<unknown, { paths: number; steps: number; short: boolean }>(), share = this.m.fuel / 4;
     const from = this.m.fuel;
@@ -699,8 +767,9 @@ export class Probe {
       const st = j.make(), began = this.m.fuel, key = this.opcodeOf(st, j), mine = key === null ? null : per.get(key) ?? { paths: 0, steps: 0, short: false };
       if (mine) per.set(key, mine);
       const over = this.m.fuel < 0 || out.length >= MAX_LEAVES ? CUT.steps : mine && mine.paths >= most ? CUT.paths : mine && mine.steps > share ? CUT.long : null;
-      if (over) { if (!mine?.short) { if (mine) mine.short = true; out.push({ st, end: 'fail', v: undefined, why: over, conds: j.conds, picks: j.picks, node: j.node, cut: true }); } continue; }
-      const done = (end: Leaf['end'], v: V = undefined, why = '', cut = false): void => { if (mine) { mine.paths += few && (end === 'loop' || end === 'ret') ? most / 2 : 1; mine.steps += began - this.m.fuel; } out.push({ st, end, v, why, conds: j.conds, picks: j.picks, node: j.node, ...(cut ? { cut } : {}) }); };
+      if (over) { if (!mine?.short) { if (mine) mine.short = true; out.push({ st, end: 'fail', v: undefined, why: over, conds: j.conds, picks: j.picks, node: j.node, root: j.root, cut: true }); } continue; }
+      if (j.node) this.nodes.add(j.node);
+      const done = (end: Leaf['end'], v: V = undefined, why = '', cut = false): void => { if (mine) { mine.paths += few && (end === 'loop' || end === 'ret') ? most / 2 : 1; mine.steps += began - this.m.fuel; } out.push({ st, end, v, why, conds: j.conds, picks: j.picks, node: j.node, root: j.root, ...(cut ? { cut } : {}) }); };
       try {
         for (;;) {
           const s = this.m.run(st);
@@ -718,18 +787,28 @@ export class Probe {
           if (s.k === 'throw') { done('throw', s.v); break; }
           // 循环几次由操作数决定：挑个样本走下去
           if (s.k === 'fork' && t.isLoop(s.n) && !this.isSel(s.cond)) {
-            const q = this.m.pin(st, s.cond);
+            const q = this.m.masked(s.cond).length ? null : this.m.pin(st, s.cond);
             if (q) { st.top.ip = q.v ? s.yes : s.no; continue; }
             const k = -(s.n!.start ?? 0) - 1, n = (j.turns.get(k) ?? 0) + 1;
             j.turns.set(k, n);
             if (n > 2) { done('deep', undefined, '循环的条件不知道'); break; }
           }
-          if (j.conds.length > 40) { done('deep', undefined, '条件太多'); break; }
+          if (j.asked > 40) { done('deep', undefined, '条件太多'); break; }
           // 选操作码的那些比较不算条件
           const sel = s.k === 'fork' && this.isSel(s.cond);
           const ways = this.split(st, s);
           if (few && ways.length > 2) ways.reverse();
-          for (const x of ways) todo.push({ make: x.make, conds: x.c && !sel ? [...j.conds, { c: x.c, yes: x.yes }] : j.conds, picks: x.pick ? [...j.picks, x.pick] : j.picks, turns: new Map(j.turns), node: x.node ?? j.node });
+          // 处理代码里按操作数再分的 switch：不是选操作码的，记成条件
+          const inner = s.k === 'cases' && this.chooses && !this.chooses(s.on) ? ways.map((x) => x.pick!.v).filter((v): v is Prim => v !== null).reverse() : null;
+          // 处理代码自己的循环；包着分发的那个（分发写在 execute() 里的，是调用它的循环），问的是还有没有下一条指令
+          const loop = s.k === 'fork' && t.isLoop(s.n) && !this.inside(this.site.at, s.n) && !(this.site.loop && this.inside(this.site.loop, s.n)) ? s.n : null;
+          for (const x of ways) {
+            const more: Leaf['conds'] = inner ? [{ c: x.pick!.on, yes: true, pick: { v: x.pick!.v, of: inner } }] : x.c && !sel ? [{ c: x.c, yes: x.yes, ...(loop ? { loop } : {}) }] : [];
+            const next: Job = { make: x.make, conds: more.length ? [...j.conds, ...more] : j.conds, asked: j.asked + (inner ? 0 : more.length), picks: x.pick && !inner ? [...j.picks, x.pick] : j.picks, last: x.pick ?? j.last, turns: new Map(j.turns), node: inner ? j.node : x.node ?? j.node, root: j.root };
+            // 选操作码的：从这里往后都是这一条的
+            if (sel || (x.pick && !inner)) next.root = next;
+            todo.push(next);
+          }
           break;
         }
       } catch (e) {
@@ -746,9 +825,9 @@ export class Probe {
     return l.length > 0 && l.every(isPrim);
   }
   /** 这条路选中的是哪个操作码；还没有定下来的，按走到的那段源码分 */
-  private opcodeOf(st: State, j: { picks: Leaf['picks']; node: t.Node | null }): unknown {
+  private opcodeOf(st: State, j: Job): unknown {
     for (const id of this.sels) { const d = st.doms.get(id); if (d?.is) return 'op' + String(d.is.v); if (d && d.lo === d.hi) return 'op' + d.lo; }
-    const p = j.picks[j.picks.length - 1];
+    const p = j.last;
     return p && p.v !== null ? 'op' + String(p.v) : j.node;
   }
   private sels = new Set<number>();

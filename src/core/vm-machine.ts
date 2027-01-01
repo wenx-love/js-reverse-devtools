@@ -155,7 +155,7 @@ export interface Frame {
 
 interface Out { prev: Out | null; r: Res; n: number }
 /** 一次判断的结果：条件 c 是真是假 */
-interface Dom { lo: number; hi: number; not: Set<number> | null; is: { v: Prim } | null }
+interface Dom { lo: number; hi: number; not: Set<number> | null; is: { v: Prim } | null; /** 挑的样本数，不是条件定下来的：给的是谁 */ pin?: Res }
 
 let stateIds = 0;
 export class State {
@@ -782,27 +782,54 @@ export class Machine {
     };
     return go(v) ? out : null;
   }
-  /** 操作数定了才走得下去（循环几次、切几个）：挑一个样本数代进去。挑过的记在 samples */
-  readonly samples = new Set<number>();
+  /** 操作数和位置异或过的那几段（n ^ (pc + 1) % 251）：一边是字节码里的数，另一边只由指针算出来。真正的数是异或以后的 */
+  masked(v: V): Res[] {
+    const out: Res[] = [], seen = new Set<number>();
+    const place = (x: V, depth = 0): boolean => x instanceof Res && depth < 20 && (x === this.pcCell || (!this.isWord?.(x) && x.a.some((y) => place(y, depth + 1))));
+    const go = (x: V): void => {
+      if (!(x instanceof Res) || seen.has(x.id)) return;
+      seen.add(x.id);
+      if (x.op === 'bin' && x.x === '^' && !this.isWord?.(x) && x.a.some((y, i) => place(y) && !this.words(y)?.size && !place(x.a[1 - i]) && this.words(x.a[1 - i])?.size)) out.push(x); else x.a.forEach(go);
+    };
+    if (this.pcCell) go(v);
+    return out;
+  }
+  /** 一格里装着好几样东西的（操作码和操作数打包在一起）：取出操作数的那几段，(w >>> 6) & 63。只看一位的（c & 128）不是 */
+  private fields(v: V): Res[] {
+    const out: Res[] = [], seen = new Set<number>();
+    const mask = (x: V): V => (x instanceof Res && x.op === 'bin' && x.x === '&' && typeof x.a[1] === 'number' ? x.a[0] : x);
+    const field = (x: V): boolean => { const y = mask(x), w = y instanceof Res && y.op === 'bin' && ['>>>', '>>'].includes(y.x) && typeof y.a[1] === 'number' && y.a[1] > 0 ? mask(y.a[0]) : null; return w instanceof Res && !!this.isWord?.(w); };
+    const go = (x: V): void => { if (!(x instanceof Res) || seen.has(x.id) || this.isWord?.(x)) return; seen.add(x.id); if (field(x)) out.push(x); else x.a.forEach(go); };
+    go(v);
+    return out;
+  }
+  /** 操作数定了才走得下去（循环几次、切几个）：挑一个样本数代进去，记着是挑的（Dom.pin） */
   pin(st: State, v: V, n = 2): { v: Prim } | null {
     const was = this.value(st, v);
     if (was) return was;
     const ws = this.words(v);
     if (!ws || !ws.size) return null;
+    // 指针是多少不知道，和它异或过的也就算不出来；打包在一格里的，整格是 2 的话操作数不是 2：样本数给解出来的那一段
+    const part = [...this.masked(v), ...this.fields(v)];
+    if (part.length) {
+      st.own();
+      for (const r of part) if (!st.doms.get(r.id)?.is) st.doms.set(r.id, { lo: n, hi: n, not: null, is: { v: n }, pin: r });
+      const got = this.value(st, v);
+      if (got) return got;
+    }
     if (ws.size > 1) {
-      // 几格拼成一个数（16 位、几个十六进制字符）：一格取样本、别的取 0，拼出来正好是样本的那种
-      const free = [...ws].filter((w) => !st.doms.get(w.id)?.is), one = (k: number): { lo: number; hi: number; not: null; is: { v: Prim } } => ({ lo: k, hi: k, not: null, is: { v: k } });
-      for (const low of free) {
+      // 几格拼成一个数（16 位、几个十六进制字符）：一格取样本、别的取 0，拼出来正好是样本的那种。外面可能还套着减一、比大小，从外往里找
+      const free = [...ws].filter((w) => !st.doms.get(w.id)?.is), one = (whole: Res, k: number): Dom => ({ lo: k, hi: k, not: null, is: { v: k }, pin: whole });
+      for (let x: Res | undefined = v as Res; x; x = x.a.find((y): y is Res => y instanceof Res && this.words(y)?.size === ws.size)) for (const low of free) {
         const b = new Map(st.doms);
-        for (const w of free) b.set(w.id, one(w === low ? n : 0));
+        for (const w of free) b.set(w.id, one(x, w === low ? n : 0));
         const was2 = st.own().doms; st.doms = b;
-        const got = this.value(st, v);
-        if (got && got.v === n) { for (const w of free) this.samples.add(w.id); return got; }
+        if (this.value(st, x)?.v === n) return this.value(st, v);
         st.doms = was2;
       }
     }
     st.own();
-    for (const w of ws) { const d = st.doms.get(w.id); if (d?.is) continue; const k = d ? Math.max(Math.min(n, d.hi), d.lo) : n; if (!Number.isFinite(k)) return null; st.doms.set(w.id, { lo: k, hi: k, not: null, is: { v: k } }); this.samples.add(w.id); }
+    for (const w of ws) { const d = st.doms.get(w.id); if (d?.is) continue; const k = d ? Math.max(Math.min(n, d.hi), d.lo) : n; if (!Number.isFinite(k)) return null; st.doms.set(w.id, { lo: k, hi: k, not: null, is: { v: k }, pin: w }); }
     return this.value(st, v);
   }
   /** 记下：条件 c 是 yes */
@@ -834,6 +861,8 @@ export class Machine {
   /** 取值只会是整数的（字节码里的数）：区间端点可以收紧一格 */
   private ints(e: Res): boolean {
     if (!this.sym) return false;
+    // 知道了哪些是字节码：程序自己的值（栈上的）什么都可能是，!(x < 1) 不等于 x >= 1
+    if (this.isWord && (e.op === 'elem' || e.op === 'part')) return this.isWord(e);
     const old = this.intIds.get(e.id);
     if (old !== undefined) return old;
     const r = e.op === 'elem' || e.op === 'part' || e.op === 'call' || (e.op === 'bin' && (['&', '|', '^', '>>', '>>>', '<<'].includes(e.x) || e.a.every((x) => typeof x === 'number' || (x instanceof Res && this.ints(x)))));
@@ -970,6 +999,8 @@ export class Machine {
       case 'put': { const v = s.pop(); (this.w(st, s[s.length - 1] as Ref).props ??= new Map()).set(i.a, v); return null; }
       case 'putc': {
         const v = s.pop(), k = s.pop();
+        // { [a]: b }，a 是程序的值：和 c = {}; c[a] = b 一样
+        if (!isPrim(k) && this.sym) { this.set(st, s[s.length - 1], k, v, i.n); return null; }
         if (!isPrim(k)) throw new Fail('对象字面量里算不出来的键', i.n);
         (this.w(st, s[s.length - 1] as Ref).props ??= new Map()).set(String(k), v);
         return null;
@@ -1173,7 +1204,8 @@ export class Machine {
     if (op === '===' || op === '!==' || op === '==' || op === '!=') {
       const eq = op === '===' || op === '==';
       if (x instanceof Ref && y instanceof Ref) { const hx = this.h(st, x), hy = this.h(st, y); if (!hx.res && !hy.res) return (x.id === y.id || (hx.cls === 'nat' && hy.cls === 'nat' && hx.nat === hy.nat && !hx.from && !hy.from)) === eq; }
-      if (x === y && (!(x instanceof Res) || this.sym)) return eq;
+      // 程序的值和自己比：可能是 NaN（x !== x 就是判断 NaN 的写法），不能当成一定相等。解释器自己的指针、操作数才是
+      if (x === y && (!(x instanceof Res) || (this.sym && (x === this.pcCell || x.op === 'lin' || !!this.words(x)?.size)))) return eq;
       const [r, p] = x instanceof Ref ? [x, y] : [y, x];
       // 对象和基本类型：严格比较一定不等；和 null / undefined 也一定不等
       if (r instanceof Ref && isPrim(p) && (op.length === 3 || p === null || p === undefined || typeof p === 'boolean')) return !eq;
@@ -1480,6 +1512,9 @@ export class Machine {
     };
     const m = new Map<number, { r: Res; k: number }>();
     let c = flat(to, 1, m) + flat(from, -1, m);
+    // 高低字节用加号拼的 (hi << 8) + lo：合起来挑一个样本，一格一格地挑就成了 514
+    const parts = [...m.values()].filter((x) => x.k === 1 && this.words(x.r)?.size);
+    if (parts.length > 1) this.pin(st, parts.slice(1).reduce((a: V, x) => this.bin(st, '+', a, x.r, n), parts[0].r));
     for (const { r, k } of m.values()) { if (!k) continue; const q = this.pin(st, r); if (!q || typeof q.v !== 'number') return null; c += k * q.v; }
     return Number.isInteger(c) ? c : null;
   }
