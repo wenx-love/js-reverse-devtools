@@ -1,4 +1,5 @@
 import type { VmTraceRow, ReaderParts } from '../../core/vm-trace-page.js';
+import type { VmReadPlan } from '../../core/vm-read-page.js';
 import type { ChallengeRoundMeta } from '../../core/ruishu-round.js';
 import type { LongText } from '../../core/long-text.js';
 import type { ObservedRequest } from '../../core/observed-request.js';
@@ -450,6 +451,12 @@ export type PanelCommand =
   | { type: 'vm-trace-start'; tabId: number; plan: VmTracePlan }
   | { type: 'vm-trace-stop'; tabId: number }
   | { type: 'vm-trace-reader'; tabId: number; key: string; reader: VmTraceReader }
+  /**
+   * 2027-01-01 JSVMP 升级第 3 步：在取指语句停一次，把字节码、常量表抄出来（vm-reader.ts）。id：这次问答的编号。
+   * 回 vm-read-response，data 是 VmReadRaw，用 core/vm-read-page.ts 的 decodeVmRead 解开；取消的那一次也会回，reason 写明
+   */
+  | { type: 'vm-read'; tabId: number; id: number; plan: VmReadPlan }
+  | { type: 'vm-read-cancel'; tabId: number }
   /** 2026-12-05 开始、停止记录加密调用 */
   | { type: 'call-record-start'; tabId: number; id?: number; plan: CallRecordPlan }
   | { type: 'call-record-add'; tabId: number; id: number; points: CallRecordPoint[] }

@@ -17,6 +17,7 @@ import { ScriptCollector } from './debugger/script-collector.js';
 import { isTinyAnonymous, tinyKey, RecentTiny, TinyForward } from './debugger/tiny-scripts.js';
 import { ManualCapture } from './debugger/manual-capture.js';
 import { VmTracer } from './debugger/vm-tracer.js';
+import { VmReader } from './debugger/vm-reader.js';
 import { isFirstStatementPause } from './debugger/call-recorder.js';
 import { RecorderGroup } from './debugger/recorder-group.js';
 import { targetNo } from './debugger/target-ids.js';
@@ -113,6 +114,17 @@ function getOrCreateTracer(tabId: number): VmTracer {
   return vt;
 }
 
+// ── 2027-01-01 JSVMP 升级第 3 步：读一次字节码（用户点了才设断点，停一次就撤；每个 tab 一个，sid：那个脚本在哪个会话里）──
+const vmReaders = new Map<number, { reader: VmReader; sid: string }>();
+/** 抄一大份表，页面停着算：比一般的命令多等一会儿 */
+const VM_READ_TIMEOUT_MS = 30_000;
+function newVmReader(tabId: number, scriptId: string): VmReader {
+  const sid = cdp.sidOf(tabId, scriptId) ?? '';
+  const reader = new VmReader((method, params) => cdp.sendCommand(tabId, method, params, VM_READ_TIMEOUT_MS, sid), { quiet: (method, stop) => cdp.sendQuiet(tabId, method, stop), hash: (id) => cdp.scriptHash(tabId, id) });
+  vmReaders.set(tabId, { reader, sid });
+  return reader;
+}
+
 // ── 2026-12-05 记录加密调用（用户点「记录加密调用」才设断点；每个 tab 一个）──
 const callRecorders = new Map<number, RecorderGroup>();
 function getOrCreateRecorder(tabId: number): RecorderGroup {
@@ -196,7 +208,7 @@ function endSession(tabId: number, reason: string, gone: boolean): void {
     try {
       if (cdp.isAttached(tabId)) {
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([Promise.allSettled([vmTracers.get(tabId)?.stop(reason), callRecorders.get(tabId)?.stop(reason)]), new Promise((r) => { timer = setTimeout(r, END_WAIT_MS); })]);
+        await Promise.race([Promise.allSettled([vmTracers.get(tabId)?.stop(reason), vmReaders.get(tabId)?.reader.cancel(reason), callRecorders.get(tabId)?.stop(reason)]), new Promise((r) => { timer = setTimeout(r, END_WAIT_MS); })]);
         clearTimeout(timer);
       }
       await cdp.detach(tabId);
@@ -242,6 +254,9 @@ cdp.setHooks({
     if (callFinishers.get(tabId)?.onPaused(params) || callWatchers.get(tabId)?.onPaused(params)) return true;
     // 虚拟机记录自己的断点：读完立刻继续，不交给面板
     if (String(params.obSid ?? '') === tracerSid(tabId) && vmTracers.get(tabId)?.onPaused(params)) return true;
+    // 读字节码的那一次：抄完立刻继续
+    const vr = vmReaders.get(tabId);
+    if (vr && String(params.obSid ?? '') === vr.sid && vr.reader.onPaused(params)) return true;
     // 记录加密调用自己的断点：同样读完立刻继续
     if (callRecorders.get(tabId)?.onPaused(params)) return true;
     // 记录加密调用加在新文档最前面的那句 debugger：记录已经不在了（后台重启过）也直接继续，不交给面板
@@ -282,6 +297,8 @@ cdp.setHooks({
     scriptCollectors.get(tabId)?.dropTarget(target.n);
     for (const id of [...(wasmMods.get(tabId)?.keys() ?? [])]) if (targetNo(id) === target.n) wasmMods.get(tabId)!.delete(id);
     if (tracerSid(tabId) === target.sid) { vmTracers.get(tabId)?.reset(gone ? '所在的 Worker 或 iframe 没了，记录结束' : 'iframe 刷新或跳转，记录结束'); tracerSids.delete(tabId); tracerIds.delete(tabId); }
+    const vr = vmReaders.get(tabId);
+    if (vr?.sid === target.sid) { if (gone) vr.reader.reset('所在的 Worker 或 iframe 没了'); else vr.reader.reloaded('iframe 刷新或跳转了'); }
     callRecorders.get(tabId)?.onTargetReset(target, gone);
   },
   onReset: (tabId, reason) => {
@@ -292,6 +309,9 @@ cdp.setHooks({
     // 手动模式保存的暂停调用栈随页面重置 / 调试器断开一并失效
     manualCaptures.get(tabId)?.onReset();
     vmTracers.get(tabId)?.reset(reason.startsWith('page') ? '页面刷新或跳转，记录结束' : '调试器断开，记录结束');
+    // 网页刷新：等着读的接着等（断点按内容设的还在）
+    const vr = vmReaders.get(tabId);
+    if (reason.startsWith('page') && !vr?.sid) vr?.reader.reloaded('页面刷新或跳转了'); else vr?.reader.reset(reason.startsWith('page') ? '页面刷新或跳转了' : '调试器断开了');
     callRecorders.get(tabId)?.reset(reason);
     for (const w of [callFinishers.get(tabId), callWatchers.get(tabId)]) w?.reset(reason.startsWith('page') ? '页面刷新或跳转了' : '调试器断开了');
     // WASM 模块的脚本编号随旧文档、旧的调试连接失效（新的会重新报）
@@ -305,6 +325,7 @@ cdp.setHooks({
     forgetTiny(tabId);
     await callRecorders.get(tabId)?.stop(why).catch(() => undefined);
     await vmTracers.get(tabId)?.stop(why).catch(() => undefined);
+    await vmReaders.get(tabId)?.reader.cancel(why).catch(() => undefined);
     callFinishers.get(tabId)?.reset(why);
     callWatchers.get(tabId)?.reset(why);
     manualCaptures.get(tabId)?.onReset();
@@ -321,6 +342,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   liveReaders.delete(tabId);
   vmTracers.get(tabId)?.reset('标签页已关闭');
   vmTracers.delete(tabId);
+  vmReaders.get(tabId)?.reader.reset('标签页已关闭');
+  vmReaders.delete(tabId);
   callRecorders.get(tabId)?.reset('标签页已关闭');
   callRecorders.delete(tabId);
   callFinishers.get(tabId)?.reset('标签页已关闭');
@@ -747,6 +770,23 @@ async function handlePanelCommand(
       case 'vm-trace-stop': {
         await vmTracers.get(msg.tabId)?.stop('已停止');
         port.postMessage({ type: 'vm-trace-stop-response', ok: true, data: { success: true } });
+        break;
+      }
+
+      case 'vm-read': {
+        let data: any;
+        try {
+          if (cdp.scriptNoticesOff(msg.tabId)) throw new Error(cdp.FLOOD_OFF_WHY);
+          await vmReaders.get(msg.tabId)?.reader.cancel('重新读');
+          data = await newVmReader(msg.tabId, msg.plan.at.scriptId).read(msg.plan);
+        } catch (e: any) { data = { ok: false, reason: String(e?.message ?? e), pausedMs: 0, items: {} }; }
+        // 等的时候面板可能已经关了
+        if (panelPorts.get(msg.tabId) === port) port.postMessage({ type: 'vm-read-response', ok: true, id: msg.id, data });
+        break;
+      }
+
+      case 'vm-read-cancel': {
+        await vmReaders.get(msg.tabId)?.reader.cancel('已取消');
         break;
       }
 
