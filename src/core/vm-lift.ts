@@ -1336,18 +1336,18 @@ class Lifter {
     if (c.op === 'bin' && ['===', '!==', '==', '!='].includes(c.x) && c.a.some((x) => x === 'function') && c.a.some((x) => x instanceof Res && x.op === 'un' && x.x === 'typeof') && test && hasText(test, 'function')) return yes(c.x[0] === '=');
     if (c.op === 'in' && typeof c.a[0] === 'string' && c.a[1] instanceof Res && c.a[1].op === 'globalThis' && throwsNext(s.n, this.w.unit)) { st.sure = [...st.sure, c.a[0]]; return yes(true); }
     // 干扰：程序的值正好等于解释器源码里写死的一个怪数（5742 === 下标）时多改一格。先当成不等，多做的事另外记下（aside）
-    if (c.op === 'bin' && ['===', '==', '!==', '!='].includes(c.x) && s.n) { const k = c.a.find((x) => typeof x === 'number' && Math.abs(x) >= 100) as number | undefined, key = c.a.find((x) => x instanceof Res) as Res | undefined; if (k !== undefined && key && test && hasNumber(test, k)) { this.odd = { k, key }; return yes(c.x[0] === '!'); } }
+    if (c.op === 'bin' && ['===', '==', '!==', '!='].includes(c.x) && s.n) { const k = c.a.find((x) => typeof x === 'number' && Math.abs(x) >= 100) as number | undefined, key = c.a.find((x) => x instanceof Res) as Res | undefined; if (k !== undefined && key && test && hasNumber(test, k)) { this.odd = { k, key, loose: c.x.length < 3 }; return yes(c.x[0] === '!'); } }
     // 进函数时搬参数的循环：按「参数给够了」算
     if (!st.entered) { const q = this.withArgs(st, c); if (q !== null) return yes(q); }
     return null;
   }
-  /** decide 刚才碰到的：值 key 要是正好等于怪数 k，走的是另一边 */
-  private odd: { k: number; key: Res } | null = null;
+  /** decide 刚才碰到的：值 key 要是正好等于怪数 k，走的是另一边。loose：用 == 比的，字符串 "5742" 也算等于 */
+  private odd: { k: number; key: Res; loose: boolean } | null = null;
   /**
    * 正好等于怪数时多做的事：在另一份状态里做一遍，写成一个占位的运算 aside（a：这个值、用到的别的值；x：一步步做什么）。
    * 值要等整个程序翻完才知道（小红书：设属性时下标是 5742 的，前一格写成相反的值；字节码里真有一处用它），由 asides 换成真的
    */
-  private aside(st: State, s: Extract<Stop, { k: 'fork' }>, equal: boolean, { k, key }: { k: number; key: Res }): void {
+  private aside(st: State, s: Extract<Stop, { k: 'fork' }>, equal: boolean, { k, key, loose }: { k: number; key: Res; loose: boolean }): void {
     const m = this.m, b = st.clone(), from = b.out, save = m.onEffect;
     let ok = false;
     m.onEffect = null;
@@ -1363,7 +1363,7 @@ class Lifter {
     };
     const steps = ops.map((r, n): AsideStep => { const a = r.a.map(arg); made.set(r, n); if (!ASIDE.has(r.op)) ok = false; return { op: r.op, x: r.x, a }; });
     if (!ok || !steps.length) this.notes.add(ODD(k) + '，没有写进代码');
-    else m.emit(st, 'aside', with_, JSON.stringify({ k, steps }), s.n, true);
+    else m.emit(st, 'aside', with_, JSON.stringify({ k, loose, steps }), s.n, true);
   }
   /** 按几个参数算；counted：真的数过（参数是一个个搬进作用域的） */
   private args = ARGS;
@@ -1700,9 +1700,9 @@ const ODD = (k: number): string => '解释器在指令里另外判断「值是�
 function asides(l: Lifted, m: Machine): void {
   for (const b of l.func.blocks.values()) if (b.ops.some((r) => r.op === 'aside')) b.ops = b.ops.flatMap((r) => {
     if (r.op !== 'aside') return [r];
-    const { k, steps } = JSON.parse(r.x) as { k: number; steps: AsideStep[] }, key = r.a[0], made: V[] = [], out: Res[] = [];
+    const { k, loose, steps } = JSON.parse(r.x) as { k: number; loose: boolean; steps: AsideStep[] }, key = r.a[0], made: V[] = [], out: Res[] = [];
     if (key instanceof Res) { l.notes.add(ODD(k) + '（' + told(steps) + '）。有的值算不出来，没有写进代码'); return []; }
-    if (key !== k) return [];
+    if (loose ? key != k : key !== k) return [];
     for (const s of steps) {
       const a = s.a.map((x): V => (x.i !== undefined ? r.a[x.i] : x.t !== undefined ? made[x.t] : x.c));
       if (s.op === 'bin' && a.every(isPrim) && s.x !== 'in' && s.x !== 'instanceof') made.push(calc(s.x!, a[0], a[1]));
