@@ -17,109 +17,15 @@ import * as t from '@babel/types';
 import type { NodePath, Scope, Binding } from '@babel/traverse';
 import { traverse, generate } from './transforms/_common.js';
 import { someNode, traverseWhere, walk as walkNodes } from './quick-walk.js';
-
-// 2026-12-07 用户（只修会误导结论的标签）：operand = 读操作数。双流解释器（瑞数 RS6）经同层取值函数读操作数的分支
-// 原来归成「调用（_$gZ）」，取值调用不是分支真正做的事，见 classify
-export type VmOpKind = 'push-const' | 'load' | 'store' | 'get-prop' | 'set-prop' | 'arith' | 'compare' | 'unary' | 'call' | 'new'
-  | 'jump' | 'cond-jump' | 'return' | 'throw' | 'try' | 'alloc' | 'closure' | 'stack' | 'operand' | 'other';
+import { attachModels } from './vm-attach.js';
+import type { VmHandler, VmInterpreter, VmOpKind } from './vm-types.js';
+export type { VmHandler, VmInterpreter, VmOpKind } from './vm-types.js';
 
 export const VM_KIND_TEXT: Record<VmOpKind, string> = {
   'push-const': '压入常量', load: '读变量', store: '写变量', 'get-prop': '读属性', 'set-prop': '写属性', arith: '运算', compare: '比较',
   unary: '一元运算', call: '调用', new: '构造', jump: '跳转', 'cond-jump': '条件跳转', return: '返回', throw: '抛出', try: '异常处理',
-  alloc: '新建数组或对象', closure: '造函数', stack: '栈操作', operand: '读操作数', other: '其他',
+  alloc: '新建数组或对象', closure: '造函数', stack: '栈操作', operand: '读操作数', nop: '空操作', other: '其他',
 };
-
-export interface VmHandler {
-  /**
-   * switch 的 case 值（几个 case 共用一段时都列出）、处理函数在表里的下标或键、if 树叶子实际处理的操作码
-   * （按条件走下来能到这个叶子的值；连续的一段写成 "a–b"，最外层不知道上界的那一段写它的起点）
-   */
-  labels: (number | string)[];
-  /** 行尾说明挂在这个节点上：case、处理函数、if 树的叶子语句 */
-  node: t.Node;
-  kind: VmOpKind;
-  /** 运算符、调用方式（apply、call）、读的是什么等 */
-  detail: string;
-  /** detail 是变量名时的节点（显示时按改名后的名字重新生成） */
-  detailNode: t.Node | null;
-  /** 处理代码里另外从字节码读的操作数个数 */
-  operands: number;
-  /**
-   * 2026-12-07 指令 A2：operands 里从另一条流读的那些（双流解释器，见 VmInterpreter.streams），每个一项：流的写法 Y[q]、
-   * 经哪个同层取值函数读的（原名）；节点给说明文字用，还原视图里显示改名之后的名字。取指那条流的读取不在这里
-   */
-  operandFrom: { stream: string; helper: string | null; program: t.Node; pc: t.Node; helperNode: t.Node | null }[];
-  /**
-   * 2026-12-08 用户（报告 8.10 第 3 条）：operandFrom 里的取值函数不是这个解释器同层的，是同一组组长（这个名字）的同层取值函数
-   * （瑞数 _$_Y、_$$$ 的分支调用 _$lG 的 _$gZ 读操作数）；同层的、没有的为 undefined
-   */
-  operandVia?: string;
-  /** 表分发：处理函数里状态对象的参数名（在处理函数里读 pc 要用它）；其余为 null */
-  stateParam: string | null;
-  /** 处理代码在分析所用源码里的起止 */
-  start: number | null;
-  end: number | null;
-  /**
-   * 处理代码的语句（显示时看分支做了什么）：switch 几个 case 共用一段时是最后一个 case 的语句（node 是第一个 case，给说明文字定位用），
-   * if 树是叶子语句，表分发是处理函数体的语句（箭头函数的表达式体就是那个表达式）
-   */
-  stmts: t.Node[];
-}
-
-export interface VmInterpreter {
-  dispatch: 'switch' | 'table' | 'if-tree';
-  confidence: 'high' | 'medium';
-  fnName: string | null;
-  fn: t.Function | null;
-  loop: t.Node;
-  /** 取指语句：这时 pc 还指着本条指令（逐条记录在这里停） */
-  fetch: t.Statement;
-  /** 在取指语句处求值、不改状态的写法（页面里的原名） */
-  pc: string;
-  program: string;
-  opcode: string;
-  stack: string | null;
-  /** 显示用：改名之后从这些节点重新生成写法 */
-  pcNode: t.Node;
-  programNode: t.Node;
-  stackNode: t.Node | null;
-  /** 表分发：取指处状态对象的写法（处理函数里换成 VmHandler.stateParam） */
-  stateBase: string | null;
-  handlers: VmHandler[];
-  histogram: Partial<Record<VmOpKind, number>>;
-  /**
-   * 字节码流，写成 program[pc]：第一条是取指的那条；其余是处理代码里另外读操作数的流，按用到它的分支数从多到少
-   * （瑞数 RS6：操作码走 _$ll[_$cv++]，操作数走 _$as.charCodeAt(_$_d++)，见 factsOf；只在 64 个分支以上、有解释器式跳转的分发里认，见 evaluate）。
-   * 只是标识，不是可以求值的写法：charCodeAt 的流在页面里求 _$as[_$_d] 得到的是字符，不是字符编码
-   */
-  streams: string[];
-  /** 另一条流经哪些同层取值函数读（原名，瑞数是 _$gZ 这样的一个）；直接写在分支里读的不算 */
-  operandHelpers: string[];
-  evidence: string[];
-  /** 字节码是字面量（数组、字符串）时的长度；运行时才组装出来的（瑞数）为 null，evidence 里写明 */
-  programLength: number | null;
-  /**
-   * 2026-12-08 用户（D）：同一组——几个分发循环的字节码取自同一张表的不同格（瑞数：_$bl[1]、_$bl[2]、_$bl[3]）。
-   * table：表的原名；slot：这一格；lead：门槛之外按同一组认的（companion）挂在哪个过了门槛的解释器后面，过了门槛的是 null。
-   * 字节码不是「表[数字]」的、或者表的名字指向的不是同一个绑定的，是 null
-   */
-  family?: { table: string; slot: number; lead: string | null } | null;
-  /**
-   * 静态可证的调用（直接调用、.call、.apply，按作用域绑定认）：这个解释器函数的代码里调用了哪些解释器（自己也算）、各几处；
-   * nested：其中在它里面定义的内层函数里的处数（那些要内层函数被调用才执行）
-   */
-  calls?: { name: string; sites: number; nested: number }[];
-  /** 哪些别的解释器的代码里调用了它、各几处 */
-  calledBy?: { name: string; sites: number; nested: number }[];
-  /** 解释器以外的代码里调用它的处数 */
-  outsideCalls?: number;
-  /** 证不出调用关系的原因（函数没有名字、名字被重新赋值、函数被当作值传出去……）；同一组里没找到直接调用的，写「和 X：关系不明」 */
-  unclear?: string[];
-  /** 词法上套在哪个解释器函数里（最里面那个） */
-  inside?: string | null;
-  /** 2026-12-08 用户（报告 8.10 第 3 条）：经同一组组长（owner）的同层取值函数（helper）读操作数（原名） */
-  operandVia?: { helper: string; owner: string }[];
-}
 
 // ── 写法与键 ──
 
@@ -1127,7 +1033,13 @@ function mightHaveInterpreter(ast: t.File): boolean {
   });
 }
 
-export function detectInterpreters(ast: t.File): VmInterpreter[] {
+/**
+ * 认出脚本里的字节码解释器。先按老规则（下面的 detectByShape），再用抽象执行把每条指令推一遍（vm-ops.ts）：
+ * 认出的补上指令含义；老规则认不出、推得出的加进来；推完发现肯定不是的去掉
+ */
+export function detectInterpreters(ast: t.File): VmInterpreter[] { return attachModels(ast, detectByShape(ast)); }
+
+export function detectByShape(ast: t.File): VmInterpreter[] {
   const out: VmInterpreter[] = [];
   if (!mightHaveInterpreter(ast)) return out;
   const seenFetch = new Set<t.Node>();
@@ -1441,7 +1353,7 @@ export function interpreterNote(vm: VmInterpreter, show: (n: t.Node) => string):
   return 'JSVMP 解释器（' + how + '，' + vm.handlers.length + ' 个分支，' + (vm.confidence === 'high' ? '把握大' : '把握一般') + '）：指令指针 ' + show(vm.pcNode)
     + '，字节码 ' + show(vm.programNode) + (vm.programLength !== null ? '（' + vm.programLength + ' 项）' : '（运行时组装，长度未知）')
     + (vm.stackNode ? '，操作数栈 ' + show(vm.stackNode) : '')
-    + '。分支类别按代码形状推测：' + top + '。不反编译；运行时记录见「虚拟机」页';
+    + (vm.handlers.some((h) => h.sem) ? '。每条指令：' + top + '。说明里 a、b、c 是栈上从深到浅的几个值，n1、n2 是操作数' : '。分支类别按代码形状推测：' + top + '。不反编译；运行时记录见「虚拟机」页');
 }
 
 /**
@@ -1508,6 +1420,7 @@ function pureOperandReads(stmts: t.Node[], helpers: Set<string>): { targets: t.I
 
 /** 逐条记录里写的分支类别：和 handlerNote、kindCounts 一个口径（读操作数的分类在 classify 里，2026-12-07） */
 export function handlerKindText(h: VmHandler): string {
+  if (h.sem) return VM_KIND_TEXT[h.kind] + '：' + h.sem.text;
   // 2026-12-08 用户（报告 8.10 第 3 条）：经同一组组长的取值函数读的，标「读操作数（经 _$gZ）」
   if (h.operandVia && h.kind === 'operand') return VM_KIND_TEXT.operand + '（经 ' + viaHelpers(h).join('、') + '）';
   return VM_KIND_TEXT[h.kind] + (h.detail ? ' ' + h.detail : '');
@@ -1526,6 +1439,11 @@ export function kindCounts(vm: Pick<VmInterpreter, 'handlers' | 'histogram'>): [
 export function handlerNote(h: VmHandler, show?: (n: t.Node) => string): string {
   const labels = h.labels.filter((l) => l !== 'default');
   const head = labels.length ? '指令 ' + labels.join('、') : '其余指令';
+  // 推得出含义的（右栏里）：写它做什么；瑞数这种每个分支是一句普通语句、操作数另有一条流的，照原来的写
+  if (h.sem && show && !(h.operandFrom ?? []).length) {
+    const n = [h.sem.pops ? '弹 ' + h.sem.pops + (h.sem.varies ? '（参数按 2 个写）' : '') : '', h.sem.pushes ? '压 ' + h.sem.pushes : '', h.operands ? '读 ' + h.operands + ' 个操作数' : ''].filter((x) => x).join('，');
+    return head + '：' + h.sem.render(show) + (n ? '（' + n + '）' : '');
+  }
   const detail = h.detailNode && show ? show(h.detailNode) : h.detail;
   const kind = VM_KIND_TEXT[h.kind] + (detail ? '（' + detail + '）' : '');
   const from = h.operandFrom ?? [];

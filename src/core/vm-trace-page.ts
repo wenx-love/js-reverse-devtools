@@ -32,9 +32,9 @@ export function resultExpression(expr: string): string {
 }
 
 /** 逐条记录：在取指语句处读 [pc, 操作码, 栈顶, 次栈顶, 栈深] */
-export function dispatchExpression(vm: { pc: string; opcode: string; stack: string | null }): string {
-  const s = vm.stack;
-  const top = s ? 'T(' + thunk(s + '[' + s + '.length-1]') + '),T(' + thunk(s + '[' + s + '.length-2]') + '),T(' + thunk(s + '.length') + ')' : '["u"],["u"],["u"]';
+export function dispatchExpression(vm: { pc: string; opcode: string; stack: string | null; stackAt?: { top: string; second: string; depth: string } | null }): string {
+  const s = vm.stack, k = vm.stackAt;
+  const top = k ? 'T(' + thunk(k.top) + '),T(' + thunk(k.second) + '),T(' + thunk(k.depth) + ')' : s ? 'T(' + thunk(s + '[' + s + '.length-1]') + '),T(' + thunk(s + '[' + s + '.length-2]') + '),T(' + thunk(s + '.length') + ')' : '["u"],["u"],["u"]';
   return '(function(){' + PREVIEW_SRC + 'return JSON.stringify([T(' + thunk(vm.pc) + '),T(' + thunk(vm.opcode) + '),' + top + '])})()';
 }
 

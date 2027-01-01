@@ -190,6 +190,8 @@ export interface VmInterpreterView {
   program: string;
   opcode: string;
   stack: string | null;
+  /** 栈是「数组 + 指针」的：栈顶、次栈顶、指针的写法（原名），见 VmInterpreter.stackAt */
+  stackAt?: { top: string; second: string; depth: string } | null;
   stateBase: string | null;
   programLength: number | null;
   /** 字节码流（原名，Y[q]）：第一条是取指的那条，其余是另外读操作数的流（双流解释器，瑞数）；见 VmInterpreter.streams */
@@ -1026,7 +1028,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
       : t.isExpressionStatement(st) ? st.expression
       : t.isVariableDeclaration(st) ? st.declarations[st.declarations.length - 1]
       : t.isReturnStatement(st) || t.isThrowStatement(st) ? (st.argument ?? st) : st;
-    addLineNote(anchorOf(v.fetch)!, lineNotes, note);
+    addLineNote(t.isIfStatement(v.fetch) && v.noteAt ? v.noteAt : anchorOf(v.fetch)!, lineNotes, note);
     const handlers: VmInterpreterView['handlers'] = [];
     for (const h of v.handlers) {
       const hn = handlerNote(h, show);
@@ -1045,7 +1047,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
       dispatch: v.dispatch, confidence: v.confidence, fnName: v.fnName,
       fn: fs0 && fs0.exact && typeof v.fn!.end === 'number' ? { start: fs0.offset, end: Math.max(fs0.offset, mapEnd(v.fn!.end)) } : null,
       fetch: { offset: fo.offset, lineNumber: pos.line - 1, columnNumber: pos.column },
-      pc: v.pc, program: v.program, opcode: v.opcode, stack: v.stack, stateBase: v.stateBase, programLength: v.programLength,
+      pc: v.pc, program: v.program, opcode: v.opcode, stack: v.stack, stackAt: v.stackAt ?? null, stateBase: v.stateBase, programLength: v.programLength,
       streams: v.streams, operandHelpers: v.operandHelpers, operandVia: v.operandVia, handlers, histogram: v.histogram, kinds: kindCounts(v), evidence: v.evidence, note,
       family: v.family ?? null, calls: v.calls, calledBy: v.calledBy, outsideCalls: v.outsideCalls, unclear: v.unclear, inside: v.inside ?? null,
     });
