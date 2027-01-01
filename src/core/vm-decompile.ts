@@ -23,7 +23,7 @@ import { paramVars, toFlow, type ExprCtx } from './vm-exprs.js';
 import { structure } from './vm-structure.js';
 import { polish } from './vm-polish.js';
 import { applyReadableNames } from './readable-names.js';
-import { isBrowserName, slotsOf, verifyVm, type Origin } from './vm-verify.js';
+import { decoded, isBrowserName, slotsOf, verifyVm, type Origin } from './vm-verify.js';
 import { missing, plant, type VmNeed } from './vm-given.js';
 import { prune } from './vm-prune.js';
 
@@ -49,7 +49,7 @@ export interface VmDecompileOptions {
 }
 
 /** 一个翻出来的函数：写在语法树的哪个节点上 */
-interface Made { node: t.Node; /** 从第几格开始；它的字节码是总表里的第几份（每个函数一份字节码的） */ entry: number | null; table: number | null; /** 在源码哪里造的、带着哪些固定的值：核对时用来和原来那边的对上 */ born: Omit<Origin, 'fn'> | null; cells: number; state: 'unchecked' | 'partial' | 'failed'; why: string }
+interface Made { node: t.Node; /** 在哪个开始的地方里面（见 Root.at） */ home: t.Node | null; /** 从第几格开始；它的字节码是总表里的第几份（每个函数一份字节码的） */ entry: number | null; table: number | null; /** 在源码哪里造的、带着哪些固定的值：核对时用来和原来那边的对上 */ born: Omit<Origin, 'fn'> | null; cells: number; state: 'unchecked' | 'partial' | 'failed'; why: string }
 
 /** 从哪里开始的一段：at 是原来调用解释器的地方（或者自带解释器的函数）；ran：执行它用到了哪些解释器 */
 interface Root { at: t.Node; got: Lifted; ran: Set<t.Node> }
@@ -58,7 +58,7 @@ const FN = (n: any): n is t.Function => t.isFunction(n);
 /** 只说明「这里不是入口」，不说明翻不了的原因：后面有更具体的就用后面的 */
 const VAGUE = /^(?:按算不出来的值分发|没有走到字节码|走了很久没有走到字节码)$/;
 
-export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 12_000, onStep = () => undefined, onCode }: VmDecompileOptions = {}): VmDecompileResult {
+export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 30_000, onStep = () => undefined, onCode }: VmDecompileOptions = {}): VmDecompileResult {
   const none = (reason: string): VmDecompileResult => ({ code: '', functions: [], needs: null, notes: [], reason });
   let ast: t.File;
   try { ast = parseCode(source); } catch (e) { return none('源码解析不了：' + String((e as Error).message ?? e).slice(0, 120)); }
@@ -101,6 +101,7 @@ class Work {
     for (const [i, r] of roots.entries()) { this.replace(r); this.onStep('写代码', i + 1, roots.length); }
     before.sweep();
     this.leftover(new Set(roots.flatMap((r) => [...r.ran])));
+    this.strings(roots, source);
     applyReadableNames(this.ast, { counters: true, only: this.names.made });
     // 核对用的那份还留着占位的名字：两边读到的是同一份数据
     const draft = held ? generateCode(this.ast) : '';
@@ -116,7 +117,7 @@ class Work {
     const go = (n: any): void => {
       if (!n || typeof n.type !== 'string') return;
       if (this.interps.has(n) && ran.has(n)) { this.notes.add('解释器还留在脚本里：它挂在全局对象上，别的脚本可能也要用它执行字节码'); return; }
-      if (this.interps.has(n) && !this.made.some((m) => m.node === n)) this.made.push({ node: n, entry: null, table: null, born: null, cells: 0, state: 'failed', why: this.whys.get(n) ?? (this.why || '找不到从哪里开始执行') });
+      if (this.interps.has(n) && !this.made.some((m) => m.node === n)) this.made.push({ home: null, node: n, entry: null, table: null, born: null, cells: 0, state: 'failed', why: this.whys.get(n) ?? (this.why || '找不到从哪里开始执行') });
       for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); }
     };
     go(this.ast.program);
@@ -235,6 +236,120 @@ class Work {
     return out;
   }
 
+  // ---- 混淆器藏起来的字符串 ----
+  /** 变量指的是脚本里的哪个函数声明：Ca = a0ce9faV 这样倒手的顺着找 */
+  private declared(scope: ReturnType<Unit['scopeAround']>, name: string): t.FunctionDeclaration | null {
+    for (let deep = 0; deep < 6; deep++) {
+      const r = this.unit.resolve(scope, name), ws = r ? this.w.outer.writes(r.scope.layout.at[r.slot]).get(name) ?? [] : [], f = ws.find((w) => w.kind === 'fn');
+      if (f) return t.isFunctionDeclaration(f.node) ? f.node : null;
+      if (ws.length !== 1 || ws[0].kind !== 'init' || !t.isIdentifier(ws[0].value)) return null;
+      scope = this.unit.scopeAround(ws[0].node); name = ws[0].value.name;
+    }
+    return null;
+  }
+  /**
+   * 翻出来的函数里还调用着脚本自己的取字符串函数（ca = Ca; ca(631)）、读着写死的字符串表（_$p.ZrdFA）的：直接写那个字符串，
+   * 密钥、盐才看得到。只改翻出来的函数：这时它们自己的变量名都是编的，不重名，剩下的名字都是脚本外层的
+   */
+  private strings(roots: Root[], source: string): void {
+    const mine = this.names.made, u = this.unit, asks: { fn: number; args: (string | number)[]; put(s: string): void }[] = [], ends: (() => void)[] = [];
+    /** f 返回 false：里面不看了；返回一个节点：换成了它，接着看它里面 */
+    const eachIn = (root: t.Node, f: (n: any, up: any, k: string, i: number) => false | t.Node | void): void => { const go = (n: any, up: any, k: string, i: number): void => { if (!n || typeof n.type !== 'string') return; const r = f(n, up, k, i); if (r === false) return; if (r) n = r; for (const q of t.VISITOR_KEYS[n.type] ?? []) { const v = n[q]; if (Array.isArray(v)) v.forEach((x, j) => go(x, n, q, j)); else go(v, n, q, -1); } }; go(root, null, '', -1); };
+    for (const m of this.made) {
+      if (!m.home || !FN(m.node) || !roots.some((r) => r.at === m.home)) continue;
+      const scope = u.scopeAround(m.home);
+      // ca = Ca：只赋这一次的
+      const alias = new Map<string, string | null>(), set = (n: string, v: t.Node | null | undefined): void => { alias.set(n, !alias.has(n) && t.isIdentifier(v) && !mine.has(v.name) ? v.name : null); };
+      eachIn(m.node, (n) => { if (t.isVariableDeclarator(n) && t.isIdentifier(n.id) && n.init) set(n.id.name, n.init); else if (t.isAssignmentExpression(n) && t.isIdentifier(n.left)) set(n.left.name, n.right); else if (t.isUpdateExpression(n) && t.isIdentifier(n.argument)) alias.set(n.argument.name, null); });
+      const outer = (n: t.Node): string | null => { if (!t.isIdentifier(n)) return null; const x = mine.has(n.name) ? alias.get(n.name) ?? null : n.name; return x && u.resolve(scope, x) ? x : null; };
+      const fixed = (x: any): boolean => t.isNumericLiteral(x) || t.isStringLiteral(x) || (t.isUnaryExpression(x, { operator: '-' }) && t.isNumericLiteral(x.argument));
+      let done = false;
+      const value = (x: any): string | number => (t.isUnaryExpression(x) ? -value(x.argument) : x.value), write = (up: any, k: string, i: number, s: string): void => { done = true; const lit = t.stringLiteral(s); if (i < 0) up[k] = lit; else up[k][i] = lit; };
+      /** 写死的表里的一项：表.ZrdFA */
+      const entry = (n: t.Node): t.Expression | null => {
+        if (!t.isMemberExpression(n) || !(n.computed ? t.isStringLiteral(n.property) : t.isIdentifier(n.property))) return null;
+        const o = outer(n.object), r = o && this.still(scope, o) ? u.resolve(scope, o)! : null, name = t.isIdentifier(n.property) ? n.property.name : (n.property as t.StringLiteral).value;
+        const one = r ? (this.w.outer.writes(r.scope.layout.at[r.slot]).get(o!)![0].value as t.ObjectExpression).properties.filter((x) => t.isObjectProperty(x) && !x.computed && (t.isIdentifier(x.key, { name }) || t.isStringLiteral(x.key, { value: name }))) : [];
+        return one.length === 1 ? (one[0] as t.ObjectProperty).value as t.Expression : null;
+      };
+      const ask = (c: t.Node | null, names: (f: t.Node) => t.FunctionDeclaration | null, put: (s: string) => void): boolean => { if (!t.isCallExpression(c) || !c.arguments.length || c.arguments.length > 3 || !c.arguments.every(fixed)) return false; const f = names(c.callee); if (!f || typeof f.start !== 'number') return false; asks.push({ fn: f.start, args: c.arguments.map(value), put }); return true; };
+      const here = (f: t.Node): t.FunctionDeclaration | null => { const x = outer(f); return x ? this.declared(scope, x) : null; };
+      eachIn(m.node, (n, up, k, i) => {
+        // 代理函数：表.aqTjM(x, y)，aqTjM 是 function (a, b) { return a + b; }
+        for (let c = n; t.isCallExpression(c);) { const e = wrapped(entry(c.callee), c.arguments); if (!e) break; done = true; if (i < 0) up[k] = e; else up[k][i] = e; n = c = e; }
+        if (ask(n, here, (s) => write(up, k, i, s))) return false;
+        // 在写它的地方不动：表.x = …、表.x++、delete 表.x
+        if (k === 'callee' || (k === 'left' && !t.isBinaryExpression(up) && !t.isLogicalExpression(up)) || (k === 'argument' && (t.isUpdateExpression(up) || t.isUnaryExpression(up, { operator: 'delete' })))) return n;
+        const e = entry(n);
+        if (t.isStringLiteral(e)) { write(up, k, i, e.value); return false; }
+        // 表里的这一项也是取字符串函数给的
+        if (e && ask(e, (f) => (t.isIdentifier(f) ? this.declared(u.scopeAround(e), f.name) : null), (s) => write(up, k, i, s))) return false;
+        return n;
+      });
+      ends.push(() => {
+        // ["app", "id"].join("")、"app" + "id"：拼起来的全是写死的，直接写拼好的。从里往外
+        const glue = (n: any, up: any, k: string, i: number): void => {
+          if (!n || typeof n.type !== 'string') return;
+          for (const q of t.VISITOR_KEYS[n.type] ?? []) { const v = n[q]; if (Array.isArray(v)) v.forEach((x, j) => glue(x, n, q, j)); else glue(v, n, q, -1); }
+          if (!up) return;
+          const c = t.isCallExpression(n) && t.isMemberExpression(n.callee) && !n.callee.computed && t.isIdentifier(n.callee.property, { name: 'join' }) && t.isArrayExpression(n.callee.object) ? n.callee.object.elements : null, by = c && t.isStringLiteral((n as t.CallExpression).arguments[0]) ? ((n as t.CallExpression).arguments[0] as t.StringLiteral).value : null;
+          if (c && by !== null && c.length > 1 && c.every((x) => t.isStringLiteral(x))) write(up, k, i, (c as t.StringLiteral[]).map((x) => x.value).join(by));
+          else if (t.isBinaryExpression(n, { operator: '+' }) && t.isStringLiteral(n.left) && t.isStringLiteral(n.right)) write(up, k, i, n.left.value + n.right.value);
+        };
+        glue(m.node, null, '', -1);
+        if (!done) return;
+        // 写死的字符串只用一次的，不用先存进变量
+        const sets = new Map<string, number>(), reads = new Map<string, { up: any; k: string; i: number }[]>(), fixedOnes = new Map<string, string>();
+        eachIn(m.node, (n, up, k, i) => { if (!t.isIdentifier(n) || !mine.has(n.name)) return; if ((t.isVariableDeclarator(up) && k === 'id') || ((t.isAssignmentExpression(up) || t.isForInStatement(up) || t.isForOfStatement(up)) && k === 'left') || t.isUpdateExpression(up) || t.isFunction(up) || t.isCatchClause(up)) sets.set(n.name, (sets.get(n.name) ?? 0) + 1); else (reads.get(n.name) ?? reads.set(n.name, []).get(n.name)!).push({ up, k, i }); });
+        eachIn(m.node, (n) => { if (t.isVariableDeclarator(n) && t.isIdentifier(n.id) && t.isStringLiteral(n.init) && sets.get(n.id.name) === 1 && reads.get(n.id.name)?.length === 1 && !t.isObjectProperty(reads.get(n.id.name)![0].up, { shorthand: true })) fixedOnes.set(n.id.name, n.init.value); });
+        for (const [name, s] of fixedOnes) { const { up, k, i } = reads.get(name)![0]; write(up, k, i, s); alias.set(name, name); }
+        if (fixedOnes.size) glue(m.node, null, '', -1);
+        // ca = Ca 没有人用了的去掉
+        const used = new Map<string, number>();
+        eachIn(m.node, (n) => { if (t.isIdentifier(n)) used.set(n.name, (used.get(n.name) ?? 0) + 1); });
+        eachIn(m.node, (n) => { if (t.isBlockStatement(n)) n.body = n.body.filter((x) => { if (!t.isVariableDeclaration(x)) return true; x.declarations = x.declarations.filter((d) => !(t.isIdentifier(d.id) && alias.get(d.id.name) && used.get(d.id.name) === 1)); return x.declarations.length > 0; }); });
+      });
+    }
+    if (asks.length) decoded(source, asks).forEach((s, i) => { if (s !== null && s.length < 4000) asks[i].put(s); });
+    for (const f of ends) f();
+  }
+  /** 这个名字指的就是那一格变量。新写出来的节点不在原来的语法树里：看它所在的函数原来在哪（home）；不知道的，名字相同就当是 */
+  private same(n: t.Identifier, layout: number, slot: number, home: t.Node | null): boolean { const at = typeof n.start === 'number' ? n : home; if (!at) return true; const r = this.unit.resolve(this.unit.scopeAround(at), n.name); return !!r && r.scope.layout.id === layout && r.slot === slot; }
+  private readonly stills = new Map<string, boolean>();
+  /**
+   * 这张表只在声明时给过，之后没有人改得到它：名字只出现在读「表.x」的地方。传给别的函数、放进别的东西、另起名字的，都可能在别处改。
+   * 翻出来的函数里 x = 表 的不算另起名字（变量名是编的，不重名）：x 照样只能拿来读，或者 f = x.y; f.call(x, …)
+   */
+  private still(scope: ReturnType<Unit['scopeAround']>, name: string): boolean {
+    const r = this.unit.resolve(scope, name)!, key = r.scope.layout.id + ':' + r.slot, had = this.stills.get(key);
+    if (had !== undefined) return had;
+    const ws = this.w.outer.writes(r.scope.layout.at[r.slot]).get(name) ?? [], table = ws.length === 1 && ws[0].kind === 'init' && t.isObjectExpression(ws[0].value) ? ws[0].value : null, also = new Set<string>(), mine = this.names.made;
+    const homes = new Map(this.made.map((m) => [m.node, m.home])), isIt = (n: any, home: t.Node | null): boolean => t.isIdentifier(n) && ((n.name === name && this.same(n, r.scope.layout.id, r.slot, home)) || also.has(n.name));
+    /** 翻出来的函数里只赋过一次的变量：赋的是什么 */
+    const once = new Map<string, t.Node | null>();
+    const note = (n: any): void => { if (!n || typeof n.type !== 'string') return; const [to, v] = t.isVariableDeclarator(n) && n.init ? [n.id, n.init] : t.isAssignmentExpression(n) ? [n.left, n.operator === '=' ? n.right : null] : [null, null]; if (t.isIdentifier(to) && mine.has(to.name)) once.set(to.name, once.has(to.name) ? null : v); for (const q of t.VISITOR_KEYS[n.type] ?? []) { const v2 = n[q]; if (Array.isArray(v2)) v2.forEach(note); else note(v2); } };
+    let ok = !!table && table.properties.every((x) => t.isObjectProperty(x) && !x.computed);
+    /** 在表里是一个小函数（不用 this 的），表.x(…) 就改不到表 */
+    const plain = (m: t.MemberExpression): boolean => { const k = t.isIdentifier(m.property) && !m.computed ? m.property.name : t.isStringLiteral(m.property) ? m.property.value : null, v = (table!.properties as t.ObjectProperty[]).find((x) => (t.isIdentifier(x.key) ? x.key.name : (x.key as t.StringLiteral).value) === k)?.value; return t.isArrowFunctionExpression(v) || (t.isFunctionExpression(v) && !usesThis(v.body)); };
+    const go = (n: any, up: any, k: string, top: any, topKey: string, home: t.Node | null): void => {
+      if (!ok || !n || typeof n.type !== 'string') return;
+      home = homes.get(n) ?? home;
+      if (isIt(n, home) && !((k === 'property' || k === 'key') && !up.computed) && !(t.isVariableDeclarator(up) && k === 'id')) {
+        const named = t.isVariableDeclarator(up) && k === 'init' ? up.id : t.isAssignmentExpression(up, { operator: '=' }) && k === 'right' && t.isExpressionStatement(top) ? up.left : null;
+        if (t.isIdentifier(named) && mine.has(named.name)) also.add(named.name);
+        else if (t.isAssignmentExpression(up) && k === 'left' && also.has(n.name)) { /* 另起的名字后来装了别的 */ }
+        else if (t.isCallExpression(up) && up.arguments[0] === n && t.isMemberExpression(up.callee) && !up.callee.computed && t.isIdentifier(up.callee.property, { name: 'call' }) && t.isIdentifier(up.callee.object)) { const f = once.get(up.callee.object.name); ok = t.isMemberExpression(f) && isIt(f.object, home) && plain(f); }
+        else ok = t.isMemberExpression(up) && k === 'object' && !(topKey === 'left' && !t.isBinaryExpression(top) && !t.isLogicalExpression(top)) && !t.isUpdateExpression(top) && !t.isUnaryExpression(top, { operator: 'delete' }) && !t.isPattern(top) && !t.isRestElement(top) && !(topKey === 'callee' && !plain(up)) && !(topKey === 'value' && t.isPattern(n));
+        return;
+      }
+      for (const q of t.VISITOR_KEYS[n.type] ?? []) { const v = n[q]; if (Array.isArray(v)) v.forEach((x) => go(x, n, q, up, k, home)); else go(v, n, q, up, k, home); }
+    };
+    if (ok) note(this.ast.program);
+    for (let n = -1; ok && n !== also.size;) { n = also.size; go(this.ast.program, null, '', null, '', null); }
+    this.stills.set(key, ok);
+    return ok;
+  }
+
   // ---- 写回去 ----
   private keysName = '';
   private readonly keysAt = new Set<t.Node>();
@@ -256,7 +371,10 @@ class Work {
   }
   private replace({ at, got }: Root): void {
     share(got);
-    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at));
+    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at)), had = this.made.length;
+    try { this.put(at, got, g); } finally { for (const m of this.made.slice(had)) m.home = at; }
+  }
+  private put(at: t.Node, got: Lifted, g: Gen): void {
     if (FN(at)) {
       const f = g.fn(got) as t.FunctionExpression;
       (at as any).params = f.params; (at as any).body = f.body;
@@ -343,6 +461,18 @@ function nameFunctions(root: t.Node): Map<t.Node, string> {
   return out;
 }
 
+const usesThis = (n: any): boolean => !!n && typeof n.type === 'string' && (t.isThisExpression(n) || (!(t.isFunctionExpression(n) || t.isFunctionDeclaration(n)) && (t.VISITOR_KEYS[n.type] ?? []).some((k) => (Array.isArray(n[k]) ? n[k].some(usesThis) : usesThis(n[k])))));
+/** 只是把参数算一下的小函数（混淆器的代理函数）：return a + b、return a(b)、return a。参数各用一次、先后不变的，写成那个式子 */
+function wrapped(f: t.Node | null, args: t.Node[]): t.Expression | null {
+  if (!t.isFunctionExpression(f) || f.params.length !== args.length || !f.params.every((p) => t.isIdentifier(p)) || !args.every((x) => t.isExpression(x)) || f.body.body.length !== 1) return null;
+  const r = f.body.body[0], e = t.isReturnStatement(r) ? r.argument : null, names = f.params.map((p) => (p as t.Identifier).name), is = (x: t.Node | null | undefined, i: number): boolean => t.isIdentifier(x, { name: names[i] });
+  const a = args as t.Expression[];
+  if (names.length === 2 && t.isBinaryExpression(e) && is(e.left, 0) && is(e.right, 1)) return t.binaryExpression(e.operator, a[0], a[1]);
+  // 取出来的方法直接调用，this 就不同了
+  if (t.isCallExpression(e) && is(e.callee, 0) && e.arguments.length === names.length - 1 && e.arguments.every((x, i) => is(x, i + 1)) && !t.isMemberExpression(a[0])) return t.callExpression(a[0], a.slice(1));
+  return null;
+}
+
 /** 取名字：不和脚本里的、翻出来的重名 */
 class Names {
   private readonly used = new Set<string>();
@@ -404,7 +534,7 @@ class Gen {
   }
 
   fn(l: Lifted, from: Res | null = null): t.Expression {
-    const slot: Made = { node: null as any, entry: l.entry, table: this.placeOf(from), born: this.bornAt(from), cells: l.cells.size, state: 'unchecked', why: '' };
+    const slot: Made = { home: null, node: null as any, entry: l.entry, table: this.placeOf(from), born: this.bornAt(from), cells: l.cells.size, state: 'unchecked', why: '' };
     this.made.push(slot);
     const params: string[] = [];
     let body: t.Statement[];
@@ -475,7 +605,7 @@ class Gen {
   private stubOf(why: string): t.FunctionExpression { return t.functionExpression(null, [], t.blockStatement([t.throwStatement(t.newExpression(t.identifier('Error'), [t.stringLiteral('这个函数翻不出来：' + why)]))])); }
   private stub(why: string): t.Expression {
     const f = this.stubOf(why);
-    this.made.push({ node: f, entry: null, table: null, born: null, cells: 0, state: 'failed', why });
+    this.made.push({ home: null, node: f, entry: null, table: null, born: null, cells: 0, state: 'failed', why });
     return f;
   }
 

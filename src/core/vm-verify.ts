@@ -28,13 +28,15 @@ export interface VerifyResult {
   stuck: string;
 }
 /**
- * 里面的函数（没有交给网页的）两边怎么对上：原来那边在源码哪里造的、造它的那一层里放着哪些固定的值（第几份字节码、从第几格开始），
- * 翻出来的是哪个函数（开头位置）。对得上的就直接调用来比，不用等外面走到它
+ * 里面的函数（没有交给网页的）两边怎么对上：原来那边在源码哪里造的、带着哪些固定的值（第几份字节码、从第几格开始），
+ * 翻出来的是哪个函数（开头位置）。对得上的就直接调用来比，不用等外面走到它。
+ * 值放在两种地方：造它的那一层的变量（写第几格），函数自己身上的属性（写属性名，小红书的 f.IIΙ 是起点）
  */
-export interface Origin { at: number; slots: [number, Prim][]; fn: number }
-/** 造函数的那一层里已经知道的值 */
-export function slotsOf(m: Machine, st: State, h: H): [number, Prim][] {
-  return h.env ? (m.h(st, h.env).list ?? []).flatMap((v, i): [number, Prim][] => (v !== undefined && isPrim(v) ? [[i, v]] : [])) : [];
+export interface Origin { at: number; slots: [number | string, Prim][]; fn: number }
+/** 函数带着的、已经知道的值 */
+export function slotsOf(m: Machine, st: State, h: H): [number | string, Prim][] {
+  const env = h.env ? (m.h(st, h.env).list ?? []).flatMap((v, i): [number, Prim][] => (v !== undefined && isPrim(v) ? [[i, v]] : [])) : [];
+  return [...env, ...[...(h.props ?? [])].flatMap(([k, v]): [string, Prim][] => (v !== undefined && isPrim(v) ? [[k, v]] : []))];
 }
 
 export interface VerifyOptions {
@@ -184,6 +186,12 @@ class SafeUnit extends Unit {
     const s = tight(this.source.slice(fn.start, fn.end));
     return this.twin && this.twin.all().includes(s) ? s : null;
   }
+  /** 脚本里有没有 typeof name：先问过有没有 */
+  private asked: Set<string> | null = null;
+  asks(name: string): boolean {
+    if (!this.asked) { const s = this.asked = new Set<string>(), go = (n: any): void => { if (!n || typeof n.type !== 'string') return; if (t.isUnaryExpression(n, { operator: 'typeof' }) && t.isIdentifier(n.argument)) s.add(n.argument.name); for (const k of t.VISITOR_KEYS[n.type] ?? []) { const v = n[k]; if (Array.isArray(v)) v.forEach(go); else go(v); } }; go(this.ast.program); }
+    return this.asked.has(name);
+  }
   readonly closed = new Map<Code, string>();
   private readonly blank = new Map<t.Node, Code>();
   override codeOf(fn: t.Function): Code {
@@ -286,6 +294,13 @@ class Side extends Machine {
   restore(s: Shot): void { this.st.heap = new Table(s.heap); this.returnTo(s.memo.copy(), s.log); }
   private returnTo(memo: Memo, log: number): void { this.disown(); this.st.frames = []; this.sideMemo = memo; this.log.length = log; this.depth = 0; }
 
+  /** 在 scope 这一层执行几句，再读变量 name */
+  some(scope: Scope, list: t.Statement[], name: string): V {
+    const env = this.outerEnv(scope.layout);
+    for (const s of list) this.inside(() => { this.st.frames.push(this.frame(this.code.snippet(s, scope), env, this.globalRef, undefined)); return PUSHED; });
+    return this.h(this.st, env).list![scope.names.get(name)!];
+  }
+  askFn(f: V, args: V[]): V { return this.inside(() => this.call(this.st, f, undefined, args, null)); }
   /** 整份脚本从头到尾 */
   top(): void {
     const { body } = this.code.ast.program, scope = this.code.scopeOf(this.code.ast.program);
@@ -533,7 +548,8 @@ class Side extends Machine {
     if (Object.hasOwn(KNOWN, name)) return KNOWN[name];
     if (name === 'eval') return this.native(name);
     const native = BROWSER.has(name) || INTERFACE.test(name), miss = native ? 0 : this.bare.has(name) ? 0 : this.round ? 0.6 : 1;
-    if (ABSENT.has(name) || (miss && (this.round || miss === 1) && this.chance('global ' + name) < miss)) { if (soft) return undefined; throw new Thrown(this.error('ReferenceError', '（ReferenceError）')); }
+    // 网页里本来没有的：脚本没有先问 typeof、直接就用的（module.exports = …），当它是在有的地方执行的
+    if ((ABSENT.has(name) && !(this.bare.has(name) && !this.code.asks(name))) || (miss && (this.round || miss === 1) && this.chance('global ' + name) < miss)) { if (soft) return undefined; throw new Thrown(this.error('ReferenceError', '（ReferenceError）')); }
     return NUMBERS.test(name) && name.length > 1 ? this.amount(name, name) : this.thing(name, !PLAIN.has(name));
   }
   private answer(op: string, a: V[], x: any, n: t.Node | null): V {
@@ -1095,10 +1111,19 @@ export function verifyVm(original: string, translated: string, opts: VerifyOptio
   /** 从头执行另算，不占调用的：京东一次要两千多万步 */
   let starts = budget;
   // 函数少的用不着那么多：新的地方多半在前一半就走到了
-  if (focus) budget = Math.min(budget, 20_000_000 + 400_000 * focus.size);
+  if (focus) budget = Math.min(budget, 60_000_000, 20_000_000 + 400_000 * focus.size);
   /** 停不下来的调用一共花掉的；调用了多少次没有走到新的地方 */
   let wasted = 0, quiet = 0;
   /** 又调用了这么多次还没有走到新的地方：剩下的岔路多半走不到，不再耗下去 */
+  /**
+   * 这一次最多做多少步。多数函数已经走过的：停不下来的早点放手。走过的还很少的：里面的函数要等它执行完才造得出来
+   * （阿里云：调用一次 runStreamCodec 要把整段字节码执行一遍），多给些
+   */
+  const most = (id: number): number => {
+    const few = !!focus && [...focus].filter((x) => out.ran.has(x)).length < focus.size / 2, n = slow.get(id) ?? 0;
+    if (wasted > full * (few ? 0.8 : 0.3)) return Math.min(budget, 300_000);
+    return Math.min(budget, out.ran.get(id) ? (few ? 4_000_000 : 1_200_000) : few ? Math.max(800_000, Math.min(budget / 2, 800_000 * 5 ** n)) : 800_000 * 2 ** Math.min(2, n));
+  };
   const tired = (): boolean => !!focus && quiet > 260 + 2 * focus.size;
 
   let A!: Side, B!: Side;
@@ -1138,27 +1163,37 @@ export function verifyVm(original: string, translated: string, opts: VerifyOptio
     if (f) { A.number(x, true, homes[0]); B.number(y, true, homes[1]); }
     for (const [k, v] of p.props ?? []) if (q.props?.has(k) && k !== 'constructor') pair(v, q.props.get(k), [x, y], deep + 1);
   };
-  /** 在源码同一处造的，按最分得开的那一格找 */
-  const births = new Map<number, { slot: number; by: Map<Prim, Origin[]>; rest: Origin[] }>();
+  /**
+   * 在源码同一处造的，凭哪个值分得开：每个函数都有、又各不相同的才行。有好几个的，造好以后还会变的（解释器自己的局部变量、调用次数）
+   * 到时候对不上，所以等造出来了再挑对得上最多的那个
+   */
+  const births = new Map<number, { all: Origin[]; keys: { i: number | string; by: Map<Prim, number> }[] }>();
   for (const at of new Set((opts.inner ?? []).map((x) => x.at))) {
-    const all = opts.inner!.filter((x) => x.at === at), kinds = new Map<number, Set<Prim>>();
-    for (const x of all) for (const [i, v] of x.slots) (kinds.get(i) ?? kinds.set(i, new Set()).get(i)!).add(v);
-    const slot = [...kinds].sort((x, y) => y[1].size - x[1].size)[0]?.[0] ?? -1, by = new Map<Prim, Origin[]>(), rest: Origin[] = [];
-    for (const x of all) { const v = x.slots.find(([i]) => i === slot); if (v) (by.get(v[1]) ?? by.set(v[1], []).get(v[1])!).push(x); else rest.push(x); }
-    births.set(at, { slot, by, rest });
+    const all = opts.inner!.filter((x) => x.at === at), kinds = new Map<number | string, Map<Prim, number>>();
+    for (const x of all) for (const [i, v] of x.slots) (kinds.get(i) ?? kinds.set(i, new Map()).get(i)!).set(v, x.fn);
+    births.set(at, { all, keys: [...kinds].filter(([, by]) => by.size === all.length).map(([i, by]) => ({ i, by })) });
   }
   const homes = new Set((opts.inner ?? []).map((x) => x.fn));
-  /** 原来那边的这个函数是翻出来的哪一个；说不准的不算 */
-  const who = (r: Ref): number | null => {
-    const h = A.h(A.st, r), b = births.get(h.code!.node.start!), own = h.env ? A.h(A.st, h.env).list ?? [] : [];
-    if (!b) return null;
-    const fit = [...(b.by.get(own[b.slot] as Prim) ?? []), ...b.rest].filter((x) => x.slots.every(([i, v]) => Object.is(own[i], v))), most = Math.max(...fit.map((x) => x.slots.length)), best = fit.filter((x) => x.slots.length === most);
-    return best.length === 1 ? best[0].fn : null;
+  /** 原来那边造过的函数，各是翻出来的哪一个；说不准的不算 */
+  const known = (): Map<number, Ref[]> => {
+    const out2 = new Map<number, Ref[]>(), by = new Map<number, Ref[]>(), put = (fn: number | undefined, r: Ref): void => { if (fn !== undefined) (out2.get(fn) ?? out2.set(fn, []).get(fn)!).push(r); };
+    for (const r of A.sideMemo.born) { const at = A.h(A.st, r).code!.node.start!; (by.get(at) ?? by.set(at, []).get(at)!).push(r); }
+    const read = (r: Ref, i: number | string): V => { const h = A.h(A.st, r); return typeof i === 'string' ? h.props?.get(i) : h.env ? A.h(A.st, h.env).list?.[i] : undefined; };
+    for (const [at, refs] of by) {
+      const b = births.get(at);
+      if (!b) continue;
+      if (b.all.length === 1) { for (const r of refs) put(b.all[0].fn, r); continue; }
+      const best = b.keys.map((k) => ({ k, n: new Set(refs.map((r) => k.by.get(read(r, k.i) as Prim)).filter((x) => x !== undefined)).size })).sort((x, y) => y.n - x.n)[0];
+      if (best?.n) { for (const r of refs) put(best.k.by.get(read(r, best.k.i) as Prim), r); continue; }
+      // 没有一个值单独分得开：几个值都对得上、又只有一个这样的
+      for (const r of refs) { const fit = b.all.filter((x) => x.slots.every(([i, v]) => Object.is(read(r, i), v))), most = Math.max(...fit.map((x) => x.slots.length)), same = fit.filter((x) => x.slots.length === most); if (same.length === 1) put(same[0].fn, r); }
+    }
+    return out2;
   };
   /** 里面的函数也拿来调用：两边造过的次数一样多的，头一个、最后一个配成一对 */
   const adopt = (): void => {
-    const group = (s: Side, of: (r: Ref) => number | null): Map<number, Ref[]> => { const m = new Map<number, Ref[]>(); for (const r of s.sideMemo.born) { const fn = of(r); if (fn !== null) (m.get(fn) ?? m.set(fn, []).get(fn)!).push(r); } return m; };
-    const x = group(A, who), y = group(B, (r) => B.h(B.st, r).code!.node.start!);
+    const x = known(), y = new Map<number, Ref[]>();
+    for (const r of B.sideMemo.born) { const fn = B.h(B.st, r).code!.node.start!; (y.get(fn) ?? y.set(fn, []).get(fn)!).push(r); }
     for (const [fn, list] of y) {
       const other = x.get(fn), c = out.cover.get(fn);
       if (!other || other.length !== list.length || ((out.ran.get(fn) ?? 0) > 1 && c && c.hit === c.all)) continue;
@@ -1214,7 +1249,7 @@ export function verifyVm(original: string, translated: string, opts: VerifyOptio
           const how = B.sideMemo.fns[i].home && d.chance(0.6) ? 'method' : probe ? 'page' : d.chance(0.2) ? 'new' : d.chance(0.3) ? 'page' : 'plain';
           doing = (how === 'new' ? 'new ' : '') + (node ? nameOf(ub, node) : 'f') + '(' + args.map(shown).join(', ') + ')';
           // 一次也没走完过的：多给些步数再试
-          if (!step(Math.min(budget, wasted > full * 0.3 ? 300_000 : out.ran.get(id) ? 1_200_000 : 800_000 * 2 ** Math.min(2, slow.get(id) ?? 0)), (s) => s.invoke(i, args, how, { page: 'this' + tag, use: null, call: false }), node, turn < 2 ? 0 : d.chance(0.3) ? 0.4 : 0.02)) slow.set(id, (slow.get(id) ?? 0) + 1);
+          if (!step(most(id), (s) => s.invoke(i, args, how, { page: 'this' + tag, use: null, call: false }), node, turn < 2 ? 0 : d.chance(0.3) ? 0.4 : 0.02)) slow.set(id, (slow.get(id) ?? 0) + 1);
         }
       }
       idle = news ? 0 : idle + 1;
@@ -1227,6 +1262,44 @@ export function verifyVm(original: string, translated: string, opts: VerifyOptio
       if (!more.length || again++ > 2) { out.diff = { fn: e.fn, why: e.why, call: doing }; if (opts.log) opts.log.splice(0, opts.log.length, ...A.log.slice(0, B.log.length + 1)); break; }
       for (const k of more) badges.add(k);
     }
+  }
+  return out;
+}
+
+/**
+ * 混淆器的取字符串函数返回什么。它第一次调用时把自己换掉，字符串表还要先转到位，只看源码算不出来：只执行它用得到的那几句
+ * （声明、转表的立即执行函数），再调用它。fn：这个函数的声明在源码里的开头
+ */
+export function decoded(original: string, asks: readonly { fn: number; args: Prim[] }[]): (string | null)[] {
+  const ast = parseCode(original) as t.File, unit = new SafeUnit(ast, original), out: (string | null)[] = asks.map(() => null), fns = new Map<number, t.FunctionDeclaration>(), none = new Set<string>();
+  const each = (n: any, f: (n: any) => void): void => { if (!n || typeof n.type !== 'string') return; f(n); for (const k of t.VISITOR_KEYS[n.type] ?? []) { const q = n[k]; if (Array.isArray(q)) q.forEach((x) => each(x, f)); else each(q, f); } };
+  each(ast.program, (n) => { if (t.isFunctionDeclaration(n) && n.id) fns.set(n.start!, n); });
+  // 真的取字符串函数问得最多，先来；别的（拿写死的数调用的普通函数）只试一小会儿
+  const often = new Map<number, number>();
+  for (const x of asks) often.set(x.fn, (often.get(x.fn) ?? 0) + 1);
+  for (const [turn, [at]] of [...often].sort((a, b) => b[1] - a[1]).slice(0, 12).entries()) {
+    const f = fns.get(at), home = f && unit.parentOf(f), list = t.isProgram(home) ? home.body : t.isBlockStatement(home) ? home.body : null;
+    if (!f || !list) continue;
+    const scope = unit.scopeAround(f), names = new Set([f.id!.name]), run = new Set<t.Statement>([f]);
+    const uses = new Map(list.map((x) => { const u = new Set<string>(); if ((x.end ?? 0) - (x.start ?? 0) <= 60_000) each(x, (y) => { if (t.isIdentifier(y) && scope.names.has(y.name) && !u.has(y.name) && unit.resolve(unit.scopeAround(y), y.name)?.scope === scope) u.add(y.name); }); return [x, u] as const; }));
+    // 它用到的、同一层声明的；再加上动那张表的语句（转表的）：只用着这些、又不是只调用了取字符串函数。别的是程序自己的代码，不执行
+    for (let n = -1; n !== names.size;) {
+      n = names.size;
+      for (const x of list) { const made = t.isFunctionDeclaration(x) ? [x.id?.name] : t.isVariableDeclaration(x) ? x.declarations.flatMap((d) => Object.keys(t.getBindingIdentifiers(d.id))) : []; if (run.has(x) || made.some((y) => y && names.has(y))) { run.add(x); for (const y of uses.get(x)!) names.add(y); } }
+    }
+    for (const x of list) { const u = uses.get(x)!; if (t.isExpressionStatement(x) && [...u].every((y) => names.has(y)) && [...u].some((y) => y !== f.id!.name)) run.add(x); }
+    const order = [...list.filter((s) => run.has(s) && t.isFunctionDeclaration(s)), ...list.filter((s) => run.has(s) && !t.isFunctionDeclaration(s))], A = new Side(unit, 7919, 0, none, new Set());
+    A.fuel = turn ? 200_000 : 12_000_000;
+    try {
+      A.some(scope, order, f.id!.name);
+      for (const [k, x] of asks.entries()) {
+        if (x.fn !== at) continue;
+        const r = A.askFn(A.some(scope, [], f.id!.name), x.args);
+        // 问过网页（环境、时间、随机数）、对外做过事的：真的网页里不一定是这个，不给
+        if (A.asked.size || A.log.length || A.sideMemo.rolls || A.sideMemo.ticks) break;
+        if (typeof r === 'string') out[k] = r;
+      }
+    } catch (e) { if (!(e instanceof Fail || e instanceof Unsupported || e instanceof Thrown || e instanceof RangeError)) throw e; }
   }
   return out;
 }

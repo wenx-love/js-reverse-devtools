@@ -869,6 +869,18 @@ export class Machine {
     }
   }
 
+  /** 在这一层里走到第 ip 步为止；中途又要停（岔路、返回、抛错）的给 false */
+  upTo(st: State, ip: number): boolean {
+    const depth = st.frames.length;
+    for (;;) {
+      if (this.thrown) { this.thrown = null; return false; }
+      const f = st.top;
+      if (st.frames.length === depth && f.ip === ip) return true;
+      if (st.frames.length < depth || --this.fuel < 0) return false;
+      if (this.step(st, f, f.code.ins[f.ip++])) { this.forget(); return false; }
+    }
+  }
+
   /** 对象多到这个数就回收一次 */
   protected gcAt = 30_000;
   /** 一段长的计算（解压字节码、逐字还原常量表）里造的临时对象：用不到的扔掉 */

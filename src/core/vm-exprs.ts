@@ -738,7 +738,15 @@ class Lowering {
         let at = i;
         for (let j = i + 1; j < b.ops.length; j++) {
           const s = b.ops[j], put = this.adds(s, o), k = put?.k, v = put?.v;
-          if (put && v !== o && (o.op === 'array' ? k === o.a.length || k === String(o.a.length) : (typeof k === 'string' || typeof k === 'number') && String(k) !== '__proto__' && !(o.x.keys as string[]).some((q) => q.replace(/^[gs]et (?=.)/, '') === String(k)))) {
+          // new Array(16) 再一格格填的：还是 undefined 的那一格
+          const slot = put && v !== o && o.op === 'array' && (typeof k === 'number' || (typeof k === 'string' && /^\d+$/.test(k))) ? Number(k) : -1;
+          if (slot >= 0 && slot < o.a.length && o.a[slot] === undefined && Number.isInteger(slot)) {
+            o.a = o.a.map((x, q) => (q === slot ? v : x));
+            put!.done();
+            b.ops.splice(j--, 1);
+            at = j;
+            changed = true;
+          } else if (put && v !== o && (o.op === 'array' ? k === o.a.length || k === String(o.a.length) : (typeof k === 'string' || typeof k === 'number') && String(k) !== '__proto__' && !(o.x.keys as string[]).some((q) => q.replace(/^[gs]et (?=.)/, '') === String(k)))) {
             if (o.op === 'object') o.x = { ...o.x, keys: [...o.x.keys, String(k)] };
             o.a = [...o.a, v];
             put.done();

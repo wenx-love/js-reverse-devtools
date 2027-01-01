@@ -13,7 +13,7 @@
  */
 import * as t from '@babel/types';
 import { Unsupported, type Code, type Layout, type Unit } from './vm-code.js';
-import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, isPrim, type H, type Stop, type V } from './vm-machine.js';
+import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, calc, isPrim, type H, type Stop, type V } from './vm-machine.js';
 import { Outer } from './vm-outer.js';
 import type { Session } from './vm-find.js';
 import type { VmModel } from './vm-types.js';
@@ -324,7 +324,7 @@ export class World {
       // 带进来的值里真用到的：在开头读一次
       if (reads.length) { const ask = asked(l), need = reads.filter((r) => ask.has(r)); for (const r of need) l.need.add(r.x); if (need.length) atEntry(l, need); }
       for (const x of l.inner.values()) if (!('failed' in x)) for (const v of x.need) if (caps.has(v)) l.need.add(v);
-      if (this.depth === 1) { constants(l); unread(l); }
+      if (this.depth === 1) { constants(l); asides(l, this.m); unread(l); }
       this.onLift?.(++this.lifted);
       return l;
     } finally { this.depth--; }
@@ -1061,7 +1061,7 @@ class Lifter {
         if (s.k !== 'fork') throw new Fail(s.k === 'cases' ? '按算不出来的值分发' : '按算不出来的下标取函数');
         this.recorded(s.cond);
         const sure = this.decide(st, s);
-        if (sure !== null) { m.assume(st, s.cond, sure); st.top.ip = sure ? s.yes : s.no; continue; }
+        if (sure !== null) { if (this.odd) this.aside(st, s, !sure, this.odd); m.assume(st, s.cond, sure); st.top.ip = sure ? s.yes : s.no; continue; }
         if (depth > 24) throw new Fail('一条指令里的岔路太多');
         // 解释器辅助代码里的循环，条件算不出来：循环头也要当成一个位置
         const loops = this.loopsAround(s.n);
@@ -1126,7 +1126,7 @@ class Lifter {
           if (s.k === 'ret') throw new Fail('解释器接住异常以后直接返回了');
           if (s.k !== 'fork') throw new Fail('异常送到哪要看算不出来的值', s.n);
           const sure = this.decide(st, s);
-          if (sure !== null) { m.assume(st, s.cond, sure); st.top.ip = sure ? s.yes : s.no; continue; }
+          if (sure !== null) { if (this.odd) this.notes.add(ODD(this.odd.k) + '，没有写进代码'); m.assume(st, s.cond, sure); st.top.ip = sure ? s.yes : s.no; continue; }
           // 接住以后先问一个条件（异常是不是空的）：停在问之前，当成一个位置，从这里起照普通代码走
           const f = st.top;
           f.ip--;
@@ -1144,6 +1144,7 @@ class Lifter {
   /** 条件算不出来，但只有一边是程序真会走的 */
   private decide(st: State, s: Extract<Stop, { k: 'fork' }>): boolean | null {
     let c = s.cond, flip = false;
+    this.odd = null;
     while (c.op === 'un' && c.x === '!' && c.a[0] instanceof Res) { c = c.a[0]; flip = !flip; }
     const yes = (x: boolean): boolean => x !== flip;
     // 程序给的函数是不是虚拟机里的函数：都按普通函数调用写，效果一样
@@ -1157,11 +1158,35 @@ class Lifter {
     // 解释器自己的检查：不是函数就抛 TypeError、没有这个全局变量就抛 ReferenceError——写成调用、读变量，本来就会这样抛
     if (c.op === 'bin' && ['===', '!==', '==', '!='].includes(c.x) && c.a.some((x) => x === 'function') && c.a.some((x) => x instanceof Res && x.op === 'un' && x.x === 'typeof') && test && hasText(test, 'function')) return yes(c.x[0] === '=');
     if (c.op === 'in' && typeof c.a[0] === 'string' && c.a[1] instanceof Res && c.a[1].op === 'globalThis' && throwsNext(s.n, this.w.unit)) { st.sure = [...st.sure, c.a[0]]; return yes(true); }
-    // 干扰：程序的值正好等于解释器源码里写死的一个怪数（5742 === 下标）时多改一格。字节码里没有这件事，不写，说明里写出来
-    if (c.op === 'bin' && ['===', '==', '!==', '!='].includes(c.x) && s.n) { const k = c.a.find((x) => typeof x === 'number' && Math.abs(x) >= 100) as number | undefined; if (k !== undefined && test && hasNumber(test, k)) { this.notes.add('解释器在指令里另外判断「值是不是正好等于 ' + k + '」，是的话多做一点事：这是干扰，没有写进代码'); return yes(c.x[0] === '!'); } }
+    // 干扰：程序的值正好等于解释器源码里写死的一个怪数（5742 === 下标）时多改一格。先当成不等，多做的事另外记下（aside）
+    if (c.op === 'bin' && ['===', '==', '!==', '!='].includes(c.x) && s.n) { const k = c.a.find((x) => typeof x === 'number' && Math.abs(x) >= 100) as number | undefined, key = c.a.find((x) => x instanceof Res) as Res | undefined; if (k !== undefined && key && test && hasNumber(test, k)) { this.odd = { k, key }; return yes(c.x[0] === '!'); } }
     // 进函数时搬参数的循环：按「参数给够了」算
     if (!st.entered) { const q = this.withArgs(st, c); if (q !== null) return yes(q); }
     return null;
+  }
+  /** decide 刚才碰到的：值 key 要是正好等于怪数 k，走的是另一边 */
+  private odd: { k: number; key: Res } | null = null;
+  /**
+   * 正好等于怪数时多做的事：在另一份状态里做一遍，写成一个占位的运算 aside（a：这个值、用到的别的值；x：一步步做什么）。
+   * 值要等整个程序翻完才知道（小红书：设属性时下标是 5742 的，前一格写成相反的值；字节码里真有一处用它），由 asides 换成真的
+   */
+  private aside(st: State, s: Extract<Stop, { k: 'fork' }>, equal: boolean, { k, key }: { k: number; key: Res }): void {
+    const m = this.m, b = st.clone(), from = b.out, save = m.onEffect;
+    let ok = false;
+    m.onEffect = null;
+    try { m.assume(b, s.cond, equal); b.top.ip = equal ? s.yes : s.no; ok = m.upTo(b, equal ? s.no : s.yes); } finally { m.onEffect = save; }
+    const ops: Res[] = [], with_: V[] = [key], made = new Map<V, number>();
+    for (let o = b.out; o && o !== from; o = o.prev) ops.unshift(o.r);
+    const arg = (v: V): AsideArg => {
+      if (v instanceof Ref || typeof v === 'bigint' || (typeof v === 'number' && !Number.isFinite(v))) ok = false;
+      if (!(v instanceof Res)) return v === undefined ? {} : { c: v as AsideArg['c'] };
+      if (made.has(v)) return { t: made.get(v)! };
+      if (!with_.includes(v)) with_.push(v);
+      return { i: with_.indexOf(v) };
+    };
+    const steps = ops.map((r, n): AsideStep => { const a = r.a.map(arg); made.set(r, n); if (!ASIDE.has(r.op)) ok = false; return { op: r.op, x: r.x, a }; });
+    if (!ok || !steps.length) this.notes.add(ODD(k) + '，没有写进代码');
+    else m.emit(st, 'aside', with_, JSON.stringify({ k, steps }), s.n, true);
   }
   /** 按几个参数算；counted：真的数过（参数是一个个搬进作用域的） */
   private args = ARGS;
@@ -1481,31 +1506,66 @@ export function asked(l: Lifted): Set<V> {
   for (const x of l.inner.values()) if (!('failed' in x)) for (const v of x.need) out.add(x.caps.get(v)!);
   return out;
 }
+/** 正好等于怪数时多做的一步：用到的值是写死的 c、第 i 个带进来的、前面第 t 步算出来的；都没有的是 undefined */
+interface AsideArg { c?: string | number | boolean | null; i?: number; t?: number }
+interface AsideStep { op: string; x?: string; a: AsideArg[] }
+const ASIDE = new Set(['bin', 'un', 'num', 'get', 'set']);
+const ODD = (k: number): string => '解释器在指令里另外判断「值是不是正好等于 ' + k + '」，是的话多做一点事';
+/** 整个程序翻完了：值知道的，是怪数就照做，不是就去掉；值还是不知道的也去掉，说明里写清楚会多做什么 */
+function asides(l: Lifted, m: Machine): void {
+  for (const b of l.func.blocks.values()) if (b.ops.some((r) => r.op === 'aside')) b.ops = b.ops.flatMap((r) => {
+    if (r.op !== 'aside') return [r];
+    const { k, steps } = JSON.parse(r.x) as { k: number; steps: AsideStep[] }, key = r.a[0], made: V[] = [], out: Res[] = [];
+    if (key instanceof Res) { l.notes.add(ODD(k) + '（' + told(steps) + '）。有的值算不出来，没有写进代码'); return []; }
+    if (key !== k) return [];
+    for (const s of steps) {
+      const a = s.a.map((x): V => (x.i !== undefined ? r.a[x.i] : x.t !== undefined ? made[x.t] : x.c));
+      if (s.op === 'bin' && a.every(isPrim) && s.x !== 'in' && s.x !== 'instanceof') made.push(calc(s.x!, a[0], a[1]));
+      else if (s.op === 'un' && s.x === '!' && isPrim(a[0])) made.push(!a[0]);
+      else { const q = m.res(s.op, a, s.x); q.pc = r.pc; made.push(q); out.push(q); }
+    }
+    return out;
+  });
+  for (const x of l.inner.values()) if (!('failed' in x)) asides(x, m);
+}
+/** 多做的事，写给人看：甲[值 - 1] = !乙 */
+function told(steps: AsideStep[]): string {
+  const text: string[] = [], shown: string[] = [], names = new Map([['0', '值']]), arg = (x: AsideArg): string => (x.i !== undefined ? '\0' + x.i + '\0' : x.t !== undefined ? text[x.t] : x.c === undefined ? 'undefined' : JSON.stringify(x.c));
+  for (const s of steps) {
+    const a = s.a.map(arg);
+    text.push(s.op === 'bin' ? a[0] + ' ' + s.x + ' ' + a[1] : s.op === 'un' ? s.x + a[0] : s.op === 'get' ? a[0] + '[' + a[1] + ']' : s.op === 'num' ? a[0] : a[0] + '[' + a[1] + '] = ' + a[2]);
+    if (s.op === 'set') shown.push(text[text.length - 1]);
+  }
+  // 按出现的先后叫甲、乙、丙
+  return shown.join('；').replace(/\0(\d+)\0/g, (_, i: string) => { const n = names.get(i) ?? '甲乙丙丁'[names.size - 1] ?? '…'; names.set(i, n); return n; });
+}
 /** 这么长以内的、或者只用一两次的字符串直接写；很长又到处用的留着名字 */
 const SHOW = 200;
-const INERT = new Set(['arg', 'this', 'arguments', 'arglen', 'restargs', 'builtin', 'globalThis', 'array', 'object', 'regex', 'closure', 'getv', 'setv', 'typeofglob']);
+const INERT = new Set(['arg', 'this', 'arguments', 'arglen', 'restargs', 'builtin', 'globalThis', 'array', 'object', 'regex', 'closure', 'getv', 'setv', 'typeofglob', 'newscope']);
 /** 做的时候不会跑到别的代码里去，也不会抛错 */
 const inert = (r: Res): boolean => INERT.has(r.op) || (r.op === 'un' && (r.x === '!' || r.x === 'typeof')) || (r.op === 'bin' && (r.x === '===' || r.x === '!=='));
 /**
  * 只赋过一次值、值是写死的字符串或数的变量（盐、密钥、字母表）：用到的地方直接写值。
  * 读到的得一定是这个值，不能是 undefined：在声明它的那个函数里赋值；那个函数自己读它都在赋值以后；
  * 读它的那些函数不会在赋值以前就跑：没有给出去过（调用、传参、存到外面、返回，或者被另一个给出去的函数用到），
- * 或者给出去以后到赋值为止没有跑过别的代码
+ * 或者给出去以后到赋值为止没有跑过别的代码。赋值以前的初值（给参数的、undefined）没人看得到，不算。
+ * 从来没有赋过值的变量：读到的就是 undefined
  */
 function constants(root: Lifted): void {
   type At = { b: number; i: number };
-  const all: Lifted[] = [], writes = new Map<Var, number>(), reads = new Map<Var, Res[]>(), held = new Set<Var>();
+  const all: Lifted[] = [], writes = new Map<Var, Res[]>(), reads = new Map<Var, Res[]>(), held = new Set<Var>(), given = new Set<Var>();
   // 每个函数（连里面的）读到哪些变量、带进去哪些值；里面有翻不出来的：不知道它读写什么
   const sees = new Map<Lifted, Set<Var | Res>>(), dark = new Set<Lifted>();
   const edges = (b: LBlock): Edge[] => (b.end.k === 'goto' ? [b.end.to] : b.end.k === 'if' ? [b.end.yes, b.end.no] : []);
   const go = (l: Lifted): Set<Var | Res> => {
     const seen = new Set<Var | Res>(l.caps.values());
     all.push(l);
-    for (const v of l.params.values()) held.add(v);
+    for (const v of l.params.values()) (l.aliased ? held : given).add(v);
     for (const r of l.caps.values()) if (r.op === 'getv') held.add(r.x);
+    for (const v of l.caps.keys()) held.add(v);
     for (const b of l.func.blocks.values()) {
       if (b.exc) held.add(b.exc);
-      for (const r of b.ops) if (r.op === 'setv') writes.set(r.x, (writes.get(r.x) ?? 0) + 1); else if (r.op === 'getv') { seen.add(r.x); const q = reads.get(r.x); if (q) q.push(r); else reads.set(r.x, [r]); }
+      for (const r of b.ops) if (r.op === 'setv' || r.op === 'getv') { const m = r.op === 'setv' ? writes : reads, q = m.get(r.x); if (q) q.push(r); else m.set(r.x, [r]); if (r.op === 'getv') seen.add(r.x); }
       for (const e of edges(b)) for (const m of e.moves) held.add(m.to);
     }
     for (const x of l.inner.values()) { if ('failed' in x) { dark.add(l); continue; } for (const v of go(x)) seen.add(v); if (dark.has(x)) dark.add(l); }
@@ -1513,13 +1573,34 @@ function constants(root: Lifted): void {
     return seen;
   };
   go(root);
-  const value = new Map<Res, Prim0>();
+  const value = new Map<Res, Prim0>(), gone = new Set<Res>(), owned = (l: Lifted): Set<Var> => new Set([...l.own, ...[...l.tables].flatMap((t) => [...t.values()])]);
+  for (const l of all) if (!dark.has(l)) for (const x of owned(l)) if (x.own && !held.has(x) && !given.has(x) && !writes.has(x)) for (const r of reads.get(x) ?? []) value.set(r, undefined);
+  const real = (v: V): V => (v instanceof Res && value.has(v) ? value.get(v)! : v);
   for (const l of all) {
     if (dark.has(l)) continue;
-    const blocks = l.func.blocks, own = new Set<Var>([...l.own, ...[...l.tables].flatMap((t) => [...t.values()])]);
+    const blocks = l.func.blocks, own = owned(l), at = new Map<Res, At>();
+    for (const b of blocks.values()) b.ops.forEach((r, i) => { if (r.op === 'setv') at.set(r, { b: b.id, i }); });
+    // 同一块里刚放进去的（寄存器式的先放进寄存器，再存进变量）。只有这个函数自己写的变量：中间调用别的函数也不会变
+    for (const b of blocks.values()) {
+      const now = new Map<Var, Prim0>();
+      for (const r of b.ops) {
+        if (r.op === 'getv') { if (now.has(r.x)) value.set(r, now.get(r.x)); continue; }
+        if (r.op !== 'setv') continue;
+        const v = real(r.a[0]);
+        if (isPrim(v) && r.x.own && own.has(r.x) && writes.get(r.x)!.every((w) => at.has(w))) now.set(r.x, v); else now.delete(r.x);
+      }
+    }
+    // 一进来先放 undefined 的：本来就是
+    const entry = blocks.get(l.func.entry)!, seen = new Set<Var>();
+    if (!l.cyclic.has(entry.id)) for (const r of entry.ops) {
+      if (!inert(r)) break;
+      if (r.op !== 'setv') continue;
+      if (real(r.a[0]) === undefined && r.x.own && own.has(r.x) && !held.has(r.x) && !given.has(r.x) && !seen.has(r.x)) gone.add(r);
+      seen.add(r.x);
+    }
     const mine = [...blocks.values()].flatMap((b) => (l.cyclic.has(b.id) ? [] : b.ops.flatMap((r, i) => {
-      const v = r.a[0], x = r.x as Var;
-      return r.op === 'setv' && x.own && own.has(x) && !held.has(x) && writes.get(x) === 1 && (typeof v === 'string' || typeof v === 'number') && !(typeof v === 'string' && v.length > SHOW && (reads.get(x)?.length ?? 0) > 2) ? [{ x, v, b: b.id, i }] : [];
+      const v = real(r.a[0]), x = r.x as Var;
+      return r.op === 'setv' && x.own && own.has(x) && !held.has(x) && writes.get(x)!.every((w) => w === r || (real(w.a[0]) === undefined && at.has(w))) && (typeof v === 'string' || typeof v === 'number') && !(typeof v === 'string' && v.length > SHOW && (reads.get(x)?.length ?? 0) > 2) ? [{ x, v, b: b.id, i }] : [];
     })));
     if (!mine.length) continue;
     // 里面的函数放在哪个变量里；直接用到它们的地方；读变量的地方。i 是 Infinity：这一块走完的时候
@@ -1550,6 +1631,8 @@ function constants(root: Lifted): void {
     };
     for (const { x, v, b, i } of mine) {
       const late = (at: At): boolean => (at.b === b ? at.i > i : over(2 * b + 1, 2 * at.b));
+      // 别的赋值都是装初值的：走过这里以后不会再来
+      if (!writes.get(x)!.every((w) => { const q = at.get(w)!; return (q.b === b && q.i <= i) || (q.b !== b && !reach(b).has(q.b)); })) continue;
       if (!(asks.get(x) ?? []).every(late)) continue;
       // 赋值以前会跑到别处去的地方（调用、读写对象、提前返回）；给出去以后还会走到那里的才算
       const away = loud.filter((at) => !late(at)), early = (at: At): boolean => !late(at) && away.some((q) => (q.b === at.b && q.i >= at.i) || reach(at.b).has(q.b));
@@ -1564,10 +1647,8 @@ function constants(root: Lifted): void {
       for (const g of reads.get(x) ?? []) value.set(g, v);
     }
   }
-  if (!value.size) return;
-  const real = (v: V): V => (v instanceof Res && value.has(v) ? value.get(v)! : v);
   for (const l of all) for (const b of l.func.blocks.values()) {
-    b.ops = b.ops.filter((r) => !value.has(r));
+    b.ops = b.ops.filter((r) => !value.has(r) && !gone.has(r));
     for (const r of b.ops) for (let i = 0; i < r.a.length; i++) r.a[i] = real(r.a[i]);
     if (b.end.k === 'if') b.end.cond = real(b.end.cond); else if (b.end.k !== 'goto') b.end.v = real(b.end.v);
     for (const e of edges(b)) for (const m of e.moves) m.v = real(m.v);
