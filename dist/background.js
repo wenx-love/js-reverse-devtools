@@ -1073,7 +1073,7 @@ function ownReturns(src, body, end) {
   const returns = [], loops = [];
   const parens = [], braces = [];
   let pair = { open: -1, close: -1 }, inside = 0, value = null;
-  let ended = { close: -1, guard: -1 }, each = { close: -1, of: -1 };
+  let ended = { close: -1, guard: -1 }, each2 = { close: -1, of: -1 };
   const bare = [];
   const mute = (from) => {
     for (let i = from; i < returns.length; i++) returns[i].mute = true;
@@ -1096,7 +1096,7 @@ function ownReturns(src, body, end) {
       const word = inside || !loops.length ? -1 : loops[loops.length - 1] - body;
       if (word >= 0 && EACH_HEAD.test(code.slice(word, open2)) && eachOf(code.slice(open2 + 1, k))) {
         over(word);
-        each = { close: k, of: returns.length };
+        each2 = { close: k, of: returns.length };
         if (!/^\s*\{/.test(code.slice(k + 1, k + 400))) bare.push([body + word, body + statementEnd(code, k + 1)]);
       }
     } else if (c === "{") {
@@ -1112,7 +1112,7 @@ function ownReturns(src, body, end) {
           over(at);
           b.guard = returns.length;
         } else if (word && blank(ended.close, at)) b.guard = ended.guard;
-        else if (p === each.close) b.of = each.of;
+        else if (p === each2.close) b.of = each2.of;
       }
     } else if (c === "}") {
       const b = braces.pop();
@@ -1472,7 +1472,7 @@ const CALL_MS = 1500;
 const ARM_LANES = 6;
 const scriptKeyOf = (p) => p.url || (p.hash ? "h:" + p.hash : "s:" + p.scriptId);
 const scriptNameOf = (p) => p.url ? p.url.split(/[?#]/)[0].split("/").pop() || p.url : "eval 生成的脚本";
-const GROUP = "ob-recover-call-record";
+const GROUP$1 = "ob-recover-call-record";
 const PAUSE_GUARD_MS = 2500;
 const CHAIN_MAX_MS = PAUSE_GUARD_MS + 500;
 const WRAP_UP_MS = 500;
@@ -1972,7 +1972,7 @@ class CallRecorder {
    * chameleon 换掉了 XMLHttpRequest.open，hexin-v 是在换上去的函数里设的：发请求时调用栈上没有它，面板按这里给的位置去找
    */
   async hooksNow() {
-    const group = GROUP + "-hooks-" + ++this.groupNo;
+    const group = GROUP$1 + "-hooks-" + ++this.groupNo;
     const list = [];
     try {
       for (const name of HOOKABLE) {
@@ -2042,7 +2042,7 @@ class CallRecorder {
   /** 在一帧里只读地求一个表达式；抛了异常、有副作用、求不了给 null */
   async evalOne(callFrameId, expression, gen) {
     try {
-      const r = await this.read(gen, "Debugger.evaluateOnCallFrame", { callFrameId, expression, throwOnSideEffect: true, silent: true, objectGroup: GROUP, timeout: EVAL_TIMEOUT_MS });
+      const r = await this.read(gen, "Debugger.evaluateOnCallFrame", { callFrameId, expression, throwOnSideEffect: true, silent: true, objectGroup: GROUP$1, timeout: EVAL_TIMEOUT_MS });
       return r?.exceptionDetails ? null : r?.result ?? null;
     } catch {
       return null;
@@ -2397,7 +2397,7 @@ class CallRecorder {
   }
   async armWatches(callFrameId) {
     const doc = this.docs;
-    const group = GROUP + "-watch-" + ++this.groupNo;
+    const group = GROUP$1 + "-watch-" + ++this.groupNo;
     this.watchGroups.push(group);
     return Promise.all(this.watches.map(async (w, i) => {
       const exprs = [WATCH_EXPR[w.what]];
@@ -3297,7 +3297,7 @@ class CallRecorder {
    */
   releaseGroup(gen) {
     if (gen !== this.pauseGen) return;
-    void this.send("Runtime.releaseObjectGroup", { objectGroup: GROUP }).catch(() => void 0);
+    void this.send("Runtime.releaseObjectGroup", { objectGroup: GROUP$1 }).catch(() => void 0);
   }
   /**
    * 读值的队列里的一项最多等 CHAIN_MAX_MS：卡住的那一次不挡住后面的暂停（它自己到时也会被放行，见 rescue）。到时还没答复的读取都不再等（见 read），它马上收尾，
@@ -4386,7 +4386,7 @@ class CallRecorder {
     const scopes = Array.isArray(frame?.scopeChain) ? frame.scopeChain : [];
     const s = this.textNow(String(frame?.functionLocation?.scriptId ?? ""));
     const plain = !!s && scopes.some((x) => x?.type === "local") && !scopes.some((x) => x?.type === "with") && ownArguments(s.src, scriptOffset(s, frame.functionLocation));
-    const argsAsked = !frame?.callFrameId ? null : this.read(gen, "Debugger.evaluateOnCallFrame", plain ? { callFrameId: frame.callFrameId, expression: "arguments", silent: true, objectGroup: GROUP, timeout: EVAL_TIMEOUT_MS } : { callFrameId: frame.callFrameId, expression: readFn(ARGS_STRINGS), returnByValue: true, throwOnSideEffect: true, silent: true, timeout: EVAL_TIMEOUT_MS }).catch(() => null);
+    const argsAsked = !frame?.callFrameId ? null : this.read(gen, "Debugger.evaluateOnCallFrame", plain ? { callFrameId: frame.callFrameId, expression: "arguments", silent: true, objectGroup: GROUP$1, timeout: EVAL_TIMEOUT_MS } : { callFrameId: frame.callFrameId, expression: readFn(ARGS_STRINGS), returnByValue: true, throwOnSideEffect: true, silent: true, timeout: EVAL_TIMEOUT_MS }).catch(() => null);
     const steps = [];
     const lists = [];
     for (const sc of (frame?.scopeChain ?? []).filter((s2) => s2.type === "local" || s2.type === "block").slice(0, 2)) {
@@ -4865,9 +4865,9 @@ class CallRecorder {
           n--;
         }
       }
-      const each = all && left.length === n;
-      for (let k = 0; k < n && left.length; k++) under.push(each ? [left[k].seq] : [...left.map((r) => r.seq), ...all ? [] : [0]]);
-      if (!each && n === 1 && left.length && !left.some((r) => this.lazyRows.has(r))) ask.push({ index, frame: stack[on.find((k) => !known.has(k))], rows: left, at: under.length - 1, lost });
+      const each2 = all && left.length === n;
+      for (let k = 0; k < n && left.length; k++) under.push(each2 ? [left[k].seq] : [...left.map((r) => r.seq), ...all ? [] : [0]]);
+      if (!each2 && n === 1 && left.length && !left.some((r) => this.lazyRows.has(r))) ask.push({ index, frame: stack[on.find((k) => !known.has(k))], rows: left, at: under.length - 1, lost });
     }
     return under.length ? { under } : {};
   }
@@ -5600,7 +5600,7 @@ class CallRecorder {
     const exprs = p.resolve.slice(0, RESOLVE_MAX), doc = this.docs;
     const got = await Promise.all(exprs.map(async (expr) => {
       try {
-        const r = await this.read(gen, "Debugger.evaluateOnCallFrame", { callFrameId: top.callFrameId, expression: expr, throwOnSideEffect: true, silent: true, objectGroup: GROUP, timeout: EVAL_TIMEOUT_MS });
+        const r = await this.read(gen, "Debugger.evaluateOnCallFrame", { callFrameId: top.callFrameId, expression: expr, throwOnSideEffect: true, silent: true, objectGroup: GROUP$1, timeout: EVAL_TIMEOUT_MS });
         let o = r?.result;
         if (r?.exceptionDetails || !o) return null;
         for (let hop = 0; hop < 3 && o?.type === "function" && o.objectId; hop++) {
@@ -5853,7 +5853,7 @@ class CallRecorder {
     await removed;
     for (const sid of stale) if (this.wasmLive.has(sid)) await this.leftovers.sweep(this.send, sid);
     await this.setCache(false);
-    void this.send("Runtime.releaseObjectGroup", { objectGroup: GROUP }).catch(() => void 0);
+    void this.send("Runtime.releaseObjectGroup", { objectGroup: GROUP$1 }).catch(() => void 0);
     this.dropWatchGroups();
     if (this.heapVia === "on") {
       this.heapVia = void 0;
@@ -8459,9 +8459,9 @@ class ManualCapture {
     if (!listed) return { error: "读不到 Function.prototype" };
     timing.reused = listed.reused;
     lap("query");
-    let failed;
+    let failed2;
     try {
-      failed = await search(listed.objectId);
+      failed2 = await search(listed.objectId);
     } catch (e) {
       if (!listed.reused) throw e;
       for (const l of found) l.length = 0;
@@ -8469,9 +8469,9 @@ class ManualCapture {
       if (!listed) return { error: "读不到 Function.prototype" };
       timing.reused = false;
       lap("query");
-      failed = await search(listed.objectId);
+      failed2 = await search(listed.objectId);
     }
-    if (failed) return { error: failed };
+    if (failed2) return { error: failed2 };
     lap("filter");
     const live = /* @__PURE__ */ new Map();
     for (let i = 0; i < targets.length; i++) {
@@ -9372,6 +9372,295 @@ class VmTracer {
     this.wasmOpen = [];
     this.flush();
     this.hooks.emit({ kind: "vm-trace-stopped", reason, total: this.seq, skipped: this.skipped });
+  }
+}
+const VM_READ_LIMITS = { nodes: 4e6, depth: 14, chars: 2e7 };
+const each = (k) => `x=v[${k}];t=typeof x;
+      if(t==="number"){if(x-x!==0||x===0&&1/x<0){m[w++]=q;m[w++]=${k};m[w++]="n";m[w++]=x===0?"-0":""+x}}
+      else if(t==="string")C+=x.length;
+      else if(t==="object"){if(x!==null){Q[n]=x;U[n]=q;Y[n]=${k};n++}}
+      else if(t!=="boolean"){
+        m[w++]=q;m[w++]=${k};
+        if(t==="undefined"){m[w++]="u";m[w++]=0}
+        else if(t==="function"){if(${k}==="toJSON")return null;m[w++]="function";m[w++]=typeof x.name==="string"?x.name:""}
+        else if(t==="bigint"){m[w++]="g";m[w++]=""+x;e[z++]=q;e[z++]=${k}}
+        else{m[w++]="symbol";m[w++]=String(x).slice(7,-1)}
+      }`;
+const fast = (l) => `function(V){
+  var J=JSON.stringify,O=Object,A=Array,H=O.prototype,L=A.prototype.slice,k;
+  if(H.toJSON!==undefined||A.prototype.toJSON!==undefined)return null;
+  for(k in H)return null;
+  var Q=[[V]],U=[-1],Y=[0],q=0,n=1,level=1,depth=-1,N=0,C=0,m=[],w=0,e=[],z=0,AC=A,OC=O,cp=[],v,x,t,i,c,a,h,arr,ks;
+  while(q<n){
+    if(q===level){level=n;if(++depth>${l.depth})return null}
+    v=Q[q];c=v.constructor;arr=c===A||c===AC;ks=null;
+    if(!arr&&c!==O&&c!==OC&&c!==undefined){
+      if(A.isArray(v)){arr=true;AC=c}
+      else{
+        h=O.getPrototypeOf(v);
+        if(h===null||O.getPrototypeOf(h)===null){if(h!==null&&h.constructor===c)OC=c}
+        else{
+          t=typeof c==="function"&&typeof c.name==="string"?c.name:"Object";
+          m[w++]=U[q];m[w++]=Y[q];
+          if(ArrayBuffer.isView(v)&&v.length!==undefined){
+            x=L.call(v);N+=x.length;
+            if(typeof x[0]==="bigint")for(i=0;i<x.length;i++)x[i]=""+x[i];
+            m[w++]="t";m[w++]=[t,x];
+          }else if(typeof c!=="function"||v.toJSON!==undefined||/\\{\\s*\\[native code\\]\\s*\\}\\s*$/.test(Function.prototype.toString.call(c))){m[w++]="object";m[w++]=t}
+          else{m[w++]="i";m[w++]=t;ks=O.keys(v)}
+          if(ks===null){e[z++]=U[q];e[z++]=Y[q];q++;continue}
+        }
+      }
+    }
+    if(arr){
+      a=v.length;N+=a;
+      if(N>${l.nodes})return null;
+      for(i=0;i<a;i++){${each("i")}}
+    }else{
+      if(ks===null){ks=[];i=0;for(h in v)ks[i++]=h}
+      for(i=0;i<ks.length;i++){k=ks[i];N++;${each("k")}}
+    }
+    if(N>${l.nodes}||C>${l.chars})return null;
+    q++;
+  }
+  if(z){
+    for(i=0;i<z;i+=2)for(a=e[i];a>=0&&cp[a]===undefined;a=U[a]){v=Q[a];if(A.isArray(v))x=L.call(v);else{x=O.create(null);ks=O.keys(v);for(c=0;c<ks.length;c++)x[ks[c]]=v[ks[c]]}cp[a]=x}
+    for(a=n-1;a>0;a--)if(cp[a]!==undefined)cp[U[a]][Y[a]]=cp[a];
+    for(i=0;i<z;i+=2)cp[e[i]][e[i+1]]=null;
+  }
+  x='{"v":'+J(z?cp[0]:Q[0])+(w?',"m":'+J([U,Y,m]):"")+"}";
+  return{s:/[^ -~]/.test(x)?"e"+escape(x):"j"+x};
+}`;
+const careful = (l, walk) => `function(V){
+var N=0,C=0,M=new Map(),J=JSON.stringify,O=Object,A=Array.prototype.slice,G=Function.prototype.toString;
+function D(o,k){return O.getOwnPropertyDescriptor(o,k)}
+function K(r){C+=r.length;return r}
+function S(v){var r=J(v);return K(/[^ -~]/.test(r)?T("e",'"'+escape(v)+'"'):r)}
+function T(k,v){return'{"$":"'+k+'"'+(v===undefined?"":',"v":'+v)+"}"}
+function B(h){var x=h&&D(h,"constructor"),f=x&&typeof x.value==="function"?x.value:null,n=f&&D(f,"name");return[n&&typeof n.value==="string"?n.value:"Object",!!f&&/\\{\\s*\\[native code\\]\\s*\\}\\s*$/.test(G.call(f))]}
+function P(o,k,p,d){var y=D(o,k);return y?"value"in y?W(y.value,p,d):T("getter"):T("u")}
+function W(v,p,d){
+  var f;N++;
+  switch(typeof v){
+    case"number":return v===0?1/v<0?T("n",'"-0"'):"0":v-v===0?String(v):T("n",'"'+v+'"');
+    case"string":return S(v);
+    case"boolean":return String(v);
+    case"undefined":return T("u");
+    case"bigint":return T("g",'"'+v+'"');
+    case"symbol":return T("symbol",S(String(v).slice(7,-1)));
+    case"function":f=D(v,"name");return T("function",S(f&&typeof f.value==="string"?f.value:""));
+  }
+  if(v===null)return"null";
+  if(M.has(v))return T("ref",S(M.get(v)));
+  if(d>${l.depth}||N>${walk}||C>${l.chars})return T("cut");
+  var i,n,o,c,h=O.getPrototypeOf(v),plain,has=0;
+  if(ArrayBuffer.isView(v)){
+    c=B(h)[0];
+    if(v.length===undefined)return T("object","["+S(c)+"]");
+    if(v.length>${l.nodes})return T("cut");
+    o=A.call(v);
+    if(typeof o[0]==="bigint")for(i=0;i<o.length;i++)o[i]=String(o[i]);
+    return T("t","["+S(c)+","+K(J(o))+"]");
+  }
+  if(Array.isArray(v)){
+    n=v.length;
+    if(n>${l.nodes})return T("cut");
+    for(i=0;i<n;i++){o=v[i];if(typeof o!=="number"||o!==(o|0)||(o===0&&1/o<0))break}
+    if(i===n)return K(J(v));
+    if(n>${walk}-N)return T("cut");
+    M.set(v,p);
+    o=[];
+    for(i=0;i<n;i++)o.push(P(v,i,p+"["+i+"]",d+1));
+    M.delete(v);
+    return"["+o.join(",")+"]";
+  }
+  c=B(h);plain=h===null||(c[0]==="Object"&&O.getPrototypeOf(h)===null);
+  if(!plain&&c[1])return T("object","["+S(c[0])+"]");
+  M.set(v,p);
+  n=O.keys(v);o=[];
+  for(i=0;i<n.length;i++){f=n[i];if(f==="$"||/[^ -~]/.test(f))has=1;o.push(S(f),P(v,f,p+(/^[A-Za-z_$][\\w$]*$/.test(f)?"."+f:"["+J(f)+"]"),d+1))}
+  M.delete(v);
+  if(has)o=T("p","["+o.join(",")+"]");
+  else{for(n=[],i=0;i<o.length;i+=2)n.push(o[i]+":"+o[i+1]);o="{"+n.join(",")+"}"}
+  return plain?o:T("object","["+S(c[0])+","+o+"]");
+}
+return{s:"c"+W(V,"",0)}}`;
+const WALK_PER_MS = 10;
+function writer(limits, maxMs, only) {
+  const slow = careful(limits, Math.max(200, Math.min(limits.nodes, maxMs * WALK_PER_MS)));
+  return only ? slow : "function(V){return(" + fast(limits) + ")(V)||(" + slow + ")(V)}";
+}
+function snapshotExpression(expr, limits = VM_READ_LIMITS, maxMs = 3e3, only = false) {
+  return "(function(F){return(" + writer(limits, maxMs, only) + ")(F())})(()=>(" + expr + "\n))";
+}
+const scopeSnapshotFn = (limits = VM_READ_LIMITS, maxMs = 3e3, only = false) => "function(k){return(" + writer(limits, maxMs, only) + ")(this[k])}";
+const HAS_FN = "function(k){return Object.prototype.hasOwnProperty.call(this,k)}";
+const SIZE_FN = "function(){return this.s.length}";
+const CHUNK_FN = "function(i,n){return this.s.slice(i,i+n)}";
+const GROUP = "ob-recover-vm-read";
+const CHUNK = 1e6;
+const failed = (reason) => ({ ok: false, reason, pausedMs: 0, items: {} });
+const whyOf = (e) => String(e?.message ?? e).slice(0, 200);
+const thrownIn = (r) => String(r?.exceptionDetails?.exception?.description ?? r?.exceptionDetails?.text ?? "读不到").split("\n")[0].slice(0, 200);
+class VmReader {
+  constructor(send, hooks2) {
+    this.send = send;
+    this.hooks = hooks2;
+  }
+  job = null;
+  isActive() {
+    return this.job !== null;
+  }
+  async read(plan) {
+    if (this.job) return failed("上一次读取还没有结束");
+    let done;
+    const result = new Promise((r) => {
+      done = r;
+    });
+    const job = { plan, bp: null, done, timer: null, hit: false, lasting: false };
+    this.job = job;
+    try {
+      const { scriptId, ...pos } = plan.at, hash = this.hooks.hash?.(scriptId), when = plan.condition ? { condition: plan.condition } : {};
+      let r = hash ? await this.send("Debugger.setBreakpointByUrl", { scriptHash: hash, ...pos, ...when }) : null;
+      if (r && !r.locations?.length) {
+        if (r.breakpointId) await this.drop(r.breakpointId);
+        r = null;
+      }
+      job.lasting = !!r;
+      r ??= await this.send("Debugger.setBreakpoint", { location: plan.at, ...when });
+      if (this.job !== job) {
+        if (r?.breakpointId) await this.drop(r.breakpointId);
+        return result;
+      }
+      if (!r?.breakpointId) {
+        this.finish(failed("取指语句上设不了断点"));
+        return result;
+      }
+      job.bp = r.breakpointId;
+      job.timer = setTimeout(() => {
+        void this.cancel("等了 " + Math.round(plan.maxMs / 1e3) + " 秒，没有执行到取指语句");
+      }, plan.maxMs);
+    } catch (e) {
+      if (this.job === job) this.finish(failed(/already exists/.test(whyOf(e)) ? "取指语句上已经有一个断点了，去掉它再读" : "取指语句上设不了断点：" + whyOf(e)));
+    }
+    return result;
+  }
+  /** 返回 true：这次暂停是读取用的，已处理（不交给面板） */
+  onPaused(params) {
+    const job = this.job, hits = Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints : [];
+    if (!job?.bp || !hits.includes(job.bp)) return false;
+    const users = hits.some((h) => h !== job.bp);
+    if (!job.hit) {
+      job.hit = true;
+      void this.take(job, params, users);
+    } else if (!users) this.resume(params);
+    return !users;
+  }
+  resume(params) {
+    return this.hooks.quiet("Debugger.resume", params?.obStop).catch(() => void 0);
+  }
+  async take(job, params, users) {
+    const now = this.hooks.now ?? (() => performance.now()), t0 = now(), { plan } = job, top = params.callFrames?.[0];
+    if (job.timer) {
+      clearTimeout(job.timer);
+      job.timer = null;
+    }
+    const items = {}, held = [];
+    for (const item of plan.items) {
+      const spent = now() - t0;
+      if (this.job !== job) break;
+      if (spent > plan.maxPauseMs) {
+        items[item.key] = { error: "页面已经停了 " + Math.round(spent) + " 毫秒，这一项没有读" };
+        continue;
+      }
+      try {
+        let r = await this.snapshot(top, item, plan, plan.maxPauseMs - spent, false);
+        if (/side-effect/.test(r?.exceptionDetails ? thrownIn(r) : "")) r = await this.snapshot(top, item, plan, plan.maxPauseMs - (now() - t0), true);
+        if (r?.exceptionDetails || !r?.result?.objectId) items[item.key] = { error: thrownIn(r) };
+        else held.push([item.key, r.result.objectId]);
+      } catch (e) {
+        items[item.key] = { error: whyOf(e) };
+      }
+    }
+    const bp = job.bp;
+    job.bp = null;
+    if (bp) await this.drop(bp);
+    if (!users) await this.resume(params);
+    const pausedMs = Math.round(now() - t0);
+    for (const [key, objectId] of held) {
+      if (this.job !== job) break;
+      try {
+        items[key] = { text: await this.fetch(objectId) };
+      } catch (e) {
+        items[key] = { error: "取快照时断了：" + whyOf(e) };
+      }
+    }
+    try {
+      await this.send("Runtime.releaseObjectGroup", { objectGroup: GROUP });
+    } catch {
+    }
+    if (this.job !== job) return;
+    const bad = plan.items.filter((i) => !i.extra && items[i.key]?.error !== void 0);
+    this.finish({ ok: bad.length === 0, ...bad.length ? { reason: bad.map((i) => i.key.split("@")[0] + "：" + items[i.key].error).join("；") } : {}, pausedMs, items });
+  }
+  /** 抄一样东西，只拿到临时对象的编号 */
+  async snapshot(top, item, plan, leftMs, only) {
+    const limits = plan.limits ?? VM_READ_LIMITS, readOnly = { objectGroup: GROUP, returnByValue: false, throwOnSideEffect: true, silent: true };
+    if ("expr" in item) return this.send("Debugger.evaluateOnCallFrame", { callFrameId: top?.callFrameId, expression: snapshotExpression(item.expr, limits, leftMs, only), ...readOnly });
+    let seen = 0;
+    for (const scope of top?.scopeChain ?? []) {
+      const objectId = scope?.object?.objectId;
+      if (!objectId) continue;
+      const has = await this.send("Runtime.callFunctionOn", { objectId, functionDeclaration: HAS_FN, arguments: [{ value: item.name }], returnByValue: true, throwOnSideEffect: true, silent: true });
+      if (has?.result?.value !== true) continue;
+      if (seen++ === item.skip) return this.send("Runtime.callFunctionOn", { objectId, functionDeclaration: scopeSnapshotFn(limits, leftMs, only), arguments: [{ value: item.name }], ...readOnly });
+    }
+    throw new Error("没找到：作用域链上有 " + seen + " 个 " + item.name + "，要的是第 " + (item.skip + 1) + " 个");
+  }
+  /** 把快照分段取走 */
+  async fetch(objectId) {
+    const call = async (functionDeclaration, ...args) => {
+      const r = await this.send("Runtime.callFunctionOn", { objectId, functionDeclaration, arguments: args.map((value) => ({ value })), returnByValue: true, throwOnSideEffect: true, silent: true });
+      if (r?.exceptionDetails) throw new Error(thrownIn(r));
+      return r?.result?.value;
+    };
+    const size = await call(SIZE_FN), parts = [];
+    for (let at = 0; at < size; ) {
+      const part = await call(CHUNK_FN, at, CHUNK);
+      if (typeof part !== "string" || !part) throw new Error("取到第 " + at + " 个字符以后没有了");
+      parts.push(part);
+      at += part.length;
+    }
+    return parts.join("");
+  }
+  /** 用户取消、面板关了、时间到了 */
+  async cancel(reason) {
+    const job = this.job;
+    if (!job) return;
+    const bp = job.hit ? null : job.bp;
+    this.finish(failed(reason));
+    if (bp) await this.drop(bp);
+  }
+  /** 网页刷新了：按内容设的断点还在，接着等；按编号设的没用了 */
+  reloaded(reason) {
+    if (!this.job?.lasting || this.job.hit) this.reset(reason);
+  }
+  /** 调试器断开、所在的 Worker 没了：断点跟着没了，不用撤 */
+  reset(reason) {
+    if (this.job) this.finish(failed(reason));
+  }
+  async drop(breakpointId) {
+    try {
+      await this.send("Debugger.removeBreakpoint", { breakpointId });
+    } catch {
+    }
+  }
+  finish(r) {
+    const job = this.job;
+    if (!job) return;
+    if (job.timer) clearTimeout(job.timer);
+    this.job = null;
+    job.done(r);
   }
 }
 const SEQ_STEP = 1e9;
@@ -10292,6 +10581,14 @@ function getOrCreateTracer(tabId) {
   }
   return vt;
 }
+const vmReaders = /* @__PURE__ */ new Map();
+const VM_READ_TIMEOUT_MS = 3e4;
+function newVmReader(tabId, scriptId) {
+  const sid = sidOf(tabId, scriptId) ?? "";
+  const reader = new VmReader((method, params) => sendCommand(tabId, method, params, VM_READ_TIMEOUT_MS, sid), { quiet: (method, stop) => sendQuiet(tabId, method, stop), hash: (id) => scriptHash(tabId, id) });
+  vmReaders.set(tabId, { reader, sid });
+  return reader;
+}
 const callRecorders = /* @__PURE__ */ new Map();
 function getOrCreateRecorder(tabId) {
   let cr = callRecorders.get(tabId);
@@ -10373,7 +10670,7 @@ function endSession(tabId, reason, gone) {
     try {
       if (isAttached(tabId)) {
         let timer;
-        await Promise.race([Promise.allSettled([vmTracers.get(tabId)?.stop(reason), callRecorders.get(tabId)?.stop(reason)]), new Promise((r) => {
+        await Promise.race([Promise.allSettled([vmTracers.get(tabId)?.stop(reason), vmReaders.get(tabId)?.reader.cancel(reason), callRecorders.get(tabId)?.stop(reason)]), new Promise((r) => {
           timer = setTimeout(r, END_WAIT_MS);
         })]);
         clearTimeout(timer);
@@ -10411,6 +10708,8 @@ setHooks({
   onPaused: (tabId, params) => {
     if (callFinishers.get(tabId)?.onPaused(params) || callWatchers.get(tabId)?.onPaused(params)) return true;
     if (String(params.obSid ?? "") === tracerSid(tabId) && vmTracers.get(tabId)?.onPaused(params)) return true;
+    const vr = vmReaders.get(tabId);
+    if (vr && String(params.obSid ?? "") === vr.sid && vr.reader.onPaused(params)) return true;
     if (callRecorders.get(tabId)?.onPaused(params)) return true;
     if (isFirstStatementPause(params)) {
       void sendQuiet(tabId, "Debugger.resume", params.obStop).catch(() => void 0);
@@ -10452,6 +10751,11 @@ setHooks({
       tracerSids.delete(tabId);
       tracerIds.delete(tabId);
     }
+    const vr = vmReaders.get(tabId);
+    if (vr?.sid === target.sid) {
+      if (gone) vr.reader.reset("所在的 Worker 或 iframe 没了");
+      else vr.reader.reloaded("iframe 刷新或跳转了");
+    }
     callRecorders.get(tabId)?.onTargetReset(target, gone);
   },
   onReset: (tabId, reason) => {
@@ -10460,6 +10764,9 @@ setHooks({
     forgetTiny(tabId);
     manualCaptures.get(tabId)?.onReset();
     vmTracers.get(tabId)?.reset(reason.startsWith("page") ? "页面刷新或跳转，记录结束" : "调试器断开，记录结束");
+    const vr = vmReaders.get(tabId);
+    if (reason.startsWith("page") && !vr?.sid) vr?.reader.reloaded("页面刷新或跳转了");
+    else vr?.reader.reset(reason.startsWith("page") ? "页面刷新或跳转了" : "调试器断开了");
     callRecorders.get(tabId)?.reset(reason);
     for (const w of [callFinishers.get(tabId), callWatchers.get(tabId)]) w?.reset(reason.startsWith("page") ? "页面刷新或跳转了" : "调试器断开了");
     wasmMods.delete(tabId);
@@ -10471,6 +10778,7 @@ setHooks({
     forgetTiny(tabId);
     await callRecorders.get(tabId)?.stop(why).catch(() => void 0);
     await vmTracers.get(tabId)?.stop(why).catch(() => void 0);
+    await vmReaders.get(tabId)?.reader.cancel(why).catch(() => void 0);
     callFinishers.get(tabId)?.reset(why);
     callWatchers.get(tabId)?.reset(why);
     manualCaptures.get(tabId)?.onReset();
@@ -10485,6 +10793,8 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   liveReaders.delete(tabId);
   vmTracers.get(tabId)?.reset("标签页已关闭");
   vmTracers.delete(tabId);
+  vmReaders.get(tabId)?.reader.reset("标签页已关闭");
+  vmReaders.delete(tabId);
   callRecorders.get(tabId)?.reset("标签页已关闭");
   callRecorders.delete(tabId);
   callFinishers.get(tabId)?.reset("标签页已关闭");
@@ -10862,6 +11172,22 @@ async function handlePanelCommand(msg, port) {
       case "vm-trace-stop": {
         await vmTracers.get(msg.tabId)?.stop("已停止");
         port.postMessage({ type: "vm-trace-stop-response", ok: true, data: { success: true } });
+        break;
+      }
+      case "vm-read": {
+        let data;
+        try {
+          if (scriptNoticesOff(msg.tabId)) throw new Error(FLOOD_OFF_WHY);
+          await vmReaders.get(msg.tabId)?.reader.cancel("重新读");
+          data = await newVmReader(msg.tabId, msg.plan.at.scriptId).read(msg.plan);
+        } catch (e) {
+          data = { ok: false, reason: String(e?.message ?? e), pausedMs: 0, items: {} };
+        }
+        if (panelPorts.get(msg.tabId) === port) port.postMessage({ type: "vm-read-response", ok: true, id: msg.id, data });
+        break;
+      }
+      case "vm-read-cancel": {
+        await vmReaders.get(msg.tabId)?.reader.cancel("已取消");
         break;
       }
       case "call-record-start": {

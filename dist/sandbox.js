@@ -1,4 +1,4 @@
-import { _ as _traverse, $ as $isVariableDeclaration, a as $isIdentifier, b as $isArrayExpression, c as $isStringLiteral, d as $isFunctionDeclaration, e as $isReturnStatement, f as $isExpressionStatement, g as $isCallExpression, h as $isFunctionExpression, i as $isNumericLiteral, j as $isUnaryExpression, k as analyzeCallDeterminism, l as isStaticValue, m as $booleanLiteral, n as $numericLiteral, o as $stringLiteral, p as $isSpreadElement, q as $binaryExpression, r as $logicalExpression, s as $unaryExpression, t as $isObjectExpression, u as $isMemberExpression, v as $memberExpression, w as $identifier, x as $isBinaryExpression, y as $isLogicalExpression, z as $isThisExpression, A as $VISITOR_KEYS, B as traverse$3, C as rec, D as $isBlockStatement, E as generate, F as traverseWhere, G as $isFunction, H as $isExpression, I as $isOptionalCallExpression, J as $isImport, K as $isSuper, L as $isTemplateLiteral, M as someNode, N as detectCryptoConstants, O as $traverseFast, P as $isWithStatement, Q as parseCode, R as $getBindingIdentifiers, S as $isOptionalMemberExpression, T as $isObjectProperty, U as $isSequenceExpression, V as $isAssignmentExpression, W as $isAwaitExpression, X as $isConditionalExpression, Y as $isNewExpression, Z as $isParenthesizedExpression, a0 as $isProgram, a1 as $isVariableDeclarator, a2 as $isForXStatement, a3 as $isArrowFunctionExpression, a4 as $isThrowStatement, a5 as $isIfStatement, a6 as $isForStatement, a7 as freshScopes, a8 as walk$1, a9 as $cloneNode, aa as $objectProperty, ab as edited, ac as $isBooleanLiteral, ad as $isNullLiteral, ae as $isBigIntLiteral, af as $isPrivateName, ag as $isClass, ah as $isV8IntrinsicIdentifier, ai as $sequenceExpression, aj as $isTryStatement, ak as $isBreakStatement, al as rotationTarget, am as $isSwitchStatement, an as $isUpdateExpression, ao as $expressionStatement, ap as $blockStatement, aq as $isSwitchCase, ar as $isLoop, as as $isContinueStatement, at as $isClassDeclaration, au as generateCode, av as computeScriptHash, aw as getScriptAst, ax as findCallPathsAt, ay as replacementParentProblem, az as literalTextOf, aA as $valueToNode, aB as libExports, aC as evalStringInfo, aD as $isEmptyStatement, aE as $isLiteral, aF as $isObjectMethod, aG as $isValidIdentifier, aH as $inherits, aI as $isRestElement, aJ as reflectiveIn, aK as arrayTableReads, aL as itemMayYield, aM as $nullLiteral, aN as $isTaggedTemplateExpression, aO as $isPattern, aP as $isObjectPattern, aQ as memberName, aR as $isAssignmentPattern, aS as $isDoWhileStatement, aT as $isYieldExpression, aU as $isForInStatement, aV as $isMetaProperty, aW as $isDebuggerStatement, aX as $isTSAsExpression, aY as $isTSTypeAssertion, aZ as $inheritLeadingComments, a_ as $inheritTrailingComments, a$ as $isTemplateElement, b0 as isDirectEvalCall, b1 as $isRegExpLiteral, b2 as $isLabeledStatement, b3 as $isNodesEquivalent, b4 as $isObjectMember, b5 as $isClassProperty, b6 as $isClassMethod, b7 as $isStatement, b8 as $isFile, b9 as $isImportDeclaration, ba as $isExportDeclaration, bb as $isCatchClause, bc as $isStaticBlock, bd as dryResultOf, be as trackScopes, bf as evalOfString, bg as annotateEvalStrings, bh as attachEvalAnnotations, bi as $addComment, bj as writtenGlobals, bk as readsFreeGlobal, bl as detectInterpreters, bm as applySemanticNames, bn as fieldValueText, bo as addLineNote, bp as findingNote, bq as interpreterNote, br as handlerNote, bs as handlerKindText, bt as kindCounts, bu as hashCandidates, bv as STANDARD_VECTORS, bw as generateCodeWithLineOrigins, bx as moveNotesToLineEndMapped, by as walkPlaced, bz as $isScopable, bA as $isDeclaration, bB as $parenthesizedExpression, bC as aliasPairKey, bD as $variableDeclaration, bE as $variableDeclarator, bF as paneFacts, bG as packView } from "./chunks/script-dry-DiKYviiB.js";
+import { _ as _traverse, $ as $isVariableDeclaration, a as $isIdentifier, b as $isArrayExpression, c as $isStringLiteral, d as $isFunctionDeclaration, e as $isReturnStatement, f as $isExpressionStatement, g as $isCallExpression, h as $isFunctionExpression, i as $isNumericLiteral, j as $isUnaryExpression, k as analyzeCallDeterminism, l as isStaticValue, m as $booleanLiteral, n as $numericLiteral, o as $stringLiteral, p as $isSpreadElement, q as $binaryExpression, r as $logicalExpression, s as $unaryExpression, t as $isObjectExpression, u as $isMemberExpression, v as $memberExpression, w as $identifier, x as $isBinaryExpression, y as $isLogicalExpression, z as $isThisExpression, A as $VISITOR_KEYS, B as traverse$3, C as rec, D as $isBlockStatement, E as generate, F as traverseWhere, G as $isFunction, H as $isExpression, I as $isOptionalCallExpression, J as $isImport, K as $isSuper, L as $isTemplateLiteral, M as someNode, N as detectCryptoConstants, O as $traverseFast, P as $isWithStatement, Q as parseCode, R as $getBindingIdentifiers, S as $isOptionalMemberExpression, T as $isObjectProperty, U as $isSequenceExpression, V as $isAssignmentExpression, W as $isAwaitExpression, X as $isConditionalExpression, Y as $isNewExpression, Z as $isParenthesizedExpression, a0 as $isProgram, a1 as $isVariableDeclarator, a2 as $isForXStatement, a3 as $isArrowFunctionExpression, a4 as $isThrowStatement, a5 as $isIfStatement, a6 as $isForStatement, a7 as freshScopes, a8 as walk$1, a9 as $cloneNode, aa as $objectProperty, ab as edited, ac as $isBooleanLiteral, ad as $isNullLiteral, ae as $isBigIntLiteral, af as $isPrivateName, ag as $isClass, ah as $isV8IntrinsicIdentifier, ai as $sequenceExpression, aj as $isTryStatement, ak as $isBreakStatement, al as rotationTarget, am as $isSwitchStatement, an as $isUpdateExpression, ao as $expressionStatement, ap as $blockStatement, aq as $isSwitchCase, ar as $isLoop, as as $isContinueStatement, at as $isClassDeclaration, au as generateCode, av as computeScriptHash, aw as getScriptAst, ax as findCallPathsAt, ay as replacementParentProblem, az as literalTextOf, aA as $valueToNode, aB as libExports, aC as evalStringInfo, aD as $isEmptyStatement, aE as $isLiteral, aF as $isObjectMethod, aG as $isValidIdentifier, aH as $inherits, aI as $isRestElement, aJ as reflectiveIn, aK as arrayTableReads, aL as itemMayYield, aM as $nullLiteral, aN as $isTaggedTemplateExpression, aO as $isPattern, aP as $isObjectPattern, aQ as memberName, aR as $isAssignmentPattern, aS as $isDoWhileStatement, aT as $isYieldExpression, aU as $isForInStatement, aV as $isMetaProperty, aW as $isDebuggerStatement, aX as $isTSAsExpression, aY as $isTSTypeAssertion, aZ as $inheritLeadingComments, a_ as $inheritTrailingComments, a$ as $isTemplateElement, b0 as isDirectEvalCall, b1 as $isRegExpLiteral, b2 as $isLabeledStatement, b3 as $isNodesEquivalent, b4 as $isObjectMember, b5 as $isClassProperty, b6 as $isClassMethod, b7 as $isStatement, b8 as $isFile, b9 as $isImportDeclaration, ba as $isExportDeclaration, bb as $isCatchClause, bc as $isStaticBlock, bd as dryResultOf, be as trackScopes, bf as evalOfString, bg as annotateEvalStrings, bh as attachEvalAnnotations, bi as $addComment, bj as writtenGlobals, bk as readsFreeGlobal, bl as detectInterpreters, bm as applySemanticNames, bn as fieldValueText, bo as addLineNote, bp as findingNote, bq as interpreterNote, br as handlerNote, bs as handlerKindText, bt as kindCounts, bu as hashCandidates, bv as STANDARD_VECTORS, bw as generateCodeWithLineOrigins, bx as moveNotesToLineEndMapped, by as walkPlaced, bz as $isScopable, bA as $isDeclaration, bB as $parenthesizedExpression, bC as aliasPairKey, bD as $variableDeclaration, bE as $variableDeclarator, bF as paneFacts, bG as packView } from "./chunks/script-dry-z-BMCzH6.js";
 import "./chunks/__vite-browser-external-BZPTDVZX.js";
 const traverse$2 = typeof _traverse === "function" ? _traverse : _traverse.default;
 function detectDecoders(ast, code) {
@@ -5664,10 +5664,12 @@ function implicitGlobalAssignments(ast) {
   return out;
 }
 const OBF = /^(?:[A-Za-z]\d*_)?_0x[0-9a-fA-F]{2,}$/;
+let only = null;
+const obf = (name) => only ? only.has(name) : OBF.test(name);
 const RESERVED$1 = new Set("break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval undefined NaN Infinity".split(" "));
 const ITER_METHODS = /* @__PURE__ */ new Set(["forEach", "map", "filter", "some", "every", "find", "findIndex", "flatMap", "findLast", "findLastIndex"]);
 const lowerFirst = (s) => s ? s[0].toLowerCase() + s.slice(1) : s;
-const readable$1 = (s) => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !OBF.test(s) && !/^_0x/.test(s);
+const readable$1 = (s) => !!s && /^[A-Za-z][A-Za-z0-9]{1,30}$/.test(s) && !obf(s) && !/^_0x/.test(s);
 const lastName = (n) => {
   if (!n) return null;
   if ($isIdentifier(n)) return n.name;
@@ -6089,16 +6091,27 @@ function renameBinding(b, from, to) {
   delete scope.bindings[from];
   scope.bindings[to] = b;
 }
+const COUNTERS = ["i", "j", "k"];
+function isCounter(b) {
+  if (b.kind === "param") return false;
+  return b.constantViolations.some((v) => {
+    if (!v.isUpdateExpression() && !(v.isAssignmentExpression() && (v.node.operator === "+=" || v.node.operator === "-=") && $isNumericLiteral(v.node.right))) return false;
+    const loop = v.findParent((p) => p.isLoop() || p.isFunction()), test = loop?.isLoop() ? loop.node.test : null;
+    return !!test && b.referencePaths.some((r) => !!r.find((p) => p.node === test));
+  });
+}
 function applyReadableNames(ast, opts = {}) {
   observedKeysAt = opts.observedKeys ?? null;
+  only = opts.only ?? null;
   try {
-    return applyReadableNamesNow(ast);
+    return applyReadableNamesNow(ast, !!opts.counters);
   } finally {
     observedKeysAt = null;
+    only = null;
   }
 }
-function applyReadableNamesNow(ast) {
-  if (!someNode(ast, (n) => n.type === "Identifier" && OBF.test(n.name))) return [];
+function applyReadableNamesNow(ast, counters) {
+  if (!someNode(ast, (n) => n.type === "Identifier" && obf(n.name))) return [];
   freshScopes(ast);
   const dynamicFns = /* @__PURE__ */ new Set();
   const evalNames = /* @__PURE__ */ new Map();
@@ -6138,7 +6151,7 @@ function applyReadableNamesNow(ast) {
       seenScopes.add(p.scope);
       scopes.push(p.scope);
       for (const name of Object.keys(p.scope.bindings)) {
-        if (OBF.test(name)) continue;
+        if (obf(name)) continue;
         const l = keptNames.get(name);
         if (l) l.push(p.scope.block);
         else keptNames.set(name, [p.scope.block]);
@@ -6162,8 +6175,8 @@ function applyReadableNamesNow(ast) {
     if (!fnBlock || dynamicFns.has(fnBlock)) continue;
     const pinned = evalNames.get(fnBlock);
     for (const [name, b] of Object.entries(scope.bindings)) {
-      if (!OBF.test(name) || b.identifier.name !== name || pinned?.has(name)) continue;
-      const base = hintFor(b);
+      if (!obf(name) || b.identifier.name !== name || pinned?.has(name)) continue;
+      const base = counters && isCounter(b) ? COUNTERS.find((c) => firstFree(scope, c) === 1 && usable(c, b, freeNames, keptNames) && !pinned?.has(c)) ?? "i" : hintFor(b);
       let k = firstFree(scope, base), candidate = nameAt(base, k);
       while (!usable(candidate, b, freeNames, keptNames) || pinned?.has(candidate)) candidate = nameAt(base, ++k);
       const derivedStart = typeof b.identifier.start === "number" ? b.identifier.start : null;
@@ -10691,12 +10704,12 @@ class Unpacker {
     return { site: got.site, splices };
   }
   /** 这个表达式看着就是在执行算出来的东西；only：整份脚本只有这一句 */
-  executes(n, text, only) {
+  executes(n, text, only2) {
     let e = bare(n);
     if (this.isIife(e)) return /\beval\b|\bFunction\b|\bconstructor\b/.test(text.slice(e.start ?? 0, e.end ?? 0));
     if ($isUnaryExpression(e)) e = bare(e.argument);
     if (!$isCallExpression(e)) return false;
-    if (isEvalCallee(e.callee)) return e.arguments.length > 0 && (only || this.depth > 0 || !readable(e.arguments[0], text, this.verified));
+    if (isEvalCallee(e.callee)) return e.arguments.length > 0 && (only2 || this.depth > 0 || !readable(e.arguments[0], text, this.verified));
     const c = bare(e.callee);
     return $isCallExpression(c) || $isNewExpression(c);
   }

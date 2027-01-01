@@ -288,6 +288,13 @@ body { overflow: hidden; }
 #script-list li .script-name { min-width: 0; }
 /* 2026-12-26 在 Worker、跨站 iframe 里运行的脚本 */
 #script-list li .script-target { flex: none; font-size: 11px; padding: 0 5px; border-radius: 8px; background: #f3ecdc; color: #8a5a00; }
+/* 2027-01-01 脚本里有 JSVMP 解释器的，下面多一项「字节码还原」（vm-bytecode.ts）：占这一项的第二行，选中时只亮它自己 */
+#script-list li:has(> .script-vm) { flex-wrap: wrap; row-gap: 0; padding-bottom: 0; }
+#script-list .script-vm { flex: 0 0 calc(100% + 24px); margin: 4px -12px 0; padding: 3px 12px 4px 22px; font-size: 12px; font-weight: 400; color: #475469; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#script-list .script-vm::before { content: '└'; margin-right: 6px; color: #9aa3af; }
+#script-list .script-vm:hover { background: #dde7f2; }
+#script-list li.active:has(> .script-vm.active) { background: #e6ecf2; }
+#script-list .script-vm.active { background: #cfe5f6; color: #000000; font-weight: 500; }
 
 #app[data-sidebar='closed'] #sidebar,
 #app[data-sidebar='closed'] #resize-sidebar { display: none; }
@@ -553,6 +560,40 @@ body { overflow: hidden; }
 .mapped-note { color: #777777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 .mapped-note.warn { color: #d7a04a; }
 .mapped .code-content { min-height: 0; }
+/* 字节码还原：上面是要说的话、说明和函数列表，下面是代码；没有代码时上面的占满 */
+.bytecode-say, .bytecode-info { flex: 0 1 auto; min-height: 0; max-height: 40%; overflow: auto; font-size: 12px; line-height: 1.6; color: #333333; background: #fafbfc; border-bottom: 1px solid #e3e6ea; }
+#bytecode[data-code='0'] > :is(.bytecode-say, .bytecode-info) { max-height: none; }
+.bytecode-say { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 10px; }
+.bytecode-say .bytecode-line { flex: 0 1 auto; min-width: 0; }
+.bytecode-say .bytecode-line.bad { flex-basis: 100%; }
+#bytecode .bytecode-line.bad { color: #b42318; }
+.bytecode-info { padding: 4px 0; }
+.bytecode-info > .bytecode-line { padding: 1px 10px; color: #57606a; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bytecode-fns { container: bytecode-fns / inline-size; }
+.bytecode-fns > summary { position: sticky; top: -4px; z-index: 1; padding: 4px 10px; background: #fafbfc; cursor: pointer; font-weight: 600; }
+.bytecode-fns > summary .bytecode-state { margin-left: 8px; }
+.bytecode-state { flex: none; justify-self: start; padding: 0 7px; border: 0; border-radius: 9px; font-family: inherit; font-size: 11px; font-weight: 400; line-height: 18px; white-space: nowrap; background: #eef0f3; color: #57606a; }
+.bytecode-state[data-state='checked'] { background: #e3f2e8; color: #1a7f37; }
+.bytecode-state[data-state='partial'] { background: #fff1db; color: #9a5b00; }
+.bytecode-state[data-state='failed'], .bytecode-state[data-state='differs'] { background: #fde8e8; color: #b42318; }
+button.bytecode-state { cursor: pointer; }
+button.bytecode-state:hover, button.bytecode-state[aria-pressed='true'] { box-shadow: inset 0 0 0 1px currentColor; }
+.bytecode-fn { display: grid; grid-template-columns: minmax(70px, 28%) 86px minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; padding: 1px 10px; cursor: pointer; }
+.bytecode-fn.crypto { grid-template-columns: minmax(0, 1fr) auto; }
+.bytecode-crypto { min-width: 0; overflow-wrap: anywhere; }
+.bytecode-fn:hover { background: #eef3f9; }
+.bytecode-fn.active { background: #dbe8f7; }
+.bytecode-name { min-width: 0; font-family: "Cascadia Code", "Fira Code", Consolas, monospace; overflow-wrap: anywhere; }
+.bytecode-why { min-width: 0; color: #57606a; overflow-wrap: anywhere; }
+.bytecode-at { color: #6e7781; white-space: nowrap; }
+.bytecode-fns[data-only='checked'] .bytecode-fn:not([data-state='checked']), .bytecode-fns[data-only='unchecked'] .bytecode-fn:not([data-state='unchecked']),
+.bytecode-fns[data-only='partial'] .bytecode-fn:not([data-state='partial']), .bytecode-fns[data-only='failed'] .bytecode-fn:not([data-state='failed']),
+.bytecode-fns[data-only='differs'] .bytecode-fn:not([data-state='differs']) { display: none; }
+@container bytecode-fns (max-width: 460px) {
+  .bytecode-fn { grid-template-columns: minmax(0, 1fr) auto auto; padding-block: 2px; }
+  .bytecode-why { grid-area: 2 / 1 / auto / -1; padding-left: 12px; }
+  .bytecode-why:empty { display: none; }
+}
 #code-mapped td.line-num { cursor: pointer; }
 #btn-mapped.ready { color: #1a5fb4; }
 #btn-mapped[aria-pressed='true'] { background: #dbe8f7; }
@@ -650,8 +691,8 @@ tr.code-row.folded td.line-code:hover::after { background: #e3e9f2; border-color
 
 /* 2026-11-30 用户：「太长就省略号」。右栏里太长的字符串（highlight.ts 标成 tk-long）收起成省略号，点一下展开 / 收起。
    只改显示：DOM 里仍是完整文本，选中、复制、行列定位都按完整的值。左栏保留原文，不收起 */
-#code-recovered .tk-long { display: inline-block; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; vertical-align: top; cursor: pointer; }
-#code-recovered .tk-long.open { display: inline; max-width: none; overflow: visible; cursor: text; }
+#code-recovered .tk-long, #code-bytecode .tk-long { display: inline-block; max-width: 60ch; overflow: hidden; text-overflow: ellipsis; white-space: pre; vertical-align: top; cursor: pointer; }
+#code-recovered .tk-long.open, #code-bytecode .tk-long.open { display: inline; max-width: none; overflow: visible; cursor: text; }
 
 /* 2026-12-01 左栏选中表达式、鼠标停到选区上显示值：固定在选区下面不跟随鼠标，可以选中复制；函数可跳到定义 */
 /* 2026-12-04 用户：代码多一点的函数出现两个滚动条，外面那个去掉。框本身不滚：只有内容（代码、值）滚，按钮栏固定在底下 */

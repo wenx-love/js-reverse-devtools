@@ -132,6 +132,18 @@
               </div>
               <pre id='code-mapped' class='code-content' title=''></pre>
             </div>
+            <!-- 2027-01-01 JSVMP：从字节码翻出来的代码，同样盖在还原后代码上面（文件列表里点「字节码还原」，内容由 panel/vm-bytecode.ts 填） -->
+            <div id='bytecode' class='mapped' hidden>
+              <div class='mapped-bar'>
+                <span class='mapped-title'>字节码还原</span>
+                <span id='bytecode-note' class='mapped-note'></span>
+                <button id='bytecode-copy' class='btn btn-sm' title='复制翻出来的整份代码'>复制</button>
+                <button id='bytecode-back' class='btn btn-sm' title='收起字节码还原，看还原后代码'>回到还原后代码</button>
+              </div>
+              <div id='bytecode-say' class='bytecode-say' hidden></div>
+              <div id='bytecode-info' class='bytecode-info' hidden></div>
+              <pre id='code-bytecode' class='code-content' title='' hidden></pre>
+            </div>
           </div>
         </div>
       </div>
