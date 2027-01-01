@@ -23,6 +23,7 @@ import * as t from '@babel/types';
 import type { NodePath } from '@babel/traverse';
 import { traverse } from './transforms/_common.js';
 import { parseCode } from './parser.js';
+import { scriptTree } from './script-tree.js';
 import type { RuntimeValue } from './capture-types.js';
 import { arrayTables, arrayTableReads, tableElementText, type ArrayTable, type TableRead } from './array-tables.js';
 import { GLOBAL_IDIOM_NAMES, globalIdiomRefs } from './global-object-idiom.js';
@@ -209,23 +210,6 @@ function rotationSiblings(table: string, refs: StmtRefs, names: Set<string>, bod
   return extra;
 }
 
-/**
- * 从脚本里切出解码函数 rootName 及其依赖：
- *   ①rootName 的顶层声明，以及它（传递地）引用到的顶层声明；
- *   ②只引用这些名字和安全内置函数的顶层表达式语句（例如旋转字符串数组的立即执行函数）。
- * 切出的代码引用了其他全局名字（window、document、Date……）时拒绝。
- */
-/** 同一份源码的解析结果（只读使用）。断点时每个候选解码函数各做一次计划，大脚本（nhsa 3.4 MB）每次重新解析要几百毫秒 */
-const parsedRecently: { source: string; ast: t.File }[] = [];
-function parseCached(source: string): t.File {
-  const hit = parsedRecently.find((x) => x.source === source);
-  if (hit) return hit.ast;
-  const ast = parseCode(source) as t.File;
-  parsedRecently.unshift({ source, ast });
-  if (parsedRecently.length > 2) parsedRecently.pop();
-  return ast;
-}
-
 interface DecoderContainer {
   ok: true;
   programPath0: NodePath<t.Program>;
@@ -236,6 +220,12 @@ interface DecoderContainer {
   rootIdx: number;
 }
 
+/**
+ * 从脚本里切出解码函数 rootName 及其依赖：
+ *   ①rootName 的顶层声明，以及它（传递地）引用到的顶层声明；
+ *   ②只引用这些名字和安全内置函数的顶层表达式语句（例如旋转字符串数组的立即执行函数）。
+ * 切出的代码引用了其他全局名字（window、document、Date……）时拒绝。
+ */
 export function planSandboxProgram(source: string, rootName: string, at?: number): SandboxProgram | SandboxReject {
   const loc = locateDecoder(source, rootName, at);
   if (!loc.ok) return loc;
@@ -247,12 +237,9 @@ export function planSandboxProgram(source: string, rootName: string, at?: number
 
 /** 解码函数所在的「程序」：脚本顶层，或（解码函数声明在函数体里时）按位置 at 找到的那个函数体 */
 function locateDecoder(source: string, rootName: string, at?: number): DecoderContainer | SandboxReject {
-  let ast: t.File;
-  try {
-    ast = parseCached(source);
-  } catch (e: any) {
-    return { ok: false, code: 'parse-failed', message: '脚本无法解析：' + String(e?.message ?? e) };
-  }
+  // 断点时每个候选解码函数各做一次计划：共用一份语法树（只读）
+  const { ast, error } = scriptTree(source);
+  if (!ast) return { ok: false, code: 'parse-failed', message: '脚本无法解析：' + error };
   let prog: NodePath<t.Program> | null = null;
   traverse(ast, { Program(p: NodePath<t.Program>) { prog = p; p.stop(); } } as any);
   if (!prog) return { ok: false, code: 'parse-failed', message: '找不到程序节点' };
@@ -641,8 +628,8 @@ function itemHash(str: string): string {
 export function initialArrayHashes(source: string, stateExpr: string): string[] | null {
   const name = stateExpr.replace(/\(\)$/, '');
   if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
-  let ast: t.File;
-  try { ast = parseCode(source) as t.File; } catch { return null; }
+  const { ast } = scriptTree(source);
+  if (!ast) return null;
   const arrays: t.ArrayExpression[] = [];
   let leftRotation = false;
   const isMember = (n: t.Node, prop: string): boolean => t.isCallExpression(n) && t.isMemberExpression(n.callee) &&

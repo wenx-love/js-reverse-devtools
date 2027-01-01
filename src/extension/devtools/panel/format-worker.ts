@@ -1,6 +1,7 @@
 /**
  * 格式化原始代码（交给沙箱页里的 Worker）
  */
+import type { PaneFacts } from '../pane-facts.js';
 import type { Script } from './types.js';
 import { sandboxEl, sandboxReady, sandboxReadyP } from './script-store.js';
 
@@ -34,7 +35,7 @@ export function callSandbox(method: string, params: any): Promise<any> {
 // 不排在沙箱页主线程的活后面，也不占面板进程的内存（面板和它的 Worker 共用 4 GB，gdtv 上点加密字段时已经到 3.5 GB）。
 // 用户正在打开的排最前；同一个脚本正在格式化就等那一次，不再发第二次；请求详情里列出调用栈时，栈上的脚本先在后台格式化好。
 // 端口还没交来、出错或超时时，用户打开的这一次改走沙箱页（与原来相同），后台的就不做了；解析不了的（沙箱页里也一样）直接用简单格式化
-export interface FormatResult { code: string; lineOrigins?: number[]; posMap?: Int32Array; /** 每块开头的高亮状态（highlight.ts 的 chunkStates） */ hl?: Uint8Array }
+export interface FormatResult { code: string; lineOrigins?: number[]; posMap?: Int32Array; /** 显示这份代码要用的（pane-facts.ts） */ facts?: PaneFacts }
 /** urgent：0 是后台预先格式化；用户打开的按先后编号，最后打开的先算 */
 interface FmtJob { script: Script; urgent: number; resolve: (v: FormatResult) => void; reject: (e: Error) => void }
 const FMT_TIMEOUT_MS = 120000;

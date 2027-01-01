@@ -10,8 +10,8 @@
 import * as t from '@babel/types';
 import type { File } from '@babel/types';
 import type { Binding, NodePath } from '@babel/traverse';
-import { traverse, generate } from './_common.js';
-import { freshScopes, someNode } from '../quick-walk.js';
+import { generate } from './_common.js';
+import { freshScopes, someNode, traverseWhere } from '../quick-walk.js';
 import { RunOrder, singleWrite, type SingleWrite } from '../run-order.js';
 import type { SourceRange } from './_common.js';
 import { tableRotationOffset } from './dispatch-order.js';
@@ -170,7 +170,9 @@ export function inlineLocalTableDecoders(ast: File): LocalTableDecodeRecord[] {
   if (!someNode(ast.program, hasSelfReplacingReturn)) return [];
   freshScopes(ast);
   const decoders = new Map<Binding, TableDecoder>();
-  traverse(ast, {
+  // decoderOf 只认里面全是声明和 return 的
+  const plainBody = (n: any): boolean => n.type === 'FunctionDeclaration' && !!n.id && n.body.body.every((s: t.Statement) => t.isVariableDeclaration(s) || t.isReturnStatement(s));
+  traverseWhere(ast, plainBody, {
     FunctionDeclaration(p: NodePath<t.FunctionDeclaration>) {
       const name = p.node.id?.name;
       if (!name) return;
@@ -215,7 +217,7 @@ export function inlineLocalTableDecoders(ast: File): LocalTableDecodeRecord[] {
   if (!decoders.size) return [];
   const order = new RunOrder();
   const todo: { p: NodePath<t.CallExpression>; lit: t.StringLiteral; range: SourceRange; original: string; replaced: string }[] = [];
-  traverse(ast, {
+  traverseWhere(ast, (n) => n.type === 'CallExpression' && t.isIdentifier(n.callee) && n.arguments.length === 1 && numericValue(n.arguments[0]) !== null, {
     CallExpression(p: NodePath<t.CallExpression>) {
       const c = p.node.callee;
       if (!t.isIdentifier(c) || p.node.arguments.length !== 1) return;

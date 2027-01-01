@@ -1,57 +1,69 @@
 /**
  * 还原视图：生成、缓存、断点后刷新、标准摘要核对
  */
-import { validateCaptures, type ValidationScript } from '../../../core/capture-validation.js';
-import { dryRunReplacements } from '../../../core/replacement-dryrun.js';
+import type { ValidationScript } from '../../../core/capture-validation.js';
+import { dryRunScript, type ScriptDry } from '../../../core/script-dry.js';
+import type { ScriptValues } from '../../../core/value-batch.js';
+import { spanCount } from '../../../core/packed-spans.js';
 import type { RestoredView } from '../../../core/restored-view.js';
+import { changeCount, countRule, type PanelView } from '../../../core/panel-view.js';
 import { recordFieldObservations, observedConstantFields, fieldValueText } from '../../../core/observed-fields.js';
 import { aliasPairKey, type AliasPair, type GlobalValue } from '../../../core/page-globals.js';
 import { extractWireFields, requestLabel, matchPauseValues, type ResolvedPauseValue, type NameEvidence, type StructuralItem } from '../../../core/semantic-names.js';
 import { sha256Hex } from '../../../core/response-decode.js';
 import type { CryptoVectorResult } from '../../../core/restored-view.js';
-import { plainJson, candidatesKey } from '../../../core/view-key.js';
+import { plainJson } from '../../../core/view-key.js';
+import { paneCodeText } from '../code-reading.js';
+import type { PaneFacts } from '../pane-facts.js';
 import type { Script } from './types.js';
 import { btnCopyRecovered, codeRecovered, statsRecovered } from './dom.js';
 import { fnv32, formatBytes, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { type RuntimeForView, discoveredScripts, readableNamesOn, saveScriptsToCache, scripts, viewLog, viewSeqOf } from './script-store.js';
-import { allCaptures, currentValidationScripts, retiredScriptIds } from './decoder-list.js';
+import { currentValidationScripts, retiredScriptIds, valuedScripts } from './decoder-list.js';
 import { pickCopy, preferLive } from './targets.js';
 import { MAX_SNAPS, MAX_WIRE, ensureLoadStore, evalEvidenceByUrl, fieldObsByUrl, fixedGlobalsFor, globalLoadKey, globalValuesByUrl, hashValue, loadKeyOf, loadStatus, markSandboxValues, nameEvidenceByUrl, observedFieldsFor, observedFieldsOn, observedKeyByUrl, pageFixedDeclsOf, pauseSnaps, semanticAgain, semanticBusy, semanticPlanFor, structuralByUrl, wireRequests } from './semantic-store.js';
 import { callSandbox } from './format-worker.js';
 import { showTransforms } from './report.js';
 import { decodedSpansOf, restoredExtendOf, restoredPosOf, restoredRemovedOf } from './selection.js';
-import { decorateInline, fixedValuesFor } from './inline-values.js';
+import { decorateInline, dropDecodedEarly, fixedValuesFor, showDecodedEarly } from './inline-values.js';
 import { applyPauseMark } from './pause-rows.js';
 import { rejumpAfterView } from './jump.js';
 import { keepOldView, viewChanged } from './view-spots.js';
-import { alignPaneTo, closeSearchBox, lastPane, paneAnchor, renderCodeWithLineNumbers, searchStates } from './code-panes.js';
+import { renderCodeWithLineNumbers } from './code-panes.js';
+import { alignPaneTo, closeSearchBox, lastPane, paneAnchor, searchStates } from './pane-search.js';
 import { ROW_VIEW_CHARS, ROW_VIEW_MORE, ROW_VIEW_STRONG_CHARS, restoreViewInPool, rowViewWaiting, viewPrefetchFailed } from './view-workers.js';
 
 // ── 还原 ──
 /**
- * 2026-12-06 nhsa：验证解码值、预检替换要解析和遍历每个有解码值的脚本（3.4 MB 的 app.js 一次约 3 秒，一整段不响应，解析结果还留在面板里），
- * 原来在面板主线程上算。点加密字段时自动不下断点解码调用栈上的脚本以后，这一步跟着点字段走，改在 Worker 里算：
- * 同样的两个函数、同样的输入（全部解码值、当前文档的全部脚本），结果是普通数据。用的是不下断点解码规划调用的那个 Worker，
- * 规划时解析过的脚本、建过的位置索引接着用。Worker 用不了、出错、5 分钟没算完就照旧在这里算
+ * 验证解码值、预检替换（core/script-dry.ts）。2026-12-06 nhsa：要解析和遍历有解码值的脚本（3.4 MB 的 app.js 一次约 3 秒，一整段不响应，
+ * 解析结果还留在面板里），原来在面板主线程上算；点加密字段时自动不下断点解码调用栈上的脚本以后，这一步跟着点字段走，改在 Worker 里算。
+ * 用的是不下断点解码规划调用的那个 Worker，规划时解析过的脚本、建过的位置索引接着用。Worker 用不了、出错、5 分钟没算完就照旧在这里算（同一个函数）。
+ * script：取得这些值的脚本；已经不在页面里了（只有验收、排查时看）：null
  */
-export async function validateAndDryRun(captures: ReturnType<typeof allCaptures>, scripts: ValidationScript[]): Promise<{ report: ReturnType<typeof validateCaptures>; dry: Awaited<ReturnType<typeof dryRunReplacements>> }> {
-  type Got = { report: ReturnType<typeof validateCaptures>; dry: Awaited<ReturnType<typeof dryRunReplacements>>; dryKeys?: Record<string, string> };
-  let got: Got | null = null;
-  try { got = (await session.manualPanel?.offThread<Got>({ op: 'validate-dry', captures, scripts }, 300_000)) ?? null; } catch { got = null; }
-  if (got && got.dry && Array.isArray(got.dry.candidates)) {
-    // 各脚本候选的摘要（Worker 里算好的）：生成还原视图时的缓存键不用在主线程上把几十 MB 的候选再写一遍 JSON
-    if (got.dryKeys && typeof got.dryKeys === 'object') dryKeysOf.set(got.dry, got.dryKeys);
-    return { report: got.report, dry: got.dry };
-  }
-  const report = validateCaptures(captures, scripts);
-  return { report, dry: await dryRunReplacements(report, scripts) };
+export async function dryRun(script: ValidationScript | null, values: ScriptValues): Promise<ScriptDry> {
+  const got = await session.manualPanel?.offThread<ScriptDry>({ op: 'validate-dry', script, values }, 300_000).catch(() => null);
+  return got ?? dryRunScript(script, values);
+}
+/** 各个脚本最近一次的结果：它的值没再变，接着用 */
+const dries = new Map<string, { version: number; dry: Promise<ScriptDry> }>();
+const DRIES_MAX = 8;
+/** 这个脚本取得的、能换进右栏的解码值；没有取得过值时 null。2026-12-30：原来别的脚本多了一个值，nhsa 的 6.3 万个也跟着重新验证一遍 */
+export async function verifiedValues(script: ValidationScript): Promise<ScriptDry | null> {
+  const values = session.manualPanel?.values, own = values?.scripts().find((s) => s.scriptId === script.scriptId);
+  if (!values || !own) return null;
+  const had = dries.get(script.scriptId);
+  if (had?.version === own.version) return had.dry;
+  const dry = dryRun(script, values.of(script.scriptId));
+  dries.delete(script.scriptId);
+  dries.set(script.scriptId, { version: own.version, dry });
+  if (dries.size > DRIES_MAX) dries.delete(dries.keys().next().value as string);
+  dry.catch(() => { if (dries.get(script.scriptId)?.dry === dry) dries.delete(script.scriptId); });
+  return dry;
 }
 async function runtimeForView(script: Script): Promise<RuntimeForView> {
-  const live = currentValidationScripts();
-  const matches = live.filter((s) => s.url === script.url && s.source === script.source);
-  const captures = allCaptures(), use = pickCopy(matches, captures, script.scriptId);
+  const use = pickCopy(currentValidationScripts().filter((s) => s.url === script.url && s.source === script.source), valuedScripts(), script.scriptId);
   if (!use) {
     return {
       script: { scriptId: '(无运行时脚本)', url: script.url, source: script.source },
@@ -59,8 +71,7 @@ async function runtimeForView(script: Script): Promise<RuntimeForView> {
       note: '没有对应的运行时脚本（URL 与源码都相同），视图只含静态化简',
     };
   }
-  const { dry } = await validateAndDryRun(captures, live);
-  return { script: use, dry, note: '' };
+  return { script: use, dry: await verifiedValues(use), note: '' };
 }
 let viewSeq = 0;
 
@@ -69,26 +80,21 @@ let viewSeq = 0;
  * qcc 上刷新页面后点一次字段，要把调用栈上几个 1～2 MB 脚本的还原视图重新生成一遍（实测 qccd 12～15 秒、vendor 7～9 秒），
  * 而这些脚本的地址和源码与刷新前完全相同。还原视图只由参数决定（buildRestoredViewFromParams 是参数的纯函数，沙箱页与 Worker 算出的一样），
  * 所以按参数的完整 SHA-256（整份参数，不抽样）把生成过的视图留着，页面刷新不清；参数完全相同就直接用，任何一项不同照旧重算。
- * 源码、试运行结果、eval 证据、改名计划、定值与全局值（连同跨加载的判定 stable / differs / unconfirmed）、可读名字设置、观测字段、
+ * 源码、验证过的解码值、eval 证据、改名计划、定值与全局值（连同跨加载的判定 stable / differs / unconfirmed）、可读名字设置、观测字段、
  * 摘要核对结果都在参数里：刷新后读到的值不同而撤回的定值，参数随之不同，不会用到旧视图。
- * 运行时脚本编号每次加载都不同：这个脚本自己没有运行时候选时，视图只在 scriptId 一项回显编号（运行时替换为空），键里不放编号，取出时换成这次的；
- * 有运行时候选时编号进键（候选按编号归属，换了加载就不会命中）。试运行结果里别的脚本的候选不进这个脚本的视图（buildRestoredView 按编号筛掉），也不进键。
+ * 运行时脚本编号每次加载都不同，视图只在 scriptId 一项回显它：键里不放，取出时换成这次的。
+ * 2026-12-30：解码值按「换哪几处、换成什么」进键，也不带编号——刷新后重新取到、重新验证过的值和上次一样，就用上次那一版（nhsa 一版要 13 秒）。
  * 参数里有写不成 JSON 的值（Map、类型化数组、NaN、Date 等）时不复用。按估计大小设上限，超出时丢掉最久没用的；「清理这个网站的缓存」一并清掉
  */
 const VIEW_CACHE_MAX_BYTES = 192 * 1024 * 1024;
 const VIEW_CACHE_MAX_ENTRIES = 32;
-export const viewCache = new Map<string, { view: RestoredView; bytes: number }>();
+export const viewCache = new Map<string, { view: PanelView; bytes: number }>();
 export let viewCacheBytes = 0;
 export const viewCacheStats = { hits: 0, misses: 0, skipped: 0 };
 /** 估计一份视图占的内存（字节）：代码、行映射、位置映射和转换记录 */
-function viewBytes(v: RestoredView): number {
-  return v.code.length * 2 + (v.lineOrigins?.length ?? 0) * 8 + (v.posMap?.byteLength ?? 0) + (v.posExtend?.byteLength ?? 0) + (v.changes?.length ?? 0) * 300;
+function viewBytes(v: PanelView): number {
+  return v.code.length * 2 + (v.lineOrigins?.length ?? 0) * 8 + (v.posMap?.byteLength ?? 0) + (v.posExtend?.byteLength ?? 0) + v.changes.at.byteLength + v.changes.text.length * 2;
 }
-/**
- * 预检结果里各脚本自己那些候选的摘要（core/view-key.ts 的 dryKeysByScript），由算出它们的 Worker 一起给回来（validateAndDryRun）；
- * 键是那一份预检结果对象本身
- */
-const dryKeysOf = new WeakMap<object, Record<string, string>>();
 /**
  * 源码的摘要：同一份源码只算一次（几次生成视图用的都是同一份）。键就是源码本身，留着它就留着那份源码：
  * 只留最近的 SOURCE_DIGEST_MAX 份（刷新后旧的源码不该因为这里一直占着内存；算一份 3.4 MB 的也只要几毫秒）
@@ -105,19 +111,13 @@ async function sourceDigest(src: string): Promise<string> {
 }
 /**
  * 视图参数的键；parts 是各项参数的摘要（诊断用：没命中时看是哪一项变了）。参数里有写不成 JSON 的值时返回 null（不复用）。
- * 2026-12-06 源码和候选只放摘要（见 core/view-key.ts）：nhsa 的 app.js 原来这一步在主线程上 927 ms
+ * 2026-12-06 源码和解码值只放摘要：nhsa 的 app.js 原来这一步在主线程上 927 ms
  */
-async function viewCacheKey(params: { script: ValidationScript; dryRunResult: RuntimeForView['dry'] } & Record<string, unknown>): Promise<{ key: string; parts: Record<string, string> } | null> {
-  const self = params.script.scriptId;
-  const dry = params.dryRunResult;
-  const own = dry ? dry.candidates.filter((c) => c.scriptId === self) : [];
-  const pre = dry ? dryKeysOf.get(dry) : undefined;
-  const ownKey = pre && (self in pre || own.length === 0) ? (pre[self] ?? await candidatesKey([])) : await candidatesKey(own);
-  if (!ownKey) return null;
+async function viewCacheKey(params: ReturnType<typeof viewParams>, dry: ScriptDry | null): Promise<{ key: string; parts: Record<string, string> } | null> {
   const norm: Record<string, unknown> = {
     ...params,
-    script: { ...params.script, scriptId: own.length ? self : '', source: 'sha256:' + await sourceDigest(params.script.source) },
-    dryRunResult: 'sha256:' + ownKey,
+    script: { ...params.script, scriptId: '', source: 'sha256:' + await sourceDigest(params.script.source) },
+    values: params.values ? 'sha256:' + dry!.key : '',
   };
   const parts: Record<string, string> = {};
   const pieces: string[] = [];
@@ -129,7 +129,7 @@ async function viewCacheKey(params: { script: ValidationScript; dryRunResult: Ru
   }
   return { key: await sha256Hex('{' + pieces.join(',') + '}'), parts };
 }
-function viewCacheGet(key: string, scriptId: string): RestoredView | null {
+function viewCacheGet(key: string, scriptId: string): PanelView | null {
   const e = viewCache.get(key);
   if (!e) return null;
   // 最近用过的排到最后（超出上限时从前面丢）
@@ -137,7 +137,7 @@ function viewCacheGet(key: string, scriptId: string): RestoredView | null {
   viewCache.set(key, e);
   return e.view.scriptId === scriptId ? e.view : { ...e.view, scriptId };
 }
-function viewCachePut(key: string, view: RestoredView): void {
+function viewCachePut(key: string, view: PanelView): void {
   const bytes = viewBytes(view);
   if (bytes > VIEW_CACHE_MAX_BYTES / 2) return;
   const old = viewCache.get(key);
@@ -160,14 +160,17 @@ export const viewInFlight = new Map<Script, Promise<unknown>>();
 /** 还原后代码那一栏没有视图时的提示：还没生成过；正在生成（跳到定义时先在原始代码里标出了位置，见 jumpToFunction） */
 export const RECOVERED_EMPTY = '点击 "还原" 按钮处理该脚本';
 export const RECOVERED_PENDING = '正在生成还原视图…';
-export function refreshRestoredView(script: Script, rt?: RuntimeForView, pool = false): Promise<{ view: RestoredView; rt: RuntimeForView; committed: boolean }> {
+export function refreshRestoredView(script: Script, rt?: RuntimeForView, pool = false): Promise<{ view: PanelView; rt: RuntimeForView; committed: boolean }> {
   const p = refreshRestoredViewRun(script, rt, pool);
   viewInFlight.set(script, p);
-  const done = (): void => { if (viewInFlight.get(script) === p) viewInFlight.delete(script); };
+  // 还没有视图的：不论谁发起的，右栏都写明正在生成；没生成出来的改回去
+  const say = (from: string, to: string): void => { if (session.activeScript === script && typeof script.recovered !== 'string' && codeRecovered.textContent === from) codeRecovered.textContent = to; };
+  say(RECOVERED_EMPTY, RECOVERED_PENDING);
+  const done = (): void => { if (viewInFlight.get(script) !== p) return; viewInFlight.delete(script); say(RECOVERED_PENDING, RECOVERED_EMPTY); };
   p.then(done, done);
   return p;
 }
-async function refreshRestoredViewRun(script: Script, rt?: RuntimeForView, pool = false): Promise<{ view: RestoredView; rt: RuntimeForView; committed: boolean }> {
+async function refreshRestoredViewRun(script: Script, rt?: RuntimeForView, pool = false): Promise<{ view: PanelView; rt: RuntimeForView; committed: boolean }> {
   const seq = ++viewSeq;
   viewSeqOf.set(script, seq);
   const logEntry: (typeof viewLog)[number] = { seq, url: script.url, t0: Date.now(), plan: semanticPlanFor(script.url).length };
@@ -184,10 +187,15 @@ async function refreshRestoredViewRun(script: Script, rt?: RuntimeForView, pool 
 }
 /** 生成还原视图的参数：这个脚本的源码，和现在手里的全部运行时证据 */
 function viewParams(script: Script, runtime: RuntimeForView, fixedUsed: ReturnType<typeof fixedValuesFor>) {
-  return { script: runtime.script, dryRunResult: runtime.dry, evalEvidence: evalEvidenceByUrl.get(script.url) ?? [], semanticPlan: semanticPlanFor(script.url), fixedValues: fixedUsed, fixedGlobals: fixedGlobalsFor(script), readableNames: readableNamesOn(), observedFields: observedFieldsFor(script.url), cryptoVectors: cryptoVectorsFor(script), aliasPairs: heldAliasPairs(script) };
+  const { dry } = runtime, values = dry && spanCount(dry.spans) ? { hash: dry.hash, spans: dry.spans } : null;
+  return { script: runtime.script, values, evalEvidence: evalEvidenceByUrl.get(script.url) ?? [], semanticPlan: semanticPlanFor(script.url), fixedValues: fixedUsed, fixedGlobals: fixedGlobalsFor(script), readableNames: readableNamesOn(), observedFields: observedFieldsFor(script.url), cryptoVectors: cryptoVectorsFor(script), aliasPairs: heldAliasPairs(script) };
 }
 /** 正在后台先备着的还原视图（按参数的摘要，见 warmView） */
-const viewWarming = new Map<string, Promise<RestoredView | null>>();
+const viewWarming = new Map<string, Promise<PanelView | null>>();
+/** 打开请求时先备着：点了字段多半要等它（field-ahead.ts） */
+export function prefetchView(sc: Script): void {
+  if (typeof sc.recovered !== 'string' && sc.source.length <= ROW_VIEW_STRONG_CHARS) void warmView(sc).catch(() => undefined);
+}
 /**
  * 在后台把还原视图先算好、只放进 viewCache：不换右栏，列出来的行照旧按原文写行号。用户点了要看时，参数没变就直接用；
  * 中间又读到了新的值（参数变了）就照常重新生成
@@ -196,7 +204,7 @@ async function warmView(script: Script): Promise<void> {
   if (typeof script.recovered === 'string' || viewInFlight.has(script)) return;
   const runtime = await runtimeForView(script);
   const params = viewParams(script, runtime, fixedValuesFor(script));
-  const key = (await viewCacheKey(params).catch(() => null))?.key;
+  const key = (await viewCacheKey(params, runtime.dry).catch(() => null))?.key;
   if (!key || viewCache.has(key) || viewWarming.has(key) || typeof script.recovered === 'string' || viewInFlight.has(script)) return;
   const t0 = performance.now();
   const run = restoreViewInPool(params, script.source.length).then((view) => {
@@ -207,20 +215,21 @@ async function warmView(script: Script): Promise<void> {
   viewWarming.set(key, run);
   await run;
 }
-async function refreshRestoredViewInner(script: Script, seq: number, rt?: RuntimeForView, pool = false): Promise<{ view: RestoredView; rt: RuntimeForView; committed: boolean }> {
+async function refreshRestoredViewInner(script: Script, seq: number, rt?: RuntimeForView, pool = false): Promise<{ view: PanelView; rt: RuntimeForView; committed: boolean }> {
   const runtime = rt ?? await runtimeForView(script);
   const fixedUsed = fixedValuesFor(script);
   // 第 3 项：断点时为 eval 字符串里的调用查到的值（页面缓存或已核对的沙箱），用于 eval 后面的注释
   const params = viewParams(script, runtime, fixedUsed);
   // 参数与之前生成过的某一次完全相同（例如刷新页面后、源码没变）：直接用那一次的视图（见 viewCache）
-  const cacheKey = await viewCacheKey(params).catch(() => null);
+  const cacheKey = await viewCacheKey(params, runtime.dry).catch(() => null);
   const logEntry = viewLog.find((x) => x.seq === seq);
   if (logEntry && cacheKey) { logEntry.key = cacheKey.key.slice(0, 12); logEntry.parts = cacheKey.parts; }
   // 正在后台备着的就是这一份：等它算完
   const warm = cacheKey ? await viewWarming.get(cacheKey.key) : null;
   const cached = cacheKey ? viewCacheGet(cacheKey.key, runtime.script.scriptId) ?? warm ?? null : null;
   if (cacheKey) viewCacheStats[cached ? 'hits' : 'misses']++; else viewCacheStats.skipped++;
-  let view: RestoredView;
+  if (!cached && runtime.dry && spanCount(runtime.dry.spans)) showDecodedEarly(script, runtime.dry.spans);
+  let view: PanelView;
   if (cached) {
     view = cached;
     if (logEntry) logEntry.reused = true;
@@ -246,9 +255,10 @@ async function refreshRestoredViewInner(script: Script, seq: number, rt?: Runtim
   if (view.posMap) restoredPosOf.set(script, view.posMap);
   if (view.posExtend) restoredExtendOf.set(script, view.posExtend);
   if (view.removed) restoredRemovedOf.set(script, view.removed);
-  decodedSpansOf.set(script, runtime.dry ? runtime.dry.candidates.filter((c) => c.scriptId === runtime.script.scriptId).map((c) => ({ start: c.start, end: c.end, text: c.replacement })) : []);
+  if (runtime.dry) decodedSpansOf.set(script, runtime.dry.spans); else decodedSpansOf.delete(script);
+  dropDecodedEarly(script);
   (script as any)._recoveredOrigins = view.lineOrigins;
-  (script as any)._recoveredHl = (view as { hl?: Uint8Array }).hl;
+  (script as any)._recoveredFacts = (view as { facts?: PaneFacts }).facts;
   (script as any)._semanticRenames = view.semanticRenames ?? [];
   (script as any)._conditionTexts = view.conditionTexts ?? {};
   (script as any)._cryptoConstants = view.cryptoConstants ?? [];
@@ -257,15 +267,19 @@ async function refreshRestoredViewInner(script: Script, seq: number, rt?: Runtim
   // 不在 cryptoConstants 里；解码后的这次视图认出来了，但给值用的是上一份名单。新名单里有已读到值、这次没给的定值时，再算一次
   // （第二次用的就是新名单，名单不再变，不会循环）
   const usedAt = new Set(fixedUsed.map((f) => f.declStart));
-  if (fixedValuesFor(script).some((f) => !usedAt.has(f.declStart))) scheduleSemanticRefresh(script.url);
+  const late = fixedValuesFor(script).filter((f) => !usedAt.has(f.declStart));
+  if (late.length) scheduleSemanticRefresh(script.url);
+  // 2027-01-01（杭州服装，scripts/p55-fixed-key-check.ts）：读到值的时候还没有名单，没记进跨页面加载的比较：右栏还没生成就停下的那一次不算数，
+  // 刷新后 key、iv 明明换了，还当成第一次见，不写「每次打开页面都会换」。名单有了补记上
+  if (late.length) void noteLoadValues(script, late.map((f) => ({ declStart: f.declStart, value: f.value, truncated: false }))).catch((e: any) => rtLog('warn', '跨页面加载比较定值失败：' + String(e?.message ?? e)));
   (script as any)._aliasPairs = view.aliasPairs ?? [];
   script.transforms = view.changes;
   // 2026-12-04 路线第 6 项：认出的 JSVMP 解释器（「虚拟机」页列出、记录时用）
   (script as any)._interpreters = view.interpreters ?? [];
   if (session.activeScript === script) session.vmPanel?.refresh();
   script.stats = {
-    runtime: view.runtime.applied.length, static: view.changes.length - view.runtime.applied.length,
-    dispatchCount: view.changes.filter(c => c.rule === 'fixed-dispatch').length,
+    runtime: view.runtime.applied, static: changeCount(view.changes) - view.runtime.applied,
+    dispatchCount: countRule(view.changes, 'fixed-dispatch'),
     note: runtime.note, excludedRules: view.excludedRules, dispatchRejections: view.dispatchRejections, unpackRejections: view.unpackRejections, plainReason: view.plainReason, objectRejections: view.objectRejections, provenObjects: view.provenObjects,
   };
   saveScriptsToCache();
@@ -358,13 +372,13 @@ export function recheckAliasPairs(again: boolean): void {
 }
 export function renderRestoredView(script: Script, looking: ReturnType<typeof paneAnchor> = null): void {
   const st = script.stats ?? {};
-  renderCodeWithLineNumbers(codeRecovered, script.recovered as string, { key: script.url + '|rec', origins: (script as any)._recoveredOrigins ?? null }, (script as any)._recoveredHl);
+  renderCodeWithLineNumbers(codeRecovered, script.recovered as string, { key: script.url + '|rec', origins: (script as any)._recoveredOrigins ?? null }, (script as any)._recoveredFacts);
   if (looking) alignPaneTo(codeRecovered, looking.origin, looking.dy);
   markSandboxValues(script);
   decorateInline();
   statsRecovered.textContent = typeof st.runtime === 'number'
     ? `${formatBytes((script.recovered as string).length)} | 运行时替换 ${st.runtime} 处 · 静态化简 ${st.static} 处`
-    : `${formatBytes((script.recovered as string).length)} | ${script.transforms?.length || 0} 次转换`;
+    : `${formatBytes((script.recovered as string).length)} | ${changeCount(script.transforms)} 次转换`;
   if (st.dispatchCount) statsRecovered.textContent += ` · 控制流展开 ${st.dispatchCount} 处`;
   statsRecovered.title = st.excludedRules
     ? '未纳入视图的规则：\n' + st.excludedRules.map((r: any) => `${r.rule}：${r.reason}`).join('\n') + (st.note ? '\n\n' + st.note : '')
@@ -391,7 +405,7 @@ export function renderRestoredView(script: Script, looking: ReturnType<typeof pa
       `L${r.line}:${r.column} ${r.object}：${r.message}（${r.code}）`);
     statsRecovered.title += '\n\n未替换的对象映射（证明不了只读）：\n' + reasons.join('\n');
   }
-  showTransforms(script.transforms || []);
+  showTransforms(script.transforms);
   btnCopyRecovered.disabled = false;
   applyPauseMark(script, 'soft');
 }
@@ -417,6 +431,23 @@ export function ensureRestoredViews(list: Script[]): void {
     if (typeof sc.recovered === 'string' || viewPrefetchFailed.has(sc)) continue;
     void ensureRestoredView(sc).catch(() => { viewPrefetchFailed.add(sc); });
   }
+}
+/**
+ * 以前生成过、参数完全相同的（多半是刷新页面之前的那一版）直接换上；没有现成的不生成。最多等 maxMs。
+ * 2026-12-31 码上爬第 9 题，记录着刷新页面：记录到的调用栈先列出来，那时视图还没换上，写的是压缩代码的「第 1 行第 22346 列」，
+ * 下面的「写入位置」轮到时换上了，写的是还原后的行。列调用栈之前先用这个取一次（只取压成一行的脚本的，见 native-calls.ts 的 packedScripts）
+ */
+export async function takeCachedViews(list: Script[], maxMs = 600): Promise<void> {
+  const todo = [...new Set(list)].filter((sc) => typeof sc.recovered !== 'string' && sc.source.length <= ROW_VIEW_STRONG_CHARS);
+  if (!todo.length || (!viewCache.size && !todo.some((sc) => viewInFlight.has(sc)))) return;
+  const one = async (sc: Script): Promise<void> => {
+    if (!viewInFlight.has(sc)) {
+      const runtime = await runtimeForView(sc), key = (await viewCacheKey(viewParams(sc, runtime, fixedValuesFor(sc)), runtime.dry))?.key;
+      if (!key || !viewCache.has(key)) return;
+    }
+    await ensureRestoredView(sc);
+  };
+  await Promise.race([Promise.all(todo.map((sc) => one(sc).catch(() => undefined))), new Promise((r) => setTimeout(r, maxMs))]);
 }
 /**
  * 断点停下、停在正看着的脚本里，而它还没有还原视图：不等分析做完，先按现在有的证据生成一版（分析完带着解码值再换）。
@@ -616,8 +647,7 @@ export function recordPauseValues(url: string, data: { values: ResolvedPauseValu
   return n;
 }
 export function openSearch(): void {
-  const recoveredVisible = codeRecovered.textContent && codeRecovered.textContent !== RECOVERED_EMPTY && codeRecovered.textContent !== RECOVERED_PENDING;
-  let id = lastPane ?? (recoveredVisible ? 'recovered' : 'original');
+  let id = lastPane ?? (paneCodeText(codeRecovered) !== null ? 'recovered' : 'original');
   // 那一栏看不见（单栏切到了另一栏、源码布局没有原始代码栏）：在看得见的那一栏里搜
   if (searchStates[id].pre.clientHeight === 0 && searchStates[id === 'recovered' ? 'original' : 'recovered'].pre.clientHeight > 0) id = id === 'recovered' ? 'original' : 'recovered';
   const other = id === 'recovered' ? 'original' : 'recovered';

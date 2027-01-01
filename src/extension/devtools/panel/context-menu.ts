@@ -10,7 +10,7 @@ import { session } from './session.js';
 import { bpsOnPaneLine, gutterLineAt, paneLineOffset } from './breakpoints.js';
 import { copyInputOf } from './locate.js';
 import { hideSelTip } from './selection.js';
-import { sourceLayout } from './code-panes.js';
+import { sourceLayout } from './pane-search.js';
 import { base64ToBytes, hexOfBytes } from '../../../core/binary-payload.js';
 import { socketPython, type SocketMessage } from '../../../core/socket-messages.js';
 import { bpRequest } from './breakpoints.js';

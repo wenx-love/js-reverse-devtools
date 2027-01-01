@@ -1,20 +1,21 @@
 /**
  * 断点快照、跨加载比较、观测到的字段：给变量命名用的证据
  */
-import { paneFilledRow, paneLineCount } from '../code-reading.js';
+import { paneCodeText, paneStart } from '../code-reading.js';
+import { firstAtLeast } from '../find-text.js';
+import { lineForOffset } from '../line-map.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { observedConstantFields, type FieldObservation, type ObservedField } from '../../../core/observed-fields.js';
 import type { LoadStability } from '../../../core/restored-view.js';
 import type { GlobalValueKind } from '../../../core/page-globals.js';
 import { planSemanticNames, type ResolvedPauseValue, type WireField, type NameEvidence, type StructuralItem } from '../../../core/semantic-names.js';
 import type { LoadRec, Script } from './types.js';
+import { highlightMarks, rangeIn, rowsOf, textOf } from './chunk-marks.js';
 import { codeRecovered, inspectedTabId, observedBox, skipDebuggerBox } from './dom.js';
 import { randomId } from './text.js';
 import { session } from './session.js';
 import { getCacheKey } from './script-store.js';
 
-// ── T 行：右栏里来自沙箱预解码的值用虚线标出（CSS Custom Highlight，不改 DOM） ──
-/** 行映射里不晚于 offset 的最近一行（下标）；没有映射时为 -1 */
 /** 第 3 项：每个脚本（按 URL）断点时为 eval 字符串里的调用查到的值 */
 export const evalEvidenceByUrl = new Map<string, any[]>();
 export const MAX_SNAPS = 30;
@@ -113,8 +114,11 @@ export function observedFieldsFor(url: string): ObservedField[] {
 }
 /** 用户关掉过反调试提示：这个面板里不再自动弹出 */
 export let antidebugBannerClosed = false;
+/** 2026-12-30 用户：停收脚本通知的提示也要能关。这种网页每次刷新都会再停收，关过就不再弹出（日志里照样写） */
+export let scriptFloodClosed = false;
 export function wireAntidebugClose(): void {
   document.getElementById('antidebug-banner-close')?.addEventListener('click', () => { const b = document.getElementById('antidebug-banner'); if (b) b.hidden = true; antidebugBannerClosed = true; });
+  document.getElementById('script-flood-close')?.addEventListener('click', () => { const b = document.getElementById('script-flood'); if (b) b.hidden = true; scriptFloodClosed = true; });
 }
 /** 2026-12-01 设置「自动跳过页面里的 debugger 语句」（无限 debugger；默认打开）：连接时、切换时告诉后台 */
 export const SKIP_DEBUGGER_KEY = 'ob_recover_skip_debugger';
@@ -125,76 +129,47 @@ export function sendSkipDebuggerSetting(): void {
 /** 设置「断点读到的字段值直接替换」（2026-11-30，默认打开）；切换后重算当前脚本的还原视图 */
 export const OBSERVED_KEY = 'ob_recover_observed_fields';
 export function observedFieldsOn(): boolean { return observedBox ? observedBox.checked : true; }
-const SANDBOX_HL = 'ob-sandbox';
-export function markSandboxValues(script: Script): void {
-  const reg = (globalThis as any).CSS?.highlights;
-  const HighlightCtor = (globalThis as any).Highlight;
-  if (!reg || !HighlightCtor) return;
-  const s: any = script;
-  const caps = (session.manualPanel?.getCaptures() ?? []).filter((c) => c.manualSource === 'sandbox' && c.captureStatus === 'success' && c.scriptUrl === script.url);
-  // 按行号取行。2026-12-05 大文件渐进渲染：还没填上的行先跳过，全部填完后（highlightLater 结束时）再标一次
-  const nLines = paneLineCount(codeRecovered);
-  if (caps.length === 0 || nLines === 0 || !codeRecovered.querySelector('tr.code-row') || !Array.isArray(s._recoveredOrigins)) { reg.delete(SANDBOX_HL); return; }
-  // 原文偏移 → 右栏行：按偏移排好序后二分（与 lineForOffset 同一规则：不超过该偏移的最大原文偏移、同偏移取最前面的行）
-  const origins: number[] = s._recoveredOrigins;
-  const idx: Array<[number, number]> = [];
-  origins.forEach((o, i) => { if (o >= 0) idx.push([o, i]); });
-  idx.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const firstOf: Array<[number, number]> = [];
-  for (const pair of idx) if (!firstOf.length || firstOf[firstOf.length - 1][0] !== pair[0]) firstOf.push(pair);
-  const lineAt = (off: number): number => {
-    let lo = 0, hi = firstOf.length - 1, best = -1;
-    while (lo <= hi) { const mid = (lo + hi) >> 1; if (firstOf[mid][0] <= off) { best = firstOf[mid][1]; lo = mid + 1; } else hi = mid - 1; }
-    return best;
-  };
-  const starts = lineStartOffsets(script.source);
-  // 2026-11-30 nhsa 实测：6 万处沙箱值各一个活动 Range 注册在 CSS 高亮里，文档里任何节点变动浏览器都要逐个调整这些 Range：
-  // 后台上色每换 200 行要 0.37 秒，分析完成后点一下页签也要 0.36 秒。改用 StaticRange（不随 DOM 变动调整），DOM 变了就重新标一次
-  const ranges: AbstractRange[] = [];
-  const findIn = (td: HTMLTableCellElement, needle: string): AbstractRange[] => {
-    const nodes: Text[] = [];
-    const w = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode() as Text | null; n; n = w.nextNode() as Text | null) nodes.push(n);
-    const text = nodes.map((n) => n.data).join('');
-    const out: AbstractRange[] = [];
-    for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + needle.length)) {
-      let acc = 0;
-      let sn: Text | null = null, so = 0, en: Text | null = null, eo = 0;
-      for (const n of nodes) {
-        const len = n.data.length;
-        if (!sn && at < acc + len) { sn = n; so = at - acc; }
-        if (sn && at + needle.length <= acc + len) { en = n; eo = at + needle.length - acc; break; }
-        acc += len;
+// ── T 行：右栏里来自沙箱预解码的值用虚线标出（CSS Custom Highlight，不改 DOM） ──
+/** 右栏里的沙箱值：按行排，第 k 个从 lines[k] 这一行起找 texts[k]（值的写法）。同一份代码、同一批记录只排一次 */
+let sandbox: { code: string; version: number; lines: Float64Array; texts: string[] } | null = null;
+/**
+ * 一个值在它对应的那一行、或下面两行里第一次写着它的那一行上标（一行里有几处都标）。
+ * 2026-12-30：只标看得见附近的块。原来 6 万处一次全找、全标，nhsa 断点停一次为它占 0.3 秒
+ */
+const sandboxMarks = highlightMarks('ob-sandbox', (pre, chunk) => {
+  const rows = rowsOf(chunk), out: AbstractRange[] = [];
+  if (pre !== codeRecovered || !sandbox || !rows.length || sandbox.code !== paneCodeText(pre)) return out;
+  const first = Number(rows[0].dataset.ln), end = first + rows.length, seen = new Set<string>();
+  const { code, lines, texts } = sandbox, cells = new Map<number, ReturnType<typeof textOf>>();
+  for (let k = firstAtLeast(lines, first - 2); k < lines.length && lines[k] < end; k++) {
+    const text = texts[k];
+    for (let l = lines[k]; l < lines[k] + 3; l++) {
+      if (!code.slice(paneStart(pre, l), paneStart(pre, l + 1) - 1).includes(text)) continue;
+      if (l >= first && l < end && !seen.has(l + ' ' + text)) {
+        seen.add(l + ' ' + text);
+        let cell = cells.get(l);
+        if (!cell) { cell = textOf(rows[l - first].cells[1]); cells.set(l, cell); }
+        for (let i = cell.text.indexOf(text); i >= 0; i = cell.text.indexOf(text, i + text.length)) { const r = rangeIn(cell.nodes, i, i + text.length); if (r) out.push(r); }
       }
-      if (sn && en) out.push(new StaticRange({ startContainer: sn, startOffset: so, endContainer: en, endOffset: eo }));
-    }
-    return out;
-  };
-  for (const c of caps) {
-    const off = (starts[c.callLocation.lineNumber] ?? -1) + c.callLocation.columnNumber;
-    if (off < 0) continue;
-    const line = lineAt(off);
-    if (line < 0) continue;
-    const v = c.returnValue;
-    if (!v) continue;
-    const lit = v.type === 'string' ? JSON.stringify(v.value) : String(v.value);
-    for (let l = line; l < Math.min(nLines, line + 3); l++) {
-      const row = paneFilledRow(codeRecovered, l);
-      if (!row || !row.cells[1]) break;
-      const found = findIn(row.cells[1] as HTMLTableCellElement, lit);
-      if (found.length) { for (const f of found) ranges.push(f); break; }
+      break;
     }
   }
-  if (ranges.length) { const h = new HighlightCtor(); for (const r of ranges) h.add(r); reg.set(SANDBOX_HL, h); }
-  else reg.delete(SANDBOX_HL);
-}
-export function lineForOffset(origins: number[] | undefined, offset: number): number {
-  if (!origins) return -1;
-  let best = -1;
-  let bestOff = -1;
-  for (let i = 0; i < origins.length; i++) {
-    const o = origins[i];
-    if (o >= 0 && o <= offset && o > bestOff) { best = i; bestOff = o; }
-  }
-  return best;
+  return out;
+});
+export function markSandboxValues(script: Script): void {
+  const origins: unknown = (script as any)._recoveredOrigins, code = paneCodeText(codeRecovered), values = session.manualPanel?.values;
+  const version = Math.max(0, ...(values?.scripts() ?? []).filter((s) => s.url === script.url).map((s) => s.version));
+  if (sandbox && sandbox.code === code && sandbox.version === version) return;
+  sandbox = null;
+  sandboxMarks.clear();
+  if (code === null || !Array.isArray(origins)) return;
+  const starts = lineStartOffsets(script.source), found: { line: number; text: string }[] = [];
+  values?.sandboxIn(script.url, (l, col, v) => {
+    const off = (starts[l] ?? -1) + col, line = off < 0 ? -1 : lineForOffset(origins, off);
+    if (line >= 0) found.push({ line, text: typeof v === 'string' ? JSON.stringify(v) : String(v) });
+  });
+  if (!found.length) return;
+  found.sort((a, b) => a.line - b.line);
+  sandbox = { code, version, lines: Float64Array.from(found, (f) => f.line), texts: found.map((f) => f.text) };
+  sandboxMarks.again(codeRecovered);
 }

@@ -9,14 +9,16 @@
 import * as t from '@babel/types';
 import type { File } from '@babel/types';
 import { traverse } from './transforms/_common.js';
+import type { FieldDec } from './field-decode.js';
 
 export type DigestPart =
   | { kind: 'lit'; text: string; at: number }
   /**
    * 一个变量。field：它作为请求里的哪个字段发出去（没找到时 null）；fieldAt：那一处的位置。
+   * dec（2026-12-31，mashangpa 第 9 题）：发出去之前先编码过（data.tt = btoa(f)），字段的值解开这层编码才是它。
    * source：param = 这个函数的参数；time = 取时（init 是取时的写法）；var = 别的变量（init 是它的初值写法）；other = 看不出来
    */
-  | { kind: 'ref'; name: string; at: number; field: string | null; fieldAt?: number; source: 'param' | 'time' | 'var' | 'other'; init?: string; initAt?: number }
+  | { kind: 'ref'; name: string; at: number; field: string | null; fieldAt?: number; dec?: FieldDec; source: 'param' | 'time' | 'var' | 'other'; init?: string; initAt?: number }
   | { kind: 'other'; text: string; at: number };
 
 export interface DigestCall {
@@ -72,38 +74,70 @@ function rightText(n: t.Node): string | null {
   return null;
 }
 
+/** 包在变量外面、只改写法的一层：btoa(f)、encodeURIComponent(f) 是编码，String(f)、f.toString() 写出来的还是它自己。别的 undefined */
+function wrapOf(path: any): { path: any; dec?: FieldDec } | undefined {
+  const parent = path.parent as t.Node, node = path.node as t.Node;
+  if (t.isCallExpression(parent) && parent.arguments.length === 1 && parent.arguments[0] === node) {
+    const c = calleeOf(parent.callee);
+    if (!c || !/^(?:(?:window|self|globalThis)\.)?(?:btoa|String|encodeURIComponent)$/.test(c.text)) return undefined;
+    return { path: path.parentPath, ...(c.name === 'btoa' ? { dec: 'base64' as const } : c.name === 'encodeURIComponent' ? { dec: 'url' as const } : {}) };
+  }
+  // f.toString()：不带进制的
+  if (t.isMemberExpression(parent) && parent.object === node && t.isIdentifier(parent.property, { name: 'toString' }) && !parent.computed) {
+    const call = path.parentPath.parent as t.Node;
+    if (t.isCallExpression(call) && call.callee === parent && !call.arguments.length) return { path: path.parentPath.parentPath };
+  }
+  return undefined;
+}
 /** 这个变量作为请求里的哪个字段发出去：它被用作对象属性的值、赋给某个属性、append/set 的第二个参数、地址模板里 name= 后面的值 */
-function fieldOf(binding: any, skip: { start: number; end: number }): { field: string; at: number } | null {
-  for (const ref of binding.referencePaths as any[]) {
+function fieldOf(binding: any, skip: { start: number; end: number }): { field: string; at: number; dec?: FieldDec } | null {
+  // 原样发出去的优先；没有的再看编码过的
+  let coded: { field: string; at: number; dec?: FieldDec } | null = null;
+  for (const path of binding.referencePaths as any[]) {
     // 摘要调用自己的实参里的不算（md5("ts=" + t) 里的 ts= 是拼进签名的文字，不是它作为哪个字段发出去）
-    const rs = ref.node.start ?? -1;
+    const rs = path.node.start ?? -1;
     if (rs >= skip.start && rs < skip.end) continue;
-    const parent = ref.parent as t.Node;
-    if (t.isObjectProperty(parent) && parent.value === ref.node) {
-      const k = parent.key;
-      const name = !parent.computed && t.isIdentifier(k) ? k.name : t.isStringLiteral(k) ? k.value : null;
-      if (name) return { field: name, at: parent.start ?? 0 };
-    }
-    if (t.isAssignmentExpression(parent) && parent.right === ref.node && t.isMemberExpression(parent.left)) {
-      const p = parent.left.property;
-      const name = !parent.left.computed && t.isIdentifier(p) ? p.name : t.isStringLiteral(p) ? p.value : null;
-      if (name) return { field: name, at: parent.start ?? 0 };
-    }
-    if (t.isCallExpression(parent) && parent.arguments[1] === ref.node && t.isStringLiteral(parent.arguments[0])) {
-      const c = calleeOf(parent.callee);
-      if (c && /^(append|set)$/.test(c.name)) return { field: parent.arguments[0].value, at: parent.start ?? 0 };
-    }
-    if (t.isTemplateLiteral(parent)) {
-      const i = parent.expressions.indexOf(ref.node);
-      const before = i >= 0 ? parent.quasis[i]?.value.cooked ?? '' : '';
-      const m = /(?:^|[?&])([\w.\-[\]]+)=$/.exec(before);
-      if (m) return { field: m[1], at: parent.start ?? 0 };
-    }
-    if (t.isBinaryExpression(parent) && parent.operator === '+' && parent.right === ref.node) {
-      // "/x?page=" + p + "&_ts=" + t：+ 从左往右结合，t 左边是 (("/x?page=" + p) + "&_ts=")，取它最右边的那段文字
-      const m = /(?:^|[?&])([\w.\-[\]]+)=$/.exec(rightText(parent.left) ?? '');
-      if (m) return { field: m[1], at: parent.start ?? 0 };
-    }
+    let ref = path;
+    const decs: FieldDec[] = [];
+    for (let w = wrapOf(ref); w; w = wrapOf(ref)) { ref = w.path; if (w.dec) decs.push(w.dec); }
+    const hit = sentAs(ref);
+    if (!hit) continue;
+    // 拼进地址里的，encodeURIComponent 那一层在读地址参数时已经解开了
+    if (hit.inUrl && decs[decs.length - 1] === 'url') decs.pop();
+    const { field, at } = hit;
+    if (!decs.length) return { field, at };
+    // 编了两层的不认：字段的值只解一层
+    if (decs.length === 1) coded ??= { field, at, dec: decs[0] };
+  }
+  return coded;
+}
+/** 这个表达式的值写进了请求的哪个字段；inUrl：是拼进地址里的 */
+function sentAs(ref: any): { field: string; at: number; inUrl?: true } | null {
+  const parent = ref.parent as t.Node;
+  if (t.isObjectProperty(parent) && parent.value === ref.node) {
+    const k = parent.key;
+    const name = !parent.computed && t.isIdentifier(k) ? k.name : t.isStringLiteral(k) ? k.value : null;
+    if (name) return { field: name, at: parent.start ?? 0 };
+  }
+  if (t.isAssignmentExpression(parent) && parent.right === ref.node && t.isMemberExpression(parent.left)) {
+    const p = parent.left.property;
+    const name = !parent.left.computed && t.isIdentifier(p) ? p.name : t.isStringLiteral(p) ? p.value : null;
+    if (name) return { field: name, at: parent.start ?? 0 };
+  }
+  if (t.isCallExpression(parent) && parent.arguments[1] === ref.node && t.isStringLiteral(parent.arguments[0])) {
+    const c = calleeOf(parent.callee);
+    if (c && /^(append|set)$/.test(c.name)) return { field: parent.arguments[0].value, at: parent.start ?? 0 };
+  }
+  if (t.isTemplateLiteral(parent)) {
+    const i = parent.expressions.indexOf(ref.node);
+    const before = i >= 0 ? parent.quasis[i]?.value.cooked ?? '' : '';
+    const m = /(?:^|[?&])([\w.\-[\]]+)=$/.exec(before);
+    if (m) return { field: m[1], at: parent.start ?? 0, inUrl: true };
+  }
+  if (t.isBinaryExpression(parent) && parent.operator === '+' && parent.right === ref.node) {
+    // "/x?page=" + p + "&_ts=" + t：+ 从左往右结合，t 左边是 (("/x?page=" + p) + "&_ts=")，取它最右边的那段文字
+    const m = /(?:^|[?&])([\w.\-[\]]+)=$/.exec(rightText(parent.left) ?? '');
+    if (m) return { field: m[1], at: parent.start ?? 0, inUrl: true };
   }
   return null;
 }
@@ -137,7 +171,7 @@ export function digestCalls(ast: File, code: string, offsets: number[], hashCall
           const binding = path.scope.getBinding(p.name);
           if (!binding) return { kind: 'ref', name: p.name, at, field: null, source: 'other' };
           const fld = fieldOf(binding, { start: node.start ?? 0, end: node.end ?? 0 });
-          const base = { kind: 'ref' as const, name: p.name, at, field: fld?.field ?? null, ...(fld ? { fieldAt: fld.at } : {}) };
+          const base = { kind: 'ref' as const, name: p.name, at, field: fld?.field ?? null, ...(fld ? { fieldAt: fld.at } : {}), ...(fld?.dec ? { dec: fld.dec } : {}) };
           if (binding.kind === 'param') return { ...base, source: 'param' };
           const decl = binding.path.node;
           if (t.isVariableDeclarator(decl) && decl.init) {

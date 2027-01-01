@@ -12,6 +12,7 @@ import { parseCode } from './parser.js';
 import { digestCalls, type DigestCall } from './digest-inputs.js';
 import { digestStdOf, type DigestStd } from './digest-pipeline.js';
 import { stringShapes, type StringShape } from './string-shapes.js';
+import { detectCharArith, type CharArithConst, type CharArithMatch, type CharArithSample } from './char-arith.js';
 import { decryptSites, withText, nearRanges, secretLiterals, numberLiterals, declaredSources, fnRangeAt, callOffsets, moduleRanges, type DecryptSite } from './decrypt-sites.js';
 import { callerChain, moduleAt, type ChainImport, type ChainResult } from './call-chain.js';
 import { hashCallSites } from './hash-place.js';
@@ -21,8 +22,9 @@ import { searchCipher, decodeOnly, type SecretSource, type CipherHit, type Ciphe
 import { hexBytes } from './algo-kit.js';
 import { aesBoxes, detectCryptoConstants, hashCandidates, type CryptoFinding } from './crypto-detect.js';
 import { recomputeDigest, variantsFromFindings, formulaText, formulaValues, formulaInput, type Atom, type DigestKind } from './field-verdict.js';
-import { decryptCandidates, outsideRefsFor, outsideRefFor, type DecryptCandidate, type OutsideRef } from './response-decode.js';
-import { planFunctionExport, pageFunctionAt, nestedFnRanges, type ExportPlan, type ExportReject, type ExportValues, type PageFunctionRef } from './function-export.js';
+import { decryptCandidates, outsideRefsFor, type DecryptCandidate, type OutsideRef } from './response-decode.js';
+import { exportStatic, type ExportStatic } from './export-static.js';
+import { planFunctionExport, type ExportPlan, type ExportReject, type ExportValues } from './function-export.js';
 import { shapeCandidates, type ShapeCandidate } from './shape-candidates.js';
 import { cryptoEntries, matchCalls, explainText, jsonForms, paramsAt, traceFns, computedHeaderWrites, valueAssigns, valueFlow, ownNames, type ValueFlow, type TraceFn, type CryptoEntry, type RecordedCall, type CallSearch, type TextPart } from './crypto-calls.js';
 import { passAt, paramSame, localMade, type PassKind } from './call-pass.js';
@@ -46,11 +48,6 @@ import { dataUrlText, mismatch, parseSourceMap, stringDiff, type SourceMapResult
 
 /** 一个函数在原文里的范围和它的参数个数、名字（按定义位置在页面里找函数对象用） */
 export interface FnAt { start: number; end: number; arity: number; names: string[] }
-/**
- * 没有暂停时导出、核对原文 [at[0], at[1]) 这个函数要在原文上看的几样（manual-panel.ts 的 exportProbe 原来在面板主线程上解析整个脚本）：
- * fn 原文里的这个函数（pageFunctionAt）；outside 从函数外面取到它的写法；fa 按定义位置找它要的（fnRangeAt）；nested 它里面嵌套的函数
- */
-export interface ExportStatic { at: [number, number]; fn: PageFunctionRef | null; outside: string | null; fa: FnAt | null; nested: [number, number][] }
 
 export type LocalJob =
   /** 脚本里加密 / 解密的调用，和它们附近的字面量 */
@@ -81,10 +78,14 @@ export type LocalJob =
   | { job: 'shapes'; code: string; offsets: number[]; hashCall: string }
   /** 2026-12-14（match/1）：写入位置附近的整数字面量和只由数字算成的式子（第 5 步的搜索认「减去 / 加上的数」用） */
   | { job: 'num-literals'; code: string; offsets: number[]; hashCall: string }
+  /** 上面三样一次给出（面板每个脚本三样都要） */
+  | { job: 'near-literals'; code: string; offsets: number[]; hashCall: string }
+  /** 2026-12-29：是不是逐字符的算术变换（core/char-arith.ts）：组合多的时候要几百毫秒，原来在面板主线程上算，点一次字段卡一下 */
+  | { job: 'char-arith'; samples: CharArithSample[]; consts: CharArithConst[] }
   /** 2026-12-10 写这个字段的函数里调用的摘要函数：实参的各段、各段作为哪个字段发出去（core/digest-inputs.ts） */
   | { job: 'digest-inputs'; code: string; offsets: number[]; hashCall: string }
   /** 用这些值重算摘要；findings 是各脚本里认出的常量，改过的会换进标准实现一并试 */
-  | { job: 'digest'; value: string; atoms: Atom[]; findings: CryptoFinding[][]; maxMs: number; shapes?: string[][] }
+  | { job: 'digest'; value: string; atoms: Atom[]; findings: CryptoFinding[][]; maxMs: number; shapes?: string[][]; clock?: number[] }
   /** 名字像解密、或里面调用了解密函数的函数（在页面里只读调用的候选） */
   | { job: 'decrypt-cands'; code: string }
   /** 这些函数从外面怎么取到（声明的名字、赋值左边的写法、对象.键），和各自里面嵌套的函数 */
@@ -129,7 +130,7 @@ export type LocalJob =
   | { job: 'arg-fields'; code: string; at: number; args: ArgAsk[]; argc: number }
   /** 一段文字是由哪些值拼出来的 */
   /** json：别处见到的 JSON 文字（请求体、记录到的调用的参数）：消息里的 JSON 是由它改写出来的，整段标出来（crypto-calls.ts 的 jsonForms） */
-  | { job: 'explain-text'; text: string; atoms: { label: string; text: string }[]; json?: { label: string; text: string }[] }
+  | { job: 'explain-text'; text: string; atoms: { label: string; text: string }[]; json?: { label: string; text: string }[]; at?: number }
   /** 脚本里写这个字段的位置 */
   | { job: 'field-writers'; code: string; field: string; header: boolean; cookie: boolean }
   /**
@@ -185,6 +186,9 @@ export interface RecordScan { entries: CryptoEntry[]; inner: (TraceFn | null)[];
 /** sboxes：找加密调用时，脚本里可能是改过的 AES S 盒的表（crypto-detect.ts 的 aesBoxes） */
 export interface SitesResult { sites: DecryptSite[]; literals: SecretSource[]; sboxes?: string[] }
 export interface CipherResult { hit: CipherHit | null; stats: CipherSearchStats }
+/** near-literals 的结果：salts、shapes、num-literals 三个活各自的 */
+/** clock：这些地方的代码里用到了 Date */
+export interface NearLiterals { salts: SecretSource[]; shapes: StringShape[]; nums: string[]; clock: boolean }
 export interface CryptoResult {
   findings: CryptoFinding[];
   /** 名字像标准摘要的函数（只收有函数体的）：用固定输入核对用 */
@@ -230,7 +234,7 @@ const rsaOpened = (r: RsaCallDecrypt | null, texts: string[]): RsaOpened | null 
 };
 /** field-scan 的结果。gain：还原视图比原文多得出什么（要等还原视图）；null 时 writers 是原文里的写入位置 */
 export interface FieldScan { gain: ViewGain; writers: FieldWriter[] | null }
-export type LocalResult = SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
+export type LocalResult = NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
@@ -421,8 +425,14 @@ function runJob(j: LocalJob): LocalResult {
       const near = nearOf(ast, j.offsets, j.hashCall);
       return numberLiterals(ast as any, near.ranges, near.offs);
     }
+    case 'near-literals': {
+      const ask = { code: j.code, offsets: j.offsets, hashCall: j.hashCall };
+      return { salts: runJob({ job: 'salts', ...ask }) as SecretSource[], shapes: runJob({ job: 'shapes', ...ask }) as StringShape[], nums: runJob({ job: 'num-literals', ...ask }) as string[],
+        clock: nearOf(astOf(j.code), j.offsets, j.hashCall).ranges.some((r) => /\bDate\b/.test(j.code.slice(r.start, r.end))) };
+    }
+    case 'char-arith': return detectCharArith(j.samples, j.consts);
     case 'digest': {
-      const r = recomputeDigest(j.value, j.atoms, variantsOf(j.findings), { maxMs: j.maxMs, ...(j.shapes ? { shapes: j.shapes } : {}) });
+      const r = recomputeDigest(j.value, j.atoms, variantsOf(j.findings), { maxMs: j.maxMs, ...(j.shapes ? { shapes: j.shapes } : {}), ...(j.clock ? { clock: j.clock } : {}) });
       const m = r.match;
       return {
         match: m ? {
@@ -483,15 +493,11 @@ function runJob(j: LocalJob): LocalResult {
       return r.ok && diff ? { ...r, diff } satisfies SourceMapResult : r;
     }
     case 'explain-text':
-      return explainText(j.text, j.json?.length ? [...jsonForms(j.text, j.json), ...j.atoms] : j.atoms);
+      return explainText(j.text, j.json?.length ? [...jsonForms(j.text, j.json), ...j.atoms] : j.atoms, j.at);
     case 'field-writers':
       return writersIn(j.code, j.field, j.header, j.cookie);
-    case 'export-static': {
-      const ast = astOf(j.code) as any;
-      const fn = pageFunctionAt(ast, j.code, j.start, j.end);
-      if (!fn) return { at: [j.start, j.end], fn: null, outside: null, fa: null, nested: [] };
-      return { at: [j.start, j.end], fn, outside: outsideRefFor(ast, j.code, fn.start, fn.end), fa: fnRangeAt(ast, fn.start, fn.end), nested: nestedFnRanges(ast, fn.start, fn.end) };
-    }
+    case 'export-static':
+      return exportStatic(astOf(j.code), j.code, j.start, j.end);
     case 'view-gain': {
       const ast = astOf(j.code) as any;
       for (const n of j.names) { const g = viewGain(ast, n, true); if (g) return g; }

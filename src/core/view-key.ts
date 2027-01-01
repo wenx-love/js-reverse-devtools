@@ -1,9 +1,9 @@
 /**
- * 还原视图缓存键的几块（面板 viewCacheKey 与分析 Worker 共用，同样的参数算出同样的摘要）。
+ * 还原视图缓存键的几块（面板 restored-view.ts 的 viewCacheKey 与 Worker 里的 script-dry.ts 共用）。
  *
- * 2026-12-06 nhsa 的 app.js：不下断点解码出 63392 个值，候选写成 JSON 有几十 MB；原来面板每次生成还原视图前都在主线程上
+ * 2026-12-06 nhsa 的 app.js：不下断点解码出 63392 个值，写成 JSON 有几十 MB；原来面板每次生成还原视图前都在主线程上
  * JSON.stringify（带检查纯数据的 replacer）、TextEncoder、SHA-256 整份参数，一次 927 ms 不响应。
- * 改为：候选的摘要由生成候选的 Worker 顺手算好（dryKeysByScript），源码的摘要同一份只算一次，主线程只拼几个短的摘要。
+ * 改为：解码值的摘要由验证它们的 Worker 顺手算好（ScriptDry.key），源码的摘要同一份只算一次，主线程只拼几个短的摘要。
  */
 
 /**
@@ -27,22 +27,4 @@ export function plainJson(v: unknown): string | null {
 export async function sha256Hex(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(buf), (x) => x.toString(16).padStart(2, '0')).join('');
-}
-
-/** 一个脚本自己的那些候选（按原来的先后）的摘要；不是纯数据时 '' */
-export async function candidatesKey(own: unknown[]): Promise<string> {
-  const j = plainJson(own);
-  return j === null ? '' : sha256Hex(j);
-}
-
-/** 预检结果里每个脚本自己的那些候选的摘要，按 scriptId（没有候选的脚本不列：调用的地方按空列表算） */
-export async function dryKeysByScript(dry: { candidates: { scriptId: string }[] }): Promise<Record<string, string>> {
-  const by = new Map<string, unknown[]>();
-  for (const c of dry.candidates) {
-    const list = by.get(c.scriptId);
-    if (list) list.push(c); else by.set(c.scriptId, [c]);
-  }
-  const out: Record<string, string> = {};
-  for (const [id, own] of by) out[id] = await candidatesKey(own);
-  return out;
 }

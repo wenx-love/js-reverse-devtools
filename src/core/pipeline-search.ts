@@ -23,6 +23,7 @@ import { cipherLabel, cipherSpec, fromTable, isB64Table, isCipherSpec, openText,
 import { settleByBtoa } from './btoa-settle.js';
 import { samePipeline, timeSkewLimit } from './site-rules.js';
 import { heldPulled } from './held-time.js';
+import { decText, openedValue, openValue, type FieldDec } from './field-decode.js';
 
 /** 记到的一个中间值：key 是它是什么（例如「btoa 第 1 次的实参」），values 和样本一一对应（这次没记到的是 undefined） */
 export interface SearchAnchor { key: string; label: string; values: (string | undefined)[] }
@@ -134,7 +135,7 @@ function b64Encode(bytes: number[], url: boolean, pad: boolean): string {
 /** 一种来源说成人话（几个来源各次的值都一样时写进 unsure） */
 function describe(n: IrNode): string {
   switch (n.op) {
-    case 'field': return '字段 ' + n.name + ' 的值';
+    case 'field': return '字段 ' + n.name + ' 的值' + (n.dec ? decText(n.dec) : '');
     case 'path': return '接口路径' + (n.drop ? '（去掉开头 ' + n.drop + ' 段）' : '');
     case 'params': return (n.from === 'query' ? '其余地址参数' : '其余地址参数和请求体字段') + '的值' + (n.order === 'sorted' ? '按字典序' : '照原来的先后');
     case 'pairs': return (n.from === 'query' ? '其余地址参数' : '其余地址参数和请求体字段') + '写成「名字' + n.eq + '值」' + (n.order === 'sorted' ? '按名字排序' : '照原来的先后');
@@ -232,6 +233,12 @@ function buildPool(c: Ctx): void {
   const names = new Set<string>();
   for (const x of [...S[0].query, ...S[0].body]) names.add(x.name);
   for (const nm of names) if (S.every((s) => [...s.query, ...s.body].some((x) => x.name === nm))) add({ op: 'field', name: nm, ev: '各次请求的这一段都是字段 ' + nm + ' 的值' }, 1);
+  // 2026-12-31（mashangpa 第 9 题的 tt = btoa(毫秒时间戳)）：每次都解得开同一种编码的字段，解开以后的文字也是来源；和别的字段的值一样的不重复加
+  const plainKeys = new Set(terms.map((t) => key(t.vals)));
+  for (const nm of names) {
+    const got = S.map((s) => { const f = [...s.query, ...s.body].find((x) => x.name === nm); return f ? openedValue(f.value) : null; }), dec = got[0]?.dec;
+    if (dec && got.every((o) => o?.dec === dec) && !plainKeys.has(key(got.map((o) => o!.text)))) add({ op: 'field', name: nm, dec, ev: '各次请求的这一段都是字段 ' + nm + ' 的值' + decText(dec) }, 1.5);
+  }
   // 接口路径（baseURL 的前缀可能没拼进去：去掉开头一两段）
   const segs = Math.min(...S.map((s) => s.path.split('/').length - 1));
   for (let d = 0; d <= Math.min(2, segs - 1); d++) add({ op: 'path', drop: d, ev: '各次请求的这一段都是自己的接口路径' + (d ? '（去掉开头 ' + d + ' 段）' : '') }, 1 + d);
@@ -248,6 +255,8 @@ function buildPool(c: Ctx): void {
   const base = terms.slice();
   // 一层变换：Base64（UTF-8，四种写法）、URL 编码
   for (const t of base) {
+    // 解开过的不再编回去：那就是字段原样的值
+    if (t.node.op === 'field' && t.node.dec) continue;
     for (const url of [false, true]) for (const pad of [true, false]) {
       add({ op: 'base64', utf8: true, url, pad, of: t.node, ev: '各次请求的这一段都是' + describe(t.node) + '的' + (url ? ' URL 写法的' : ' ') + 'Base64' + (pad ? '' : '（不带 =）') }, t.cost + 1 + (url ? 0.1 : 0) + (pad ? 0 : 0.1));
     }
@@ -287,7 +296,7 @@ function buildPool(c: Ctx): void {
 /** 来源在一次请求里的值（没有时间那一步，不会有认不出的节点） */
 function evalTerm(n: IrNode, s: IrSample): string | null {
   switch (n.op) {
-    case 'field': { const f = [...s.query, ...s.body].find((x) => x.name === n.name); return f ? f.value : null; }
+    case 'field': { const f = [...s.query, ...s.body].find((x) => x.name === n.name); return !f ? null : n.dec ? openValue(f.value, n.dec) : f.value; }
     case 'path': { const segs = s.path.split('/'); return n.drop > 0 ? '/' + segs.slice(1 + n.drop).join('/') : s.path; }
     case 'join': {
       const of = n.of;
@@ -1054,11 +1063,11 @@ function flatten(n: IrNode): IrNode {
 
 export const ASCII_NOTE = '转成字节时按 UTF-8 还是每个字符当一个字节：这一页这一步的字都是 ASCII，两种转出来一样';
 /** 值是发请求的时间（10 位的秒或 13 位的毫秒，和发请求的时间差一天以内）的字段：以后也是这样的数字，不会有要编码的字、中文这类字 */
-function timeField(name: string, S: IrSample[]): boolean {
+function timeField(name: string, S: IrSample[], dec?: FieldDec): boolean {
   return S.every((s) => {
-    const f = [...s.query, ...s.body].find((x) => x.name === name);
-    if (!f || !/^(\d{10}|\d{13})$/.test(f.value)) return false;
-    return Math.abs(s.time - Number(f.value) * (f.value.length === 10 ? 1000 : 1)) <= DAY;
+    const f = [...s.query, ...s.body].find((x) => x.name === name), v = f && dec ? openValue(f.value, dec) : f?.value;
+    if (!v || !/^(\d{10}|\d{13})$/.test(v)) return false;
+    return Math.abs(s.time - Number(v) * (v.length === 10 ? 1000 : 1)) <= DAY;
   });
 }
 /**
@@ -1067,7 +1076,7 @@ function timeField(name: string, S: IrSample[]): boolean {
  */
 function readsText(n: IrNode, S: IrSample[]): boolean {
   switch (n.op) {
-    case 'field': return !timeField(n.name, S);
+    case 'field': return !timeField(n.name, S, n.dec);
     case 'params': case 'pairs': return S.some((s) => (n.from === 'query' ? s.query : [...s.query, ...s.body]).some((x) => !timeField(x.name, S)));
     case 'concat': return n.parts.some((p) => readsText(p, S));
     default: return 'of' in n ? readsText(n.of, S) : false;
@@ -1125,7 +1134,7 @@ function pageNotes(root: IrNode, samples: IrSample[], clocks: (number | undefine
     if (n.op === 'concat') { const parts = n.parts.map(walk); if (parts.some((p, i) => p !== n.parts[i])) out = { ...n, parts }; }
     else if ('of' in n) { const of = walk(n.of); if (of !== n.of) out = { ...n, of } as IrNode; }
     const notes: string[] = [];
-    if (n.op === 'field' && !timeField(n.name, samples)) {
+    if (n.op === 'field' && !timeField(n.name, samples, n.dec)) {
       const v = strs(n);
       if (v && urlSafe(v)) notes.push(qq(describe(n)) + URL_NOTE_TAIL);
     } else if (n.op === 'join' && (n.of.op === 'params' || n.of.op === 'pairs')) {

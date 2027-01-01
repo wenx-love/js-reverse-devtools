@@ -25,7 +25,7 @@ import { type ParamRow, paramBox, provEvidence, provHead, provLine, whyUnsure } 
 import { type LocalOwner, SITES_AHEAD_MAX, type SiteJob, localLanes, localTry, sitesBy, sitesOf, sitesRunning } from './local-worker.js';
 import { pairsOf } from './view-spots.js';
 import { type LocalDecrypt, type LocalSite, liveScriptId, siteJobs } from './decrypt-sites.js';
-import { ONE_SCRIPT_MAX, cryptoCalls, recAdds } from './recording-store.js';
+import { ONE_SCRIPT_MAX, callRec, cryptoCalls, recAdds } from './recording-store.js';
 
 // ── 重的纯计算放到 Worker 里（core/local-analysis.ts）──
 // 2026-12-05 用户：「我感觉请求这里有点卡，读取返回内容的时候是点不了另一个请求的，而且滚动也卡」。
@@ -51,6 +51,8 @@ export async function localDecrypt(value: string, list: Script[], skip: Set<stri
   // deadline：请求里的字段点一下就要有结果，整个过程有时间上限；返回内容不限（每一步自己有上限）
   const left = (ms: number): number => Math.max(200, Math.min(ms, deadline - Date.now()));
   const jobs = siteJobs(list, kind).filter((j) => !skip.has(j.key));
+  // 这次分析开始以后才开始记录的
+  const recWas = callRec.active || callRec.starting, recNow = (): boolean => !recWas && (callRec.active || callRec.starting);
   let looking = true;
   const on = (): boolean => looking && alive() && Date.now() <= deadline;
   void pumpSites(jobs, kind, owner, on, false);
@@ -123,6 +125,8 @@ export async function localDecrypt(value: string, list: Script[], skip: Set<stri
         kept.push({ s: x.s, si: x.si, fallback });
       }
       if (!fns.length) continue;
+      // 2026-12-30 剑鱼标讯：分析到一半用户点了「记录加密调用」、接着翻页。读闭包要让页面列出它的全部函数，大页面一停就是几秒，正好赶上翻页；记录到的值里就有密钥，不读了
+      if (recNow()) { res.notes.push('中途开始记录加密调用了，没有再读页面里的闭包（要让页面停一下）：记录以后重新发一次请求，再点新的那一条'); break; }
       const probes = kept.flatMap((k, i) => closureProbes(k.s, PAGE_SECRETS_FN).map((p) => ({ ...p, target: 'f' + i, fallback: k.fallback, id: 'f' + i + ':' + p.id, tag: ui + '#' + k.si })));
       // 二进制的密文按 ArrayBuffer 传（页面里先按长度建好再逐个写进去：V8 的只读检查不让用数组直接构造）
       const binArg = isBinaryString(value) ? Array.from(latin1Bytes(value)) : null;

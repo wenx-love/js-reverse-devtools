@@ -2,7 +2,7 @@
  * Decoder 页：找到的解码函数，和当前页面还有效的脚本
  */
 import { type CandidateDecoder } from '../../../core/decoder-discovery.js';
-import type { DecoderCapture } from '../../debugger/capture-types.js';
+import type { ValuedScript } from '../value-store.js';
 import { type ValidationScript } from '../../../core/capture-validation.js';
 import type { Script } from './types.js';
 import { decCandidatesEl } from './dom.js';
@@ -241,7 +241,7 @@ export const retiredScriptIds = new Set<string>();
 export function currentValidationScripts(): ValidationScript[] {
   const out: ValidationScript[] = [];
   // 50 个 Worker 用同一个脚本，就有 50 份一样的：有解码值的都要，没有的只留一份（每一份都要整个送进 Worker 核对）
-  const has = new Set(allCaptures().map((c) => c.scriptId)), seen = new Map<string, Set<string>>();
+  const has = new Set(valuedScripts().map((s) => s.scriptId)), seen = new Map<string, Set<string>>();
   const live = [...discoveredScripts.values()].filter((s) => s.source && !retiredScriptIds.has(s.scriptId));
   for (const s of live) if (has.has(s.scriptId)) (seen.get(s.url) ?? seen.set(s.url, new Set()).get(s.url)!).add(s.source!);
   for (const s of live) {
@@ -255,6 +255,7 @@ export function currentValidationScripts(): ValidationScript[] {
   }
   return out;
 }
-export function allCaptures(): DecoderCapture[] {
-  return session.manualPanel ? session.manualPanel.getCaptures() : [];
+/** 断点、沙箱取得过解码值的脚本，最后取到的在最后 */
+export function valuedScripts(): ValuedScript[] {
+  return session.manualPanel ? session.manualPanel.values.scripts() : [];
 }

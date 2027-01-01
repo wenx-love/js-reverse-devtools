@@ -1,6 +1,7 @@
 /**
  * 共享状态用到的数据形状（只有类型，没有代码）
  */
+import type { PackedChanges } from '../../../core/panel-view.js';
 import type { CallRecordFound } from '../../debugger/types.js';
 
 export interface Script {
@@ -8,7 +9,7 @@ export interface Script {
   source: string;
   size: number;
   recovered?: string;
-  transforms?: any[];
+  transforms?: PackedChanges;
   stats?: any;
   // Phase 4: 位置级替换需要的字段
   scriptId?: string;
@@ -33,7 +34,6 @@ export interface MappedPane {
 // 只在初始化与导航时更新身份，避免旧文档的响应回调把新文档身份提前写进旧列表。
 // 判定是异步的：判定完成之前到达的脚本先排在 navGate 之后，免得新文档的同 URL 脚本被当作旧列表里的重复项丢掉。
 export interface DocIdentity { timeOrigin: number; href: string }
-export interface ReportRow { loc: string; exact: boolean; tag: string; rule: string; orig: string; repl: string }
 export type LoadRec = { h: string; loads: string[]; differs: boolean };
 /**
  * 页面的 HTML 文档：主页面和内嵌的页面，最多 4 个，按加载时的原文。用 DevTools 的资源接口读，不在页面里执行代码。

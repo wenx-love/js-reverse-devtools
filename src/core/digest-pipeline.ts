@@ -14,6 +14,7 @@ import type { IrNode } from './algorithm-ir.js';
 import { DIGESTS, type ConstSwap, type DigestName } from './algo-kit.js';
 import type { Atom, DigestMatch } from './field-verdict.js';
 import type { DigestCall } from './digest-inputs.js';
+import { decText } from './field-decode.js';
 
 /** hmac：HMAC 的密钥（脚本里的字面量）；slice：只取十六进制里的一段；swap、shifts：改过的常量、MD5 的左移位数 */
 export interface DigestStd { alg: DigestName; out: 'hex' | 'HEX' | 'base64'; swap?: ConstSwap[]; shifts?: number[]; hmac?: string; slice?: { from: number; to: number } }
@@ -51,7 +52,7 @@ export function pipelineFromCall(call: DigestCall, std: DigestStd, has: (name: s
     if (p.kind === 'lit') { if (p.text) nodes.push({ op: 'const', value: p.text, ev: '代码里的字面量' }); continue; }
     if (p.kind !== 'ref' || !p.field || !has(p.field)) return null;
     const from = p.source === 'param' ? '函数的参数 ' + p.name : p.source === 'time' ? p.name + ' = ' + (p.init ?? '') + '（页面取时）' : p.init ? p.name + ' = ' + p.init : '变量 ' + p.name;
-    nodes.push({ op: 'field', name: p.field, ev: from + '，作为 ' + p.field + ' 发出' });
+    nodes.push({ op: 'field', name: p.field, ...(p.dec ? { dec: p.dec } : {}), ev: from + '，' + (p.dec ? '编码后' : '') + '作为 ' + p.field + ' 发出' });
   }
   if (!nodes.length) return null;
   return digestNode(std, nodes, '代码里调用 ' + call.callee);
@@ -64,7 +65,7 @@ export function pipelineFromMatch(parts: MatchPart[], std: DigestStd): IrNode | 
   for (const p of parts) {
     if ('sep' in p) { if (p.sep) nodes.push({ op: 'const', value: p.sep, ev: '分隔符' }); continue; }
     if (p.kind === 'salt') { nodes.push({ op: 'const', value: p.text, ev: p.label }); continue; }
-    if (p.kind === 'field' && p.name && p.where && WHERE_TEXT[p.where]) { nodes.push({ op: 'field', name: p.name, ev: p.label }); continue; }
+    if (p.kind === 'field' && p.name && p.where && WHERE_TEXT[p.where]) { nodes.push({ op: 'field', name: p.name, ...(p.dec ? { dec: p.dec } : {}), ev: p.label }); continue; }
     if (p.kind === 'canon' && p.fields?.length && p.order) {
       for (const n of p.fields) nodes.push({ op: 'field', name: n, ev: p.label });
       unsure.push('是固定的这几个参数（' + p.fields.join('、') + '）照这个先后拼，还是全部参数' + (p.order === 'sorted' ? '按名字排序' : '照原来的先后') + '再拼：这次请求里只有这几个参数，只看值分不出来');
@@ -88,7 +89,7 @@ export function pipelineFormula(whole: IrNode): string | null {
   const text: string[] = [];
   for (const p of parts) {
     if (p.op === 'const') text.push(JSON.stringify(p.value));
-    else if (p.op === 'field') text.push(p.name);
+    else if (p.op === 'field') text.push(p.name + (p.dec ? decText(p.dec) : ''));
     else return null;
   }
   const call = root.hmac !== undefined ? 'HMAC-' + root.alg + '(密钥 = ' + JSON.stringify(root.hmac) + '，消息 = ' + text.join(' + ') + ')' : (root.swap?.length || root.shifts ? '改过的 ' : '') + root.alg + '(' + text.join(' + ') + ')';

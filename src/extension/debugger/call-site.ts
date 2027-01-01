@@ -169,6 +169,34 @@ export function callArgsAt(src: string, at: number): string[] {
   return out.length === 1 && out[0] === '' ? [] : out;
 }
 
+/** 变量名、数字、字符串，后面是加号或者到头了 */
+const SUM = /\s*(?:([\w$\u00a0-\uffff]+)|"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*')\s*(\+(?![+=])|$)/y;
+/** 只由变量名、字面量和加号组成的表达式里用到哪些变量；别的写法给 null */
+function sumOf(text: string): string[] | null {
+  const names: string[] = [];
+  for (SUM.lastIndex = 0; ;) {
+    const m = SUM.exec(text);
+    if (!m) return null;
+    if (m[1] && !/^\d/.test(m[1])) names.push(m[1]);
+    if (!m[2]) return names;
+  }
+}
+/**
+ * 2026-12-30：停着的一层正在执行的那次调用（at 同 callArgsAt）。callee：调用的是什么，只认变量名和 a.b.c；args：各个实参的原文，uses 是里面用到的变量
+ * （不是变量名、字面量相加的给 null）。实参里有展开的、有赋值的不认，给 null
+ */
+export function directCall(src: string, at: number): { callee: string; args: { text: string; uses: string[] | null }[] } | null {
+  const args = callArgsAt(src, at);
+  if (!args.length) return null;
+  let from = at;
+  while (from > 0 && (ID.test(src[from - 1]) && !/\s/.test(src[from - 1]) || src[from - 1] === '.')) from--;
+  const callee = src.slice(from, src.indexOf('(', at)).trim();
+  // 点号在上一行的，前面还有；/a/i.test(x) 的 i 不是变量
+  if (/(?:\.\s*|\/)$/.test(src.slice(Math.max(0, from - 200), from)) || !/^(?!\d)[\w$\u00a0-\uffff]+(?:\.[\w$\u00a0-\uffff]+)*$/.test(callee)) return null;
+  for (const x of args) { const code = codeOnly(x, 0, x.length); if (code === null || /^\s*\.\.\.|(?<![=!<>])=(?![=>])|(?:<<|>>)=|\+\+|--/.test(code)) return null; }
+  return { callee, args: args.map((text) => ({ text, uses: sumOf(text) })) };
+}
+
 /**
  * 停在一次赋值上（document.cookie = …：V8 停在 cookie 上或 = 上）：等号右边的表达式原文。不是简单赋值（+= 之类）、看不出来的给 null
  */
@@ -603,6 +631,20 @@ export function paramsOf(src: string, fn: number): { names: Set<string>; body: n
   return { names, body };
 }
 
+/**
+ * 2026-12-30：只转手的函数（混淆器给每次调用、每个运算包的那一层）：function (f, a, b) { return f(a, b); }、(a, b) => a + b。用到的只有它自己的参数。
+ * 往上找调用者时不停在它上面：返回的是里面那个函数返回的。规则同 core/plain-functions.ts 的 pass，后台没有语法树，按原文看
+ */
+export function passesOn(src: string, body: number, end: number, names: ReadonlySet<string>): boolean {
+  if (!names.size || end - body > 200) return false;
+  const text = src.slice(body, end).trim(), m = /^\{\s*return\b\s*([^;{}]*?)\s*;?\s*\}$/.exec(text), e = m ? m[1] : text;
+  const own = (x: string): boolean => names.has(x.trim().replace(/^\.\.\.\s*/, ''));
+  const call = /^([\w$]+)\s*\(([\w$\s,.]*)\)$/.exec(e);
+  if (call) return own(call[1]) && (!call[2].trim() || call[2].split(',').every(own));
+  const op = /^([\w$]+)\s*(?:[-+*/%&|^<>]|\*\*|&&|\|\||\?\?|<<|>>>?|[<>]=|[=!]==?|\b(?:in|instanceof)\b)\s*([\w$]+)$/.exec(e);
+  return !!op && own(op[1]) && own(op[2]);
+}
+
 /** 会停在半路的函数（见 suspends）是不是 async 函数、不是生成器：接着执行时外面没有别的函数。生成器从哪里接着执行都可能；看不出来的当成生成器 */
 export function asyncOnly(src: string, fn: number): boolean {
   if (suspends(src, fn) !== true) return false;
@@ -973,6 +1015,11 @@ function ownArgumentsOnly(code: string): string {
   }
   return out + code.slice(done);
 }
+/** 参数表里没有函数（默认值里写的），认得清 */
+function plainHead(src: string, fn: number, from: number): boolean {
+  const head = fn >= 0 && fn < from ? codeOnly(src, fn, from + (src[from] === '{' ? 0 : src[from - 1] === '{' ? -1 : 0)) : null;
+  return head !== null && !/=>|(?<![\w$.])(?:function|class)(?![\w$])|\)\s*\{/.test(head.replace(/=>[\s(]*$/, ''));
+}
 let lastCode: { src: string; fn: number; from: number; end: number; code: string | null } | null = null;
 /**
  * 2026-12-16：函数（fn 是 V8 给的位置，函数体从 from 到 end）执行时有没有可能改 name：变量重新赋值；name 是 a.b 的，还有给 a.b、a[…] 赋值。没有的，返回时读到的还是
@@ -981,9 +1028,7 @@ let lastCode: { src: string; fn: number; from: number; end: number; code: string
 export function mayAssign(src: string, fn: number, from: number, end: number, name: string): boolean {
   if (end - from > ASSIGN_MAX || !new RegExp('^' + NAME + '(?:\\.|$)').test(name)) return true;
   if (lastCode?.src !== src || lastCode.fn !== fn || lastCode.from !== from || lastCode.end !== end) {
-    const head = fn >= 0 && fn < from ? codeOnly(src, fn, from + (src[from] === '{' ? 0 : src[from - 1] === '{' ? -1 : 0)) : null;
-    const plainHead = head !== null && !/=>|(?<![\w$.])(?:function|class)(?![\w$])|\)\s*\{/.test(head.replace(/=>[\s(]*$/, ''));
-    let code = plainHead ? codeOnly(src, from, end) : null;
+    let code = plainHead(src, fn, from) ? codeOnly(src, from, end) : null;
     const own = code === null ? '' : ownArgumentsOnly(code);
     if (code !== null && (/\\|(?<![\w$.])(?:eval|with)(?![\w$])/.test(code) || (own.match(ARGUMENTS)?.length ?? 0) !== (own.match(ARGUMENTS_READ)?.length ?? 0))) code = null;
     lastCode = { src, fn, from, end, code };
@@ -1016,6 +1061,23 @@ export function mayAssign(src: string, fn: number, from: number, end: number, na
     if (has.test(code.slice(k, m.index + 1))) return true;
   }
   return false;
+}
+
+/**
+ * 2026-12-30：函数（fn、from、end 同 mayAssign）停在它里面的一次调用上，这段时间里它自己的变量 name 会不会变。从来不重新赋值的不会；赋过值的（var s = a + b），
+ * 里面没有别的函数（闭包改得到它）、没有用 arguments 的也不会：它停着，自己的代码不在执行
+ */
+export function staysSame(src: string, fn: number, from: number, end: number, name: string): boolean {
+  if (!mayAssign(src, fn, from, end, name)) return true;
+  const code = end - from <= ASSIGN_MAX && plainHead(src, fn, from) ? codeOnly(src, from, end) : null;
+  if (code === null || /\\|=>|(?<![\w$.])(?:function|class|eval|with|arguments)(?![\w$])/.test(code)) return false;
+  // 对象里的方法 { a(b) { … } }：前面写的不是 if、for 这些
+  for (const m of code.matchAll(/\)\s*\{/g)) {
+    let k = m.index, depth = 0;
+    for (; k >= 0; k--) if (code[k] === ')') depth++; else if (code[k] === '(' && !--depth) break;
+    if (!/(?<![\w$.])(?:if|for|for\s+await|while|switch|catch)\s*$/.test(code.slice(Math.max(0, k - 40), Math.max(0, k)))) return false;
+  }
+  return true;
 }
 
 /** 函数（fn、from 同 mayAssign）的参数名。有默认值、解构、剩余参数的，认不了的给 null */

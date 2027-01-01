@@ -121,8 +121,11 @@ export function spotsInView(pairs: Int32Array, spots: ViewSpot[]): number[] {
   });
 }
 
-/** 右栏选中的一段对到原文里的哪些地方。only：原文 [start, end) 里显示在右栏的，都在选中的这一段里 */
-export interface PickedSpots { first: number; last: number; only(start: number, end: number): boolean }
+/**
+ * 右栏选中的一段对到原文里的哪些地方。
+ * whole：原文这一段里显示在右栏的都是选中的，再宽就带上没选中的了；first 到 last 中间就有没选中的，null
+ */
+export interface PickedSpots { first: number; last: number; whole: [number, number] | null }
 /**
  * 2026-12-25 用户（mashangpa 第 8 题，右栏选中 str + time + config.data.page，提示「不是一个完整的表达式」）：原文是
  * O.a(O.b(str, time), config[x][y])，加号是混淆器的代理函数，从第一个名字截到最后一个名字，括号对不上。改按这些地方去找语法节点（selection-eval.ts 的 wholePiece）
@@ -138,8 +141,14 @@ export function pickedSpots(pairs: Int32Array, s: number, e: number, source: str
     if (at > last) last = at;
   }
   if (last < 0) return null;
-  // 调用末尾的右括号也有一对，落在选区后面一格，不算没选中的
-  return { first, last, only: (start, end) => { for (let k = 1; k < pairs.length; k += 2) { const at = pairs[k]; if (at >= start && at < end && !inside.has(at) && !/[)\]}]/.test(source[at])) return false; } return true; } };
+  let from = 0, to = source.length;
+  for (let k = 1; k < pairs.length; k += 2) {
+    const at = pairs[k], c = source.charCodeAt(at);
+    // 调用末尾的右括号 ) ] } 也有一对，落在选区后面一格，不算没选中的
+    if (c === 41 || c === 93 || c === 125 || inside.has(at)) continue;
+    if (at < first) from = Math.max(from, at + 1); else if (at > last) to = Math.min(to, at); else return { first, last, whole: null };
+  }
+  return { first, last, whole: [from, to] };
 }
 
 /**

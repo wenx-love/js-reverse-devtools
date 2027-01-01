@@ -30,7 +30,7 @@ import * as t from '@babel/types';
 import type { NodePath, Binding, Scope } from '@babel/traverse';
 import type { File } from '@babel/types';
 import { traverse } from './transforms/_common.js';
-import { freshScopes, someNode } from './quick-walk.js';
+import { edited, freshScopes, someNode } from './quick-walk.js';
 import { evalStringInfo, isDirectEvalCall } from './eval-scope.js';
 
 export interface ReadableRename {
@@ -508,6 +508,7 @@ function renameBinding(b: Binding, from: string, to: string): void {
     if (parent?.isObjectProperty() && parent.node.shorthand && parent.node.value === id) {
       parent.node.shorthand = false;
       parent.node.key = t.identifier(from);
+      edited();
     }
     id.name = to;
   };
@@ -573,6 +574,20 @@ function applyReadableNamesNow(ast: File): ReadableRename[] {
     },
   } as any);
   const out: ReadableRename[] = [];
+  const nameAt = (base: string, k: number): string => (k === 1 ? base : base + (/\d$/.test(base) ? '_' : '') + k);
+  /**
+   * val、val2、val3……里，从第几个起在这个作用域里还没有占用（前面的：保留字，用到的全局名字，自己或外层有同名的）。占用了的不会再空出来，记着：
+   * 不为每个变量从头试一遍（2026-12-30 nhsa：几千个变量都叫 val，试名字占了这一步的一半）
+   */
+  const freeFrom = new Map<Scope, Map<string, number>>();
+  const firstFree = (scope: Scope, base: string): number => {
+    let had = freeFrom.get(scope);
+    if (!had) freeFrom.set(scope, had = new Map());
+    let k = Math.max(had.get(base) ?? 1, scope.parent ? firstFree(scope.parent, base) : 1);
+    for (let name = nameAt(base, k); RESERVED.has(name) || freeNames.has(name) || scope.hasOwnBinding(name) || !!scope.parent?.getBinding(name); name = nameAt(base, k)) k++;
+    had.set(base, k);
+    return k;
+  };
   // 由外到内：外层先取名，内层取名时能看到外层已用的名字
   for (const scope of scopes) {
     if (scope.path.isProgram()) continue;
@@ -582,8 +597,8 @@ function applyReadableNamesNow(ast: File): ReadableRename[] {
     for (const [name, b] of Object.entries((scope as any).bindings as Record<string, Binding>)) {
       if (!OBF.test(name) || b.identifier.name !== name || pinned?.has(name)) continue;
       const base = hintFor(b);
-      let candidate = base;
-      for (let k = 2; !usable(candidate, b, freeNames, keptNames) || pinned?.has(candidate); k++) candidate = base + (/\d$/.test(base) ? '_' : '') + k;
+      let k = firstFree(scope, base), candidate = nameAt(base, k);
+      while (!usable(candidate, b, freeNames, keptNames) || pinned?.has(candidate)) candidate = nameAt(base, ++k);
       const derivedStart = typeof b.identifier.start === 'number' ? b.identifier.start : null;
       renameBinding(b, name, candidate);
       out.push({ original: name, renamedTo: candidate, derivedStart });

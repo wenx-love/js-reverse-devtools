@@ -48,6 +48,8 @@ export async function bodyRsaLines(r: NetworkRequestInfo): Promise<HTMLElement[]
     provEvidence('依据：解码后的字节数是这把密钥的模长（' + ((key.bits + 7) >> 3) + ' 个字节）的整数倍，每一段按整数都比它的模小；随机的字节也常常这样，所以只说像'),
     ...(key.kind === 'public' ? [provHead('info', '明文', '公钥加密，无明文', { hint: '公钥加密的密文只有私钥解得开，插件不试着解；请求里也没有它的明文' })] : [])];
 }
+/** 看更早的返回内容时一次取几个 */
+const BODIES_AT_ONCE = 8;
 /**
  * 不用找写入位置就能确定的来源，先查（快，点开字段马上有结果）：与别的字段相同（只是事实）；原样写在脚本里、页面的 HTML 里；
  * 原样出现在更早的返回内容里。settled：来源已经确定，lines 里是结论。返回 null：用户已经点了别的字段
@@ -186,19 +188,22 @@ export async function fieldOriginLines(r: NetworkRequestInfo, f: WireField, aliv
     // 刷新前那次页面加载里的（2026-12-07 93，酷狗刷新后的 dfid：注册设备的 POST 只在第一次加载时发，之后从 Cookie kg_dfid 读）。
     // 浏览器多半已经不给那次的返回内容了，取不到就跳过
     const before = (pastLoads[pastLoads.length - 1] ?? []).filter(plainish).slice(-30).reverse();
-    for (const [x, prior] of [...earlier.map((x) => [x, false] as const), ...before.map((x) => [x, true] as const)]) {
-      if (Date.now() - t0 > 2500) break;
-      if (carries(x, v)) continue;
-      const got = await bodyOf(x);
+    const list = [...earlier.map((x) => [x, false] as const), ...before.map((x) => [x, true] as const)].filter(([x]) => !carries(x, v));
+    // 2026-12-29：几个一起取，照原来的先后看（一个个取，刚打开页面时要一秒多）
+    for (let i = 0; i < list.length && Date.now() - t0 <= 2500; i += BODIES_AT_ONCE) {
+      const some = list.slice(i, i + BODIES_AT_ONCE), bodies = await Promise.all(some.map(([x]) => bodyOf(x)));
       if (!alive()) return null;
-      if ('error' in got || got.base64Encoded) continue;
-      res.looked++;
-      if (inCode(got.body) < 0) continue;
-      const label = nameOf(x);
-      rememberServerGave(v, label, r);
-      out.push(provHead('ok', '加密方式', '页面没有算，是' + (prior ? '刷新前那次页面加载里' : '') + (x.message ? '更早收到的消息给的（' : '更早的返回内容给的（') + label + '）' + keptIn(r, f)));
-      out.push(provEvidence('这个值原样出现在' + (x.message ? '那条消息里：' : '那次的返回内容里：') + '是服务器给的，页面原样带上'));
-      return settled();
+      for (const [k, [x, prior]] of some.entries()) {
+        const got = bodies[k];
+        if ('error' in got || got.base64Encoded) continue;
+        res.looked++;
+        if (inCode(got.body) < 0) continue;
+        const label = nameOf(x);
+        rememberServerGave(v, label, r);
+        out.push(provHead('ok', '加密方式', '页面没有算，是' + (prior ? '刷新前那次页面加载里' : '') + (x.message ? '更早收到的消息给的（' : '更早的返回内容给的（') + label + '）' + keptIn(r, f)));
+        out.push(provEvidence('这个值原样出现在' + (x.message ? '那条消息里：' : '那次的返回内容里：') + '是服务器给的，页面原样带上'));
+        return settled();
+      }
     }
     // 刷新前点这个字段时已经查到是哪次返回内容给的：这次页面加载没有再发那个请求，值是存着读出来的。
     // 只认同一个网站、而且刷新前的请求里确实带过这个值的（9d 复核 S1）

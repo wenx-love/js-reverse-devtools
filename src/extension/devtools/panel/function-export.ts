@@ -16,7 +16,8 @@ import { cjsCheckProgram, cjsRepro, plainJson, writeParts, type CheckOut, type W
 import { sameData, type CipherCall, type PageResult } from '../../../core/cipher-call.js';
 import { alsoText, cipherCallCode } from '../../../core/cipher-code.js';
 import type { SelectionRequest } from '../../../core/selection-eval.js';
-import { type FnAt, type ExportStatic } from '../../../core/local-analysis.js';
+import { type FnAt } from '../../../core/local-analysis.js';
+import type { ExportStatic } from '../../../core/export-static.js';
 import type { Script } from './types.js';
 import { exportCode, exportDialog, exportStatus, exportTitle } from './dom.js';
 import { errText, shortUrl } from './text.js';

@@ -119,7 +119,9 @@ function getOrCreateRecorder(tabId: number): RecorderGroup {
   let cr = callRecorders.get(tabId);
   if (!cr) {
     cr = new RecorderGroup({
-      send: (sid, method, params) => cdp.sendCommand(tabId, method, params, undefined, sid),
+      // 记录时用 Runtime.evaluate 读的都是浏览器自带的值（页面从什么时候开始的、Cookie、有没有人在操作），执行不到页面的函数
+      send: (sid, method, params) => cdp.sendCommand(tabId, method, params, undefined, sid, method === 'Runtime.evaluate'),
+      calling: (sid) => cdp.calling(tabId, sid),
       targets: () => cdp.targetsOf(tabId),
       emit: (event) => postPanel(tabId, { type: 'debugger-event', event }),
       quiet: (method, stop) => cdp.sendQuiet(tabId, method, stop),
@@ -180,18 +182,52 @@ function wasmScriptReported(tabId: number, scriptId: string): void {
   try { vmTracers.get(tabId)?.onWasmScript(scriptId); } catch { /* 忽略 */ }
 }
 
+/** 正在收尾的调试连接。gone：连着它的那个面板已经没了 */
+const endings = new Map<number, { done: Promise<void>; gone: boolean }>();
+/** 撤断点最多等这么久：页面正忙着的不等，断开以后断点自己没了（WASM 里的除外，见 wasm-frames.ts 的 WasmLeftovers） */
+const END_WAIT_MS = 1500;
+/** 结束一个标签页的调试连接：两种记录先撤掉自己的断点，再断开。再连的要等它完（debugger-connect） */
+function endSession(tabId: number, reason: string, gone: boolean): void {
+  const now = endings.get(tabId);
+  if (now) { now.gone ||= gone; return; }
+  const end = { done: Promise.resolve(), gone };
+  endings.set(tabId, end);
+  end.done = (async () => {
+    try {
+      if (cdp.isAttached(tabId)) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([Promise.allSettled([vmTracers.get(tabId)?.stop(reason), callRecorders.get(tabId)?.stop(reason)]), new Promise((r) => { timer = setTimeout(r, END_WAIT_MS); })]);
+        clearTimeout(timer);
+      }
+      await cdp.detach(tabId);
+    } catch (e: any) { console.warn('[OB-Recover] 断开调试时出错:', e?.message ?? e); } finally {
+      // 出了错也要收完：不然这个标签页再也连不上
+      if (end.gone) { scriptCollectors.get(tabId)?.clear(); cdp.forgetDocument(tabId); }
+      endings.delete(tabId);
+    }
+  })();
+}
+/**
+ * 面板没了（关了 DevTools、面板重新加载）。2027-01-01 用户：「为什么我每次测试完一个案例都要重新加载一下这个插件，不然插件一些功能就没有」：
+ * 原来只停记录、不断开调试。再打开的面板显示「已连接」，可是页面里的脚本、执行环境只在连上的那一刻报一遍，早就报给了上一个面板：
+ * 它一个脚本也没有，记录加密调用记到 0 次、断点处不解码，要刷新网页或者重新加载插件才恢复。
+ * 现在跟着断开，再打开时重新连，浏览器重新报一遍。用户在面板里下的断点也不会留在页面里没人管
+ */
+function panelGone(tabId: number): void {
+  panelPorts.delete(tabId);
+  endSession(tabId, '面板已关闭', true);
+}
 /** 同一标签页重开 DevTools 时，新面板可能先注册，旧端口才通知断开。 */
 function releasePanel(tabId: number, port: chrome.runtime.Port): void {
-  if (panelPorts.get(tabId) !== port) return;
-  panelPorts.delete(tabId);
-  void vmTracers.get(tabId)?.stop('面板已关闭');
-  void callRecorders.get(tabId)?.stop('面板已关闭');
-  // 不自动 detach：用户可能只是刷新 DevTools 面板。
+  if (panelPorts.get(tabId) === port) panelGone(tabId);
 }
+/** 给面板看的连接状态：收着尾的那个连接不算 */
+const statusOf = (tabId: number): ReturnType<typeof cdp.getStatus> => (endings.has(tabId) ? 'disconnected' : cdp.getStatus(tabId));
 
 function postPanel(tabId: number, msg: DebuggerPanelMessage): void {
   const port = panelPorts.get(tabId);
-  if (!port) return;
+  // 收着尾的连接是上一个面板的：它的事件不给新打开的面板
+  if (!port || endings.get(tabId)?.gone) return;
   try {
     port.postMessage(msg);
   } catch {
@@ -238,6 +274,8 @@ cdp.setHooks({
     // 2026-12-15：页面被别人继续了（用户在 DevTools 里按了继续）：记录加密调用那次暂停算放行过了，读完、到时都不再发「继续」（call-recorder.ts onResumed）
     callRecorders.get(tabId)?.onResumed(sid);
   },
+  onCondition: (tabId, sid, length) => callRecorders.get(tabId)?.onCondition(sid, length),
+  onTraffic: (tabId, url, type, sent) => callRecorders.get(tabId)?.onTraffic(url, type, sent),
   onTargetReady: (tabId, target) => callRecorders.get(tabId)?.onTargetReady(target),
   onTargetReset: (tabId, target, gone) => {
     // 它的脚本编号作废：源码、WASM 模块都不留
@@ -275,6 +313,7 @@ cdp.setHooks({
 
 // 标签页关闭：清理脚本收集器和手动捕获器（不清理会让已关闭的标签页一直占着这些 Map 里的条目）
 chrome.tabs.onRemoved.addListener((tabId) => {
+  cdp.forgetDocument(tabId);
   scriptCollectors.delete(tabId);
   forgetTiny(tabId);
   manualCaptures.get(tabId)?.onReset();
@@ -298,6 +337,8 @@ cdp.addEventListener((tabId, msg) => {
   // 2026-12-04 路线第 7 项：WASM 模块——取字节交给面板（读结构用，不进脚本列表、不做 JS 分析）
   if (msg.type === 'debugger-event' && msg.event.kind === 'script-parsed' && msg.event.info.scriptLanguage === 'WebAssembly') {
     const info = msg.event.info;
+    // 刷新后 V8 沿用的模块：不等字节取回来，先把按脚本编号下的断点重新下上
+    wasmScriptReported(tabId, String(info.scriptId));
     cdp.sendCommand(tabId, 'Debugger.getScriptSource', { scriptId: info.scriptId })
       .then((r: any) => {
         const b64 = String(r?.bytecode ?? '');
@@ -343,17 +384,14 @@ cdp.addEventListener((tabId, msg) => {
       // 新脚本，自动获取源码
       cdp.getScriptSource(tabId, script.scriptId)
         .then(source => {
+          // 取的时候断开了：当成没见过，再连上时重新取
+          if (!source && !cdp.isAttached(tabId)) { collector.forget(script.scriptId); return; }
           collector.setScriptSource(script.scriptId, source);
           script.source = source;
           // 取的时候那个 Worker、iframe 没了（换了网页）：不交
           if (info.target && collector.getScript(script.scriptId) !== script) return;
-          // 通知 panel
-          if (port) {
-            port.postMessage({
-              type: 'debugger-event',
-              event: { kind: 'script-discovered', script },
-            } satisfies DebuggerPanelMessage);
-          }
+          // 通知 panel（现在开着的那个）
+          postPanel(tabId, { type: 'debugger-event', event: { kind: 'script-discovered', script } });
         })
         .catch(err => {
           console.warn(`[OB-Recover] 获取脚本 ${script.scriptId} 源码失败:`, err.message);
@@ -415,6 +453,8 @@ chrome.runtime.onConnect.addListener((port) => {
   const tabId = parseInt(port.name.replace('ob-recover-panel-', ''), 10);
   if (isNaN(tabId)) return;
 
+  // 上一个面板留下的（它的端口可能晚点才报断开）：新面板什么都没有，要重新连一次才收得到脚本
+  if (panelPorts.has(tabId) || cdp.isAttached(tabId)) panelGone(tabId);
   panelPorts.set(tabId, port);
 
   port.onDisconnect.addListener(() => releasePanel(tabId, port));
@@ -424,7 +464,7 @@ chrome.runtime.onConnect.addListener((port) => {
     if (panelPorts.get(tabId) !== port) return;
     if (msg.type === 'ping' && typeof msg.probe === 'number') {
       // 仅回报后台已知的状态，心跳不向被检查页面发命令。
-      try { port.postMessage({ type: 'pong', probe: msg.probe, status: cdp.getStatus(tabId) }); }
+      try { port.postMessage({ type: 'pong', probe: msg.probe, status: statusOf(tabId) }); }
       catch { releasePanel(tabId, port); }
       return;
     }
@@ -432,11 +472,8 @@ chrome.runtime.onConnect.addListener((port) => {
   });
 
   // 发送当前状态给刚连接的 panel
-  const status = cdp.getStatus(tabId);
-  postPanel(tabId, {
-    type: 'debugger-event',
-    event: { kind: 'status-changed', status },
-  } satisfies DebuggerPanelMessage);
+  try { port.postMessage({ type: 'debugger-event', event: { kind: 'status-changed', status: statusOf(tabId) } } satisfies DebuggerPanelMessage); }
+  catch { releasePanel(tabId, port); }
 });
 
 // ── 命令处理 ──
@@ -453,12 +490,16 @@ async function handlePanelCommand(
 
       case 'debugger-connect': {
         // 连接时不设置任何断点：只响应用户自己下的断点
-        await cdp.attach(msg.tabId);
+        await endings.get(msg.tabId)?.done;
+        // 等的时候面板又关了：不连
+        if (!panelPorts.has(msg.tabId)) break;
+        await cdp.attach(msg.tabId, msg.again === true);
         break;
       }
 
       case 'debugger-disconnect': {
-        await cdp.detach(msg.tabId);
+        endSession(msg.tabId, '调试器断开了', false);
+        await endings.get(msg.tabId)?.done;
         break;
       }
 
@@ -533,7 +574,7 @@ async function handlePanelCommand(
       }
 
       case 'debugger-get-status': {
-        const status = cdp.getStatus(msg.tabId);
+        const status = statusOf(msg.tabId);
         port.postMessage({
           type: 'debugger-event',
           event: { kind: 'status-changed', status },
@@ -631,7 +672,7 @@ async function handlePanelCommand(
       // 2026-12-05 按定义位置找到页面里活着的函数（含闭包里的），在它的闭包里只读求值
       case 'manual-capture-closure-eval': {
         const mc = getOrCreateManualCapture(msg.tabId);
-        const data = await mc.closureEval(msg.contextId, msg.targets, msg.evals);
+        const data = await mc.closureEval(msg.contextId, msg.targets, msg.evals, msg.since);
         port.postMessage({ type: 'manual-capture-closure-eval-response', ok: true, data });
         break;
       }

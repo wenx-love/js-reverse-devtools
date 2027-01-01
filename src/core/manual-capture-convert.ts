@@ -15,9 +15,11 @@ import * as t from '@babel/types';
 import type { NodePath } from '@babel/traverse';
 import type { CdpPosition } from './capture-plan.js';
 import type { DecoderCapture, RuntimeValue } from './capture-types.js';
+import { manualKey } from './value-batch.js';
 import { findCallPathsAt, findFunctionPathsByEntry, resolveFunctionName } from './ast-locate.js';
 import { getScriptAst, type ValidationScript } from './capture-validation.js';
-import { resolveCalleeIdentity, isSelfReplacingWrapper, isSelfReplacementOf, resolveWrappedCall, wrapperInnerCallOf, callArgValues, hasConstMemberArgs, argsCallee, type WrapperArg, type CalleeIdentity } from './callee-identity.js';
+import { lineStartOffsets } from './generator.js';
+import { resolveCalleeIdentity, isSelfReplacementOf, resolveWrappedCall, wrapperInnerCallOf, callArgValues, hasConstMemberArgs, argsCallee, type WrapperArg, type CalleeIdentity } from './callee-identity.js';
 import _traverseModule from '@babel/traverse';
 
 const _traverse = (typeof _traverseModule === 'function' ? _traverseModule : (_traverseModule as any).default) as typeof _traverseModule;
@@ -147,12 +149,16 @@ export function fingerprintOf(text: string): string {
  */
 export function fingerprintAtFunctionLocation(script: ValidationScript, loc: { scriptId: string; lineNumber: number; columnNumber: number }): string | null {
   const off = offsetOfRuntimeLocation(script, loc);
-  if (off === null) return null;
+  return off === null ? null : functionAtOffset(script, off)?.fingerprint ?? null;
+}
+
+/** 函数头里包含 offset 的是本脚本里的哪个函数：起点，和按源码文字算的指纹。找不到 null */
+export interface FunctionAt { start: number; fingerprint: string }
+export function functionAtOffset(script: ValidationScript, offset: number): FunctionAt | null {
   const { ast } = getScriptAst(script);
-  if (!ast) return null;
-  const fn = functionNodeAtOffset(ast, off);
+  const fn = ast ? functionNodeAtOffset(ast, offset) : null;
   if (!fn || fn.start == null || fn.end == null) return null;
-  return fingerprintOf(script.source.slice(fn.start, fn.end));
+  return { start: fn.start, fingerprint: fingerprintOf(script.source.slice(fn.start, fn.end)) };
 }
 
 /** 函数头（从函数开头到函数体之前）包含 offset 的最内层函数 */
@@ -170,16 +176,13 @@ function functionNodeAtOffset(ast: t.File, offset: number): t.Function | null {
 }
 
 /** 运行时位置（CDP 坐标）在本脚本源码里的偏移；位置不在这个脚本里返回 null */
-function offsetOfRuntimeLocation(script: ValidationScript, loc: { scriptId: string; lineNumber: number; columnNumber: number }): number | null {
+export function offsetOfRuntimeLocation(script: ValidationScript, loc: { scriptId: string; lineNumber: number; columnNumber: number }): number | null {
   if (loc.scriptId !== script.scriptId) return null;
   const sl = script.startLine ?? 0;
   const line = loc.lineNumber - sl;
   const col = loc.lineNumber === sl ? loc.columnNumber - (script.startColumn ?? 0) : loc.columnNumber;
-  if (line < 0 || col < 0) return null;
-  const src = script.source;
-  let off = 0;
-  for (let l = 0; l < line; l++) { const i = src.indexOf('\n', off); if (i < 0) return null; off = i + 1; }
-  return off + col;
+  const from = lineStartOffsets(script.source)[line];
+  return from === undefined || col < 0 ? null : from + col;
 }
 
 /**
@@ -194,6 +197,8 @@ export function runtimeIdentityProblem(
   loc: { scriptId: string; lineNumber: number; columnNumber: number; viaBind?: boolean } | null | undefined,
   /** 核对的是哪个名字（plan.runtimeIdentity.names 之一） */
   name = plan.runtimeIdentity?.names[0] ?? '',
+  /** loc 那里是哪个函数（面板在 Worker 里先看好的 functionAtOffset）；不给就在这里看 */
+  at?: FunctionAt | null,
 ): string | null {
   const ri = plan.runtimeIdentity;
   if (!ri) return null;
@@ -202,9 +207,8 @@ export function runtimeIdentityProblem(
   if (plan.scriptId !== script.scriptId) return '计划与脚本不是同一个';
   const off = offsetOfRuntimeLocation(script, loc);
   if (off === null) return `${name} 此刻指向的函数定义在别的脚本或 eval 代码里（scriptId ${loc.scriptId}）`;
-  const { ast } = getScriptAst(script);
-  const fn = ast ? functionNodeAtOffset(ast, off) : null;
-  if (!fn || fn.start == null || !ri.starts.includes(fn.start)) return `${name} 此刻指向的函数定义在 ${loc.lineNumber + 1}:${loc.columnNumber + 1}，不是静态分析的解码函数`;
+  const fn = at === undefined ? functionAtOffset(script, off) : at;
+  if (!fn || !ri.starts.includes(fn.start)) return `${name} 此刻指向的函数定义在 ${loc.lineNumber + 1}:${loc.columnNumber + 1}，不是静态分析的解码函数`;
   return null;
 }
 
@@ -466,7 +470,7 @@ export function buildManualCapture(
   const returnValue: RuntimeValue = { ...rv };
   const fl = plan.functionLocation;
   const cl = plan.callLocation;
-  const key = ['manual', plan.scriptId, fl.lineNumber, fl.columnNumber, cl.lineNumber, cl.columnNumber, JSON.stringify(plan.args), JSON.stringify(returnValue)].join('|');
+  const key = manualKey(plan.scriptId, fl, cl, plan.args, returnValue);
   return {
     ok: true,
     capture: {
@@ -584,39 +588,38 @@ export function collectDecoderCallSites(script: ValidationScript, functionEntry:
   return out.sort((x, y) => x.start - y.start);
 }
 
-/** 与 V8 一致的行终止符（\r\n、\n、\r、 、 ）下，每一行的起始偏移 */
-function lineStartsOf(source: string): number[] {
-  const starts = [0];
-  for (let i = 0; i < source.length; i++) {
-    const c = source.charCodeAt(i);
-    if (c === 13 && source.charCodeAt(i + 1) === 10) { starts.push(i + 2); i++; }
-    else if (c === 10 || c === 13 || c === 0x2028 || c === 0x2029) starts.push(i + 1);
+/** 位置（行列，相对这段源码）换成偏移 */
+const offsetAt = (source: string, pos: CdpPosition): number => (lineStartOffsets(source)[pos.lineNumber] ?? 0) + pos.columnNumber;
+
+/** n 里面最外层的那些函数，按位置排好 */
+function outerFunctions(n: any, out: [number, number][] = []): [number, number][] {
+  for (const key of (t.VISITOR_KEYS as any)[n.type] ?? []) {
+    const v = n[key];
+    for (const k of Array.isArray(v) ? v : [v]) {
+      if (!k) continue;
+      if (t.isFunction(k)) out.push([k.start!, k.end!]); else outerFunctions(k, out);
+    }
   }
-  return starts;
+  return out;
 }
 
-export interface RankedCallSite extends DecoderCallSite {
-  /** 0：与暂停位置在同一个函数里；1：在暂停所在函数里嵌套的函数中；2：其他位置 */
-  rank: 0 | 1 | 2;
-  /** 与暂停位置的字符距离 */
-  distance: number;
+/** 断点停在哪：inner 是它所在的最内层函数，nested 是里面最外层的那些函数（按位置排好、互不重叠） */
+export interface PausePlace {
+  offset: number;
+  inner: [number, number] | null;
+  nested: [number, number][];
 }
-
-/** 按暂停位置排序：先是暂停所在函数本身的调用点，再是它嵌套的函数里的，其余按字符距离由近到远 */
 /**
- * 包住暂停位置的最内层函数，以及它里面嵌套的函数（同一份 AST、同一个暂停位置只算一次）。
+ * 算出断点停在哪。调用点按它排远近（call-sites.ts 的 rankSites）。
  * 2026-11-30 nhsa（3.4 MB）实测：原来每个候选解码函数都把整棵 AST 遍历两遍（第二遍本该只看暂停所在的函数），
  * 一次断点 80 个候选就是 160 遍，面板主线程卡 6 秒。现在从根往下只进包住暂停位置的那个子节点（代价与深度成正比），
  * 嵌套函数只在暂停所在函数里面找
  */
-const pauseScopeCache = new WeakMap<object, Map<number, { inner: t.Function | null; nested: t.Function[] }>>();
-function pauseScope(ast: t.File, pauseOffset: number): { inner: t.Function | null; nested: t.Function[] } {
-  let m = pauseScopeCache.get(ast);
-  if (!m) { m = new Map(); pauseScopeCache.set(ast, m); }
-  const hit = m.get(pauseOffset);
-  if (hit) return hit;
+export function pausePlace(script: ValidationScript, pause: CdpPosition): PausePlace {
+  const pauseOffset = offsetAt(script.source, pause);
+  const { ast } = getScriptAst(script);
   let inner: t.Function | null = null;
-  let node: any = ast.program;
+  let node: any = ast?.program;
   while (node) {
     if (t.isFunction(node)) inner = node;
     let next: any = null;
@@ -630,29 +633,8 @@ function pauseScope(ast: t.File, pauseOffset: number): { inner: t.Function | nul
     }
     node = next;
   }
-  const nested: t.Function[] = [];
-  if (inner) {
-    const fnNode = inner as t.Function;
-    t.traverseFast(fnNode as any, (n: any) => { if (n !== fnNode && t.isFunction(n)) nested.push(n); });
-  }
-  const r = { inner, nested };
-  m.set(pauseOffset, r);
-  return r;
-}
-
-export function rankCallSitesForPause(script: ValidationScript, sites: DecoderCallSite[], pause: CdpPosition): RankedCallSite[] {
-  const starts = lineStartsOf(script.source);
-  const pauseOffset = (starts[pause.lineNumber] ?? 0) + pause.columnNumber;
-  const { ast } = getScriptAst(script);
-  const { inner: innerFn, nested: fnRanges } = ast ? pauseScope(ast as t.File, pauseOffset) : { inner: null, nested: [] as t.Function[] };
-  return sites.map((s) => {
-    let rank: 0 | 1 | 2 = 2;
-    if (innerFn && s.start >= innerFn.start! && s.end <= innerFn.end!) {
-      // 落在嵌套函数里就是 1，否则就是暂停所在函数本身
-      rank = fnRanges.some((n) => s.start >= n.start! && s.end <= n.end!) ? 1 : 0;
-    }
-    return { ...s, rank, distance: Math.abs(s.start - pauseOffset) };
-  }).sort((a, b) => a.rank - b.rank || a.distance - b.distance);
+  const fn = inner as t.Function | null;
+  return { offset: pauseOffset, inner: fn && [fn.start!, fn.end!], nested: fn ? outerFunctions(fn).sort((a, b) => a[0] - b[0]) : [] };
 }
 
 /**
@@ -663,8 +645,7 @@ export function rankCallSitesForPause(script: ValidationScript, sites: DecoderCa
 export function objectLiteralRangesForPause(script: ValidationScript, pause: CdpPosition): { name: string; start: number; end: number }[] {
   const { ast } = getScriptAst(script);
   if (!ast) return [];
-  const starts = lineStartsOf(script.source);
-  const pauseOffset = (starts[pause.lineNumber] ?? 0) + pause.columnNumber;
+  const pauseOffset = offsetAt(script.source, pause);
   let inner: any = null;
   _traverse(ast, {
     Function(p) {

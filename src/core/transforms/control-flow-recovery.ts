@@ -40,7 +40,7 @@ import * as t from '@babel/types';
 import type { File } from '@babel/types';
 import type { NodePath, Binding } from '@babel/traverse';
 import { traverse, generate, rec, type SourceRange, type TransformRecord } from './_common.js';
-import { freshScopes, traverseWhere } from '../quick-walk.js';
+import { edited, freshScopes, traverseWhere } from '../quick-walk.js';
 import { DispatchOrders } from './dispatch-order.js';
 import { OBJECT_ASSUMPTIONS } from './read-only-objects.js';
 
@@ -418,6 +418,7 @@ function apply(plan: Plan): DispatchUnflattenRecord {
     const decl = p.parentPath;
     if (!decl || !decl.isVariableDeclaration() || decl.removed) continue;
     decl.node.declarations = decl.node.declarations.filter((d) => !dispatchDecls.has(d));
+    edited();
     if (decl.node.declarations.length === 0) decl.remove();
   }
   return record;

@@ -11,7 +11,7 @@ import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
 import { cdpHashOf, discoveredScripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
-import { lineForOffset } from './semantic-store.js';
+import { lineForOffset } from '../line-map.js';
 import { preferLive } from './targets.js';
 
 // ── 2026-12-04 用户：「右键行号可以选择放开断点和下断点」 ──
@@ -104,8 +104,9 @@ export function markBreakpointRows(script: Script | null): void {
 /** 原文偏移 → CDP 的行列（内联脚本加上它在文档里的起点） */
 export function cdpPosOf(sc: Script, off: number, d: DiscoveredScript | undefined): { lineNumber: number; columnNumber: number } | null {
   const starts = lineStartOffsets(sc.source);
-  const line = lineForOffset(starts, off);
-  if (line < 0) return null;
+  if (!(off >= 0)) return null;
+  let line = 0;
+  for (let hi = starts.length - 1; line < hi;) { const mid = (line + hi + 1) >> 1; if (starts[mid] <= off) line = mid; else hi = mid - 1; }
   const col = off - starts[line];
   return { lineNumber: line + (d?.startLine ?? sc.startLine ?? 0), columnNumber: line === 0 ? col + (d?.startColumn ?? sc.startColumn ?? 0) : col };
 }

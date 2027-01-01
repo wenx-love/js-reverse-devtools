@@ -36,16 +36,16 @@ export function narrowTarget<T extends { scriptId: string }>(list: T[]): T[] {
 /**
  * 右栏写哪一份脚本里取到的解码值（2026-12-29 DeepSeek 复核 R5-F1：两个 Worker 用同一个脚本、iframe 刷新过，值取到了，
  * 却因为「地址和源码相同的有几份」一个也没写进右栏）。每个值都记着是在哪一份里取的，不用猜，也不把几份的混在一起：
- * 停着的那一份；没停着时是右栏上次用的那一份，再就是最后取到值的那一份。哪一份都没有值的，用还在的一份（只做静态化简）
+ * 停着的那一份；没停着时是右栏上次用的那一份，再就是最后取到值的那一份（valued 按取到的先后排）。哪一份都没有值的，用还在的一份（只做静态化简）
  */
-export function pickCopy<T extends { scriptId: string }>(list: T[], captures: { scriptId: string }[], shown?: string): T | undefined {
+export function pickCopy<T extends { scriptId: string }>(list: T[], valued: { scriptId: string }[], shown?: string): T | undefined {
   if (list.length < 2) return list[0];
-  const has = new Set(captures.map((c) => c.scriptId)), some = list.filter((d) => has.has(d.scriptId));
+  const has = new Set(valued.map((c) => c.scriptId)), some = list.filter((d) => has.has(d.scriptId));
   if (!some.length) return preferLive(list);
   const paused = session.rtPausedScriptId, by = (id: string | null | undefined): T | undefined => (id ? some.find((d) => d.scriptId === id) : undefined);
   if (some.length === 1) return some[0];
   let last = by(paused) ?? by(shown);
-  for (let i = captures.length - 1; i >= 0 && !last; i--) last = by(captures[i].scriptId);
+  for (let i = valued.length - 1; i >= 0 && !last; i--) last = by(valued[i].scriptId);
   return last;
 }
 

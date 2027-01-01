@@ -8,6 +8,8 @@ import { bytesString, base64ToBytes, hexDump, knownBinaryFormat, utf8TextOf, bin
 import { cipherName, encodingFacts, decodeOnly, type SecretSource } from '../../../core/cipher-search.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
 import { nodeDecryptCode, type ExportKeyLayer, type DecryptExportContext } from '../../../core/cipher-export.js';
+import { envelopeText, keyEnvelope } from '../../../core/key-envelope.js';
+import type { KeyField } from '../../../core/key-text.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 import type { Script } from './types.js';
 import { errText, labelInText, shortUrl } from './text.js';
@@ -16,7 +18,7 @@ import { session } from './session.js';
 import { bodyBlock } from './body-block.js';
 import { scripts } from './script-store.js';
 import { pauseSnaps } from './semantic-store.js';
-import { provEvidence, provHead, provLine, reqSection, whyUnsure } from './detail-lines.js';
+import { paramBox, provEvidence, provHead, provLine, reqSection, whyUnsure } from './detail-lines.js';
 import { dropLocalJobs, localJob, localTry } from './local-worker.js';
 import { restoredPosOf } from './selection.js';
 import { pairsOf } from './view-spots.js';
@@ -24,7 +26,7 @@ import { type CandHit, type LocalDecrypt, candHitHint, decryptArgs, plainTextOf,
 import { refreshRestoredView } from './restored-view.js';
 import { callRec, cryptoCalls } from './recording-store.js';
 import { type DecryptCall, type RecordedKeyHit, keyLayerLines, keyOrigin, keySiteUses, keyTester, localDecrypt, recordedKeyDecrypt } from './decrypt-local.js';
-import { frameScriptOffset } from './field-origin.js';
+import { frameScriptOffset, wireFieldsOf } from './field-origin.js';
 import { requests } from './requests.js';
 import { bodyOf, sockets } from './message-store.js';
 import { placeFirst } from './targets.js';
@@ -58,6 +60,19 @@ export function responseBox(r: NetworkRequestInfo, title: string): HTMLElement {
   void showResponse(r, out);
   return box;
 }
+/**
+ * 返回内容里的一把密钥（core/key-text.ts）：照实写是什么钥匙、多少位，公钥给出能直接用的写法。它本身不是密文，不去解。
+ * 2026-12-30 五矿的 /open/homepage/public：一把 RSA 公钥当成密文去试了一遍，最后写「不确定」
+ */
+function keyFieldLines(k: KeyField): HTMLElement[] {
+  const word = k.kind === 'public' ? '公钥' : '私钥', whole = k.path === '(正文)';
+  const out: HTMLElement[] = [provHead('ok', '加密方式' + (whole ? '' : '（' + k.path + '）'), '没有加密，是一把 ' + k.alg + ' ' + word + '（' + k.bits + ' 位，' + k.format + '）')];
+  const m = k.e !== undefined ? '指数 e = ' + k.e : '';
+  if (k.pem) out.push(paramBox([{ k: word, v: k.pem, m, pre: true }]));
+  else if (k.point) out.push(paramBox([{ k: word, v: k.point, m: '04 开头的点，十六进制' }]));
+  out.push(provEvidence('依据：' + (k.format === '模和指数' ? '同一个对象里有公钥指数，它是奇数、正好 ' + k.bits + ' 位' : k.point ? '里面的坐标在 ' + k.alg + ' 的曲线上' : '解码后整段是标准的 ' + k.format + ' 结构')));
+  return out;
+}
 /** 返回内容是加密的：这条请求的详情里要有「记录加密调用」那一行（「加密字段」那一节里一直有；这里是兜底），补在这一节里 */
 function ensureRecBar(out: HTMLElement): void {
   // 等这条请求的详情放到页面上再看：正在画的时候，上一条请求的那一行还在页面上
@@ -70,6 +85,7 @@ function ensureRecBar(out: HTMLElement): void {
  */
 export async function showResponse(r: NetworkRequestInfo, out: HTMLElement): Promise<void> {
   const mine = respSeq + 1;
+  session.actedAt = Date.now();
   try { await showResponseIn(r, out); } catch (e) {
     if (respSeq !== mine) return;
     rtLog('warn', '返回内容：分析出错：' + errText(e));
@@ -87,7 +103,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   // 请求列表清空过：留着的结果对应的请求已经不在了，放掉
   for (const [k, d] of respDone) if (d.r.message ? !sockets.list(d.r.message.conn).includes(d.r.message) : !requests.includes(d.r)) respDone.delete(k);
   const done = respDone.get(doneKey);
-  if (done && (done.final || done.world === respWorld(r))) { out.replaceChildren(...done.lines); if (done.enc) ensureRecBar(out); return; }
+  if (done && (done.final || done.world === respWorld(r))) { out.replaceChildren(...done.lines); if (done.enc) { session.reqSealed = r.requestId; ensureRecBar(out); } return; }
   if (!session.manualPanel) { out.replaceChildren(provLine('warn', '没有连接调试器')); return; }
   out.replaceChildren(provLine('info', '正在读取返回内容…'));
   let got = await bodyOf(r);
@@ -139,15 +155,18 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
     lines.push(provLine('warn', '看起来加密过：' + binaryFacts(bin)));
   } else {
     info = classifyPayload(body);
-    if (info.kind !== 'empty') lines.push(bodyBlock(body, { encoded: info.kind === 'encoded' }));
+    if (info.kind !== 'empty') lines.push(bodyBlock(body, { encoded: info.kind === 'encoded' || (info.kind === 'text' && !!info.keys) }));
+    if (info.kind !== 'empty') for (const k of info.keys?.slice(0, 4) ?? []) lines.push(...keyFieldLines(k));
     if (info.encoded.length === 0) {
-      lines.push(provLine('info', info.kind === 'json' ? '是普通 JSON，没有看起来加密的字段' : info.kind === 'empty' ? '返回内容是空的' : '是普通文本'));
+      if (info.keys && info.kind !== 'json') { finish(true); return; }
+      lines.push(provLine('info', info.kind === 'json' ? info.keys ? '别的内容是普通 JSON，没有看起来加密的字段' : '是普通 JSON，没有看起来加密的字段' : info.kind === 'empty' ? '返回内容是空的' : '是普通文本'));
       finish(true);
       return;
     }
     // 只写看得出来的事实（怎么编码的、解码后多少字节），不按长度猜算法：算法要解出来了才算数
     lines.push(provLine('warn', '看起来加密或编码过的部分：' + info.encoded.slice(0, 4).map((e) => e.path + '（' + encodingFacts(e.value) + '）').join('；')));
   }
+  session.reqSealed = r.requestId;
   out.replaceChildren(...lines, provLine('info', '正在找页面里的解密函数…'));
   // 解密函数的候选：调用栈上的脚本 + 当前选中的脚本，在还原后代码里找（混淆的名字已经解码）
   const near: Script[] = [];
@@ -177,10 +196,12 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   // ① 不在页面里执行解密：脚本里、解密函数闭包里找到的密钥，在本地按标准算法解
   const localSeen = new Set<string>();
   // 2026-12-06 nhsa：记录之前在页面里找解密函数要很久，找不到的最后才写「点这里开始记录」。认出是加密的之后，记录的入口就放在进度那一行下面
+  // 2026-12-30 邮储：请求里带着用公钥加密过的密钥的，一开始就说明密钥事后找不回来
+  const sealed = keyEnvelope(wireFieldsOf(r)), lost = sealed ? envelopeText(sealed) : undefined, unsolved = (): HTMLElement => recordHintLine(lost ?? '还没解出来');
   let hint: { el: HTMLElement; active: boolean } | null = null;
   const progress = (text: string): void => {
     if (seq !== respSeq) return;
-    if (enc && !rec && (!hint || hint.active !== callRec.active)) hint = { el: recordHintLine(), active: callRec.active };
+    if (enc && !rec && (!hint || hint.active !== callRec.active)) hint = { el: recordHintLine(lost), active: callRec.active };
     out.replaceChildren(...lines, provLine('info', text), ...(enc && !rec && hint ? [hint.el] : []));
   };
   const alive = (): boolean => seq === respSeq;
@@ -365,13 +386,13 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   if (cands.length === 0 && !direct) {
     if (partial) { await showLocal(partial); return; }
     finish(false, provHead('warn', '加密方式', '不确定'), provEvidence('没解出来。' + localNote(locals) + '。在调用栈上的脚本和当前脚本里也没找到解密函数（名字像 decrypt / decode，或里面调用了 AES.decrypt 一类的函数）', { hide: true }),
-      provEvidence('可以在处理返回内容的地方下断点，看是哪个函数把它变成明文的'));
+      provEvidence('可以在处理返回内容的地方下断点，看是哪个函数把它变成明文的'), ...(rec ? [] : [unsolved()]));
     return;
   }
   // 对最长的那一段逐个试（最多 16 个候选），第一个解出明文的为准
   if (value.length > 512 * 1024) {
     if (partial) { await showLocal(partial); return; }
-    finish(false, provLine('warn', '加密的部分太大（超过 512 KB），不在页面里试。' + localNote(locals)));
+    finish(false, provLine('warn', '加密的部分太大（超过 512 KB），不在页面里试。' + localNote(locals)), ...(rec ? [] : [unsolved()]));
     return;
   }
   const tries: string[] = [];
@@ -397,7 +418,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   }
   if (!hit) {
     if (partial) { await showLocal(partial); return; }
-    const place = rec ? await recPlace() : [recordHintLine()];
+    const place = rec ? await recPlace() : [unsolved()];
     if (!alive() || !place) return;
     finish(false, provHead('warn', '加密方式', '不确定'), provEvidence('没解出来。' + localNote(locals) + '。页面里的函数试了 ' + Math.min(cands.length, 16) + ' 个候选，都没解出明文：' + tries.slice(0, 6).join('；'), { hide: true }), ...place);
     return;

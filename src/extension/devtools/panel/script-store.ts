@@ -3,7 +3,8 @@
  */
 import { type CandidateDecoder } from '../../../core/decoder-discovery.js';
 import { type ValidationScript } from '../../../core/capture-validation.js';
-import { dryRunReplacements } from '../../../core/replacement-dryrun.js';
+import type { ScriptDry } from '../../../core/script-dry.js';
+import { changeCount, unpackChanges } from '../../../core/panel-view.js';
 import { FileHistory, mountHistory, sourceText } from '../file-history.js';
 import { type AnalysisTaskInfo } from '../decoder-analysis-client.js';
 import { definesGlobalIn } from '../../../core/escaped-names.js';
@@ -86,13 +87,13 @@ async function saveScriptsToCacheNow(): Promise<void> {
   const key = await getCacheKey();
   if (epoch !== session.pageLoadId || !session.documentIdentity) return;
   const data = scripts.filter((s) => !!s.url).map(s => {
-    const small = (s.recovered ?? '').length <= CACHE_MAX_RECOVERED_CHARS && (s.transforms?.length ?? 0) <= CACHE_MAX_TRANSFORMS;
+    const small = (s.recovered ?? '').length <= CACHE_MAX_RECOVERED_CHARS && changeCount(s.transforms) <= CACHE_MAX_TRANSFORMS;
     return {
       url: s.url,
       source: s.source,
       size: s.size,
       recovered: small ? s.recovered ?? null : null,
-      transforms: small ? s.transforms || null : null,
+      transforms: small && s.transforms ? unpackChanges(s.transforms) : null,
       stats: small ? s.stats || null : null,
     };
   });
@@ -193,8 +194,10 @@ const unlistedObj = new Map<string, Script>();
 export const unlistedIdOf = new WeakMap<Script, string>();
 /** 2026-12-15：这次加载解析过的脚本地址，和这次加载从什么时候开始（页面重置时清空、重记）：记录着的函数所在的脚本这个页面有没有加载（rec-gone.ts） */
 export const docUrls = new Set<string>();
+/** 最近一次解析有地址的脚本的时间：脚本还在一个个加载时，等它们停下来再按这个网页找函数（call-recording.ts 的 followPage）。反调试不停新建的没有地址，不算 */
+export let parsedAt = 0;
 export function noteScriptParsed(info: ScriptParsedInfo): void {
-  if (info.url) docUrls.add(info.url);
+  if (info.url) { docUrls.add(info.url); parsedAt = Date.now(); }
   if (info.url || info.scriptLanguage === 'WebAssembly') return;
   const id = String(info.scriptId);
   if (info.hash) { cdpHashOf.set(id, info.hash); if (cdpHashOf.size > CDP_HASH_MAX) cdpHashOf.delete(cdpHashOf.keys().next().value as string); }
@@ -244,7 +247,8 @@ export const CLEAR_SITE_LABEL = '清理这个网站的缓存';
  */
 export interface RuntimeForView {
   script: ValidationScript;
-  dry: Awaited<ReturnType<typeof dryRunReplacements>> | null;
+  /** 这个脚本取得的、验证过的解码值；没有取得过值、没有对应的运行时脚本时 null */
+  dry: ScriptDry | null;
   /** 没有唯一对应的运行时脚本时说明原因；此时视图只含静态化简 */
   note: string;
 }

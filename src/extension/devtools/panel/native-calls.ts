@@ -13,7 +13,7 @@ import type { NetworkRequestInfo, CallRecordRow, CallRecordFrame, CallRecordWatc
 import type { Script } from './types.js';
 import { hexText, shortUrl } from './text.js';
 import { discoveredScripts, isInlineScript, pageLine } from './script-store.js';
-import { lineForOffset } from './semantic-store.js';
+import { lineForOffset } from '../line-map.js';
 import { provLine } from './detail-lines.js';
 import { type LocalOwner, localTry } from './local-worker.js';
 import { restoredPosOf, restoredRemovedOf } from './selection.js';
@@ -219,16 +219,49 @@ export function chainFrame(c: CallRecordRow, texts: string[], bytes: Uint8Array)
 /** 左侧列表里的脚本叫什么：没有地址的（eval、new Function 生成的）写明，不留空 */
 export const scriptLabel = (sc: Script): string => sc.url ? shortUrl(sc.url) + (isInlineScript(sc) ? '（内联脚本）' : '')
   : (sc.scriptId ? 'VM' + plainId(sc.scriptId) + '（eval 之类生成的，' : '没有地址的脚本（eval 之类生成的，') + sc.source.length.toLocaleString() + ' 个字符）';
+type ViewRename = { original: string; renamedTo: string; declStart: number };
+/** 这一帧的函数在右栏里的改名记录；同一个原名在几个函数里都有的，取这一帧前面最近的那个声明 */
+function renameInView(sc: Script, fn: string, offset: number): ViewRename | null {
+  let hit: ViewRename | null = null;
+  for (const r of ((sc as any)._semanticRenames ?? []) as ViewRename[])
+    if (r.original === fn && (!hit || (r.declStart <= offset && (hit.declStart > offset || r.declStart > hit.declStart)))) hit = r;
+  return hit;
+}
 /**
  * 这一帧的函数在右栏里叫什么（2026-12-26 mashangpa 第 10 题：hoo 在右栏叫 sha256Hash）：右栏改过名的写右栏的名字，后面注明页面里的原名。
- * 同一个原名在几个函数里都有的，取这一帧前面最近的那个声明
  */
 function nameInView(sc: Script, fn: string, offset: number): string {
-  let hit: { renamedTo: string; declStart: number } | null = null;
-  for (const r of ((sc as any)._semanticRenames ?? []) as { original: string; renamedTo: string; declStart: number }[])
-    if (r.original === fn && (!hit || (r.declStart <= offset && (hit.declStart > offset || r.declStart > hit.declStart)))) hit = r;
+  const hit = renameInView(sc, fn, offset);
   return hit ? hit.renamedTo + '（原名 ' + fn + '）' : fn;
 }
+/** 右栏给摘要函数起的名字说成哪种算法：md5Modified → 改过的 MD5，sha256Sign → SHA-256，hmacSha256… → HMAC-SHA-256 */
+export function digestFunctionText(name: string): string | null {
+  const hmac = /^hmac/i.test(name), body = hmac ? name.slice(4) : name;
+  const m = /^(md5|sha1|sha224|sha256|sha384|sha512|sm3)/i.exec(body);
+  if (!m) return hmac ? 'HMAC' : null;
+  const algo = ({ md5: 'MD5', sha1: 'SHA-1', sha224: 'SHA-224', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512', sm3: 'SM3' } as Record<string, string>)[m[1].toLowerCase()];
+  return (/Modified/i.test(body) ? '改过的 ' : '') + (hmac ? 'HMAC-' : '') + algo;
+}
+/**
+ * 2027-01-01 用户（mashangpa 第 10 题）：「这个消息是 MD5 加密的，这个插件没有说啊」。
+ * 记录到的调用 label 用的是页面里的原名（调用它的函数 xooo）；右栏已经把它叫 md5Modified、写明是改过的 MD5，写给人看时一起带上。
+ */
+export function callFunctionLabel(row: CallRecordRow): string {
+  const fr = row.frames[0], raw = String(fr?.functionName ?? '');
+  if (!fr || !raw) return row.label;
+  const at = frameScriptOffset(fr), hit = at ? renameInView(at.sc, raw, at.offset) : null;
+  if (!hit) return row.label;
+  const what = digestFunctionText(hit.renamedTo);
+  const shown = hit.renamedTo + '（原名 ' + raw + (what ? '，' + what : '') + '）';
+  return row.label === '调用它的函数 ' + raw ? '调用它的函数 ' + shown : row.label.includes(raw) ? row.label.replace(raw, shown) : row.label;
+}
+/** 原文里的一处在第几行（从 0 数，-1 是对不上）、那一行从哪开始；packed：那一行很长（压成一行的脚本），要写第几列才说得清 */
+function sourceLine(sc: Script, offset: number): { ln: number; start: number; packed: boolean } {
+  const starts = lineStartsOfScript(sc), ln = lineForOffset(starts, offset), start = ln >= 0 ? starts[ln] : 0;
+  return { ln, start, packed: (ln >= 0 && ln + 1 < starts.length ? starts[ln + 1] : sc.source.length) - start > 500 };
+}
+/** 这几帧里，原文要写成「第 1 行第 22346 列」的那些脚本 */
+export const packedScripts = (frames: CallRecordFrame[]): Script[] => frames.flatMap((fr) => { const at = frameScriptOffset(fr); return at && sourceLine(at.sc, at.offset).packed ? [at.sc] : []; });
 /** 记录到的一帧在哪：脚本、行（有还原视图的写还原后的行；压成一行的脚本写第几列）、函数名，和那一行的代码 */
 export function frameSpot(fr: CallRecordFrame): { text: string; code: string | null; view?: { sc: Script; spot: ViewSpot; inView: (code: string, at: number, line: number) => { text: string; code: string } } } {
   const fn = fr.functionName || '(匿名函数)';
@@ -250,12 +283,9 @@ export function frameSpot(fr: CallRecordFrame): { text: string; code: string | n
     const spot = viewSpotAt(pm!, g);
     return { ...inView(rec, g, line), ...(spot ? { view: { sc, spot, inView } } : {}) };
   }
-  const starts = lineStartsOfScript(sc);
-  const ln = lineForOffset(starts, at.offset);
-  const ls = ln >= 0 ? starts[ln] : 0;
-  const le = ln >= 0 && ln + 1 < starts.length ? starts[ln + 1] : sc.source.length;
+  const { ln, start, packed } = sourceLine(sc, at.offset);
   // 内联脚本的行号按页面（2026-12-15：内联脚本现在也会进列表；和写入位置那几行、「源代码」面板里 HTML 的行号一样）
-  return { text: scriptLabel(sc) + ' 第 ' + pageLine(sc, ln + 1) + ' 行' + (le - ls > 500 ? '第 ' + (at.offset - ls + 1) + ' 列' : '') + ' · ' + fn, code: sc.source.slice(at.offset, at.offset + 160).replace(/\s+/g, ' ') };
+  return { text: scriptLabel(sc) + ' 第 ' + pageLine(sc, ln + 1) + ' 行' + (packed ? '第 ' + (at.offset - start + 1) + ' 列' : '') + ' · ' + fn, code: sc.source.slice(at.offset, at.offset + 160).replace(/\s+/g, ' ') };
 }
 /**
  * 2026-12-25 用户（mashangpa 第 10 题，调用栈里一半是 DRJAz、kLqfJ 这种）：混淆器的代理函数（function (a, b) { return a(b); }）在右栏已经内联、删掉了，

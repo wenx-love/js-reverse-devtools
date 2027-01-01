@@ -17,6 +17,7 @@ import { analysisClient } from './script-flow.js';
 import { REQ_MAX, archiveLoad, challengeBefore, listedOne, listedRequests, pendingCookies, reqCatOf, reqEmpty, reqPaneVisible, reqRowOf, reqTypeLabel, reqTypes, requests, shortReqUrl, updateRequestCounts } from './requests.js';
 import { scheduleExpand, updateCallRecBar } from './call-recording.js';
 import { cookiesCameLate, renderRequestDetail } from './request-detail.js';
+import { prepareSoon } from './field-ahead.js';
 import { goneConns, pruneMessages, sockets } from './message-store.js';
 import { forgetGone } from './target-gone.js';
 import { targetTitle, targetWord } from './targets.js';
@@ -29,13 +30,13 @@ export function scheduleRequests(): void {
   reqTimer = window.setTimeout(() => {
     reqTimer = null;
     updateRequestCounts();
-    if (reqPaneVisible()) { reqDirty = false; renderRequestList(); }
+    if (reqPaneVisible()) { reqDirty = false; renderRequestList(); prepareSoon(); }
   }, 300);
 }
 export function watchRequestPane(): void {
   {
     const dock = document.getElementById('dock');
-    if (dock) new MutationObserver(() => { if (reqDirty && reqPaneVisible()) { reqDirty = false; renderRequestList(); } })
+    if (dock) new MutationObserver(() => { if (reqDirty && reqPaneVisible()) { reqDirty = false; renderRequestList(); prepareSoon(); } })
       .observe(dock, { attributes: true, subtree: true, attributeFilter: ['data-open', 'data-pane', 'hidden'] });
   }
 }
@@ -86,6 +87,8 @@ export function clearRequests(keepFrom?: NetworkRequestInfo): void {
   if (reqDetailEl) reqDetailEl.replaceChildren();
   scheduleRequests();
 }
+/** 反调试把页面停住了（见 debugger-events.ts 的 antidebug-hold）：这时没有请求是因为代码没往下执行 */
+const heldPage = (): boolean => document.getElementById('antidebug-hold')?.hidden === false;
 export function renderRequestList(): void {
   if (!reqListEl) return;
   const words = (reqFilterEl?.value ?? '').trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -105,7 +108,7 @@ export function renderRequestList(): void {
     return [d];
   };
   const want: HTMLElement[] = shown.length === 0
-    ? [reqEmpty(listed.length ? '没有匹配的请求' : hidden ? '这里的请求的类型都没勾选，已隐藏' : !reqTypes.size ? '设置里没有勾选要列出的请求类型' : '连接后，页面发出的请求会列在这里（列哪些类型在设置里选，默认 Fetch/XHR）'), ...hiddenNote()]
+    ? [reqEmpty(listed.length ? '没有匹配的请求' : heldPage() ? '页面被反调试停住了，后面的请求还没发出来：按上面的提示勾一次 DevTools 的设置，再点「刷新页面」' : hidden ? '这里的请求的类型都没勾选，已隐藏' : !reqTypes.size ? '设置里没有勾选要列出的请求类型' : '连接后，页面发出的请求会列在这里（列哪些类型在设置里选，默认 Fetch/XHR）'), ...hiddenNote()]
     : [...shown.map(requestRow), ...hiddenNote()];
   // 2026-12-05 用户：「请求这里有点卡…点不了另一个请求…滚动也卡」。原来每来一个请求就把整个列表的行全部换成新的（页面轮询时几秒一次）：
   // 鼠标按下和松开之间赶上一次，这一下点击就没了（按下的那一行已经不在页面上）；滚到下面看时内容也跟着跳。
@@ -164,7 +167,8 @@ export function handlePageReset(reason: string): void {
   // 2026-12-06：这次跳转的文档请求在页面重置之前就发出了：它（和它之后发的）留着，列表勾了「文档」时要有它
   let doc: NetworkRequestInfo | undefined;
   for (let i = requests.length - 1; i >= 0 && !doc; i--) if (requests[i].type === 'Document') doc = requests[i];
-  const keep = doc && Date.now() - doc.time < 30_000 ? doc : undefined;
+  // 断开的时候换的网页（cdp-client.ts 的 open）：那时的请求收不到，手上最近的文档请求是上一个网页的，不留
+  const keep = doc && !reason.includes('while detached') && Date.now() - doc.time < 30_000 ? doc : undefined;
   // 字段怎么变（每个请求都换、跟着页面加载换）要和刷新前的值比：这次页面加载的请求留一份
   archiveLoad(keep);
   clearRequests(keep);
@@ -172,8 +176,9 @@ export function handlePageReset(reason: string): void {
   nativeCalls.length = 0;
   primCalls.length = 0;
   // 记录着时刷新：新文档里在页面的脚本之前就盯上了浏览器自带的函数，「页面已经换掉了」不再成立
-  if (callRec.active) callRec.hooked = '';
+  if (callRec.active) { callRec.hooked = ''; callRec.tooOften = []; }
   session.recentValuesKept = null;
+  session.reqSealed = null;
   session.pageDocsKept = null;
   session.liveHtmlKept = null;
   updateCallRecBar();

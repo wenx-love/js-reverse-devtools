@@ -55,7 +55,7 @@ import type { File } from '@babel/types';
 import type { NodePath, Binding, Scope } from '@babel/traverse';
 import { traverse, generate } from './_common.js';
 import { parseCode } from '../parser.js';
-import { freshScopes, traverseWhere, walk } from '../quick-walk.js';
+import { edited, freshScopes, traverseWhere, walk } from '../quick-walk.js';
 import type { SourceRange } from './_common.js';
 
 export type ObjectInlineKind = 'object-constant' | 'object-proxy-call' | 'object-assembly';
@@ -783,6 +783,7 @@ export function foldObjectAssembly(ast: File): ObjectInlineRecord[] {
     if (di < 0 || p.assembled.some((x, k) => body[di + 1 + k] !== x)) continue;
     const init = p.dp.init as t.ObjectExpression;
     init.properties.push(...p.props);
+    edited();
     const first = p.assembled[0];
     const last = p.assembled[p.assembled.length - 1];
     let objectName = p.name;

@@ -27,6 +27,8 @@ export interface RecorderIo {
   scriptsAt(url: string): string[];
   /** 现在连着的子目标 */
   targets(): ChildTarget[];
+  /** 这个会话里插件自己的只读调用还没返回（见 call-gate.ts） */
+  calling?(sid: string): boolean;
 }
 
 /** 不同会话的调用编号错开这么多：先后（in、out）只在一个会话里比得出 */
@@ -70,10 +72,17 @@ export class RecorderGroup {
       wasm: () => this.io.wasm(n),
       script: this.io.script,
       scriptsAt: (url) => this.io.scriptsAt(url).filter((id) => targetNo(id) === n),
+      acting: () => this.acting(),
+      calling: () => made.sid !== null && !!this.io.calling?.(made.sid),
       ...(t?.type === 'worker' ? { worker: true } : {}),
     });
     this.sides.push(made);
     return made;
+  }
+
+  /** 用户是不是五秒内在页面上点过、按过键（点在哪个 iframe 里，外面的主页面都算）。读不到的当成是 */
+  private async acting(): Promise<boolean> {
+    try { return (await this.io.send('', 'Runtime.evaluate', { expression: 'navigator.userActivation.isActive', returnByValue: true, throwOnSideEffect: true, silent: true }))?.result?.value !== false; } catch { return true; }
   }
 
   private async sendTo(s: Side, method: string, params?: any): Promise<any> {
@@ -127,7 +136,7 @@ export class RecorderGroup {
       const s = this.side(n);
       if (s.sid === null) { this.merge(out.points, part.at, part.points.map(() => ({ ok: false, error: '所在的 Worker 或 iframe 已经没了' }))); return; }
       s.map = [...part.at];
-      const got = await s.rec.start({ points: part.points, maxRows: plan.maxRows, maxMs: plan.maxMs, ...(watches.length ? { watches } : {}) });
+      const got = await s.rec.start({ points: part.points, maxRows: plan.maxRows, maxMs: plan.maxMs, ...(watches.length ? { watches } : {}), ...(plan.want ? { want: plan.want } : {}) });
       this.merge(out.points, part.at, got.points);
       got.watches.forEach((w, i) => { const had = out.watches[i]; if (w.ok ? !had.ok || w.native === false : !had.ok && !had.error) out.watches[i] = w; });
       out.wasm.push(...got.wasm);
@@ -176,7 +185,8 @@ export class RecorderGroup {
       // 只是这一个会话里没有可记的了（页面刷新后要记的函数都没有地址）：别的还在记
       if (/^页面/.test(ev.reason) && this.sides.some((x) => x !== s && x.rec.isActive())) return;
       void this.stop(ev.reason);
-    } else this.io.emit({ ...ev, point: this.at(s, ev.point) });
+    } else if (ev.kind === 'call-record-unwatched') { if (!s.n) this.io.emit(ev); }
+    else this.io.emit({ ...ev, point: this.at(s, ev.point) });
   }
 
   setResolve(index: number, resolve: string[]): void {
@@ -201,6 +211,10 @@ export class RecorderGroup {
   private of(sid: string): Side | undefined { return this.sides.find((s) => s.sid === sid); }
   onPaused(params: any): boolean { return this.of(String(params?.obSid ?? ''))?.rec.onPaused(params) ?? false; }
   onResumed(sid: string): void { this.of(sid)?.rec.onResumed(); }
+  /** 这个会话里一个断点的条件又判断了一次（见 condition-checks.ts） */
+  onCondition(sid: string, length: number): void { this.of(sid)?.rec.onCheck(length); }
+  /** 页面收发了一个请求（见 self-calls.ts）：发请求的和算签名、解密的可能不在一个会话里，都告诉 */
+  onTraffic(url: string, type: string, sent: boolean): void { for (const s of this.sides) s.rec.onTraffic(url, type, sent); }
   onScript(scriptId: string): void { this.sides.find((s) => s.n === targetNo(scriptId) && s.sid !== null)?.rec.onScript(scriptId); }
   onWasmScript(scriptId: string): void { this.sides.find((s) => s.n === targetNo(scriptId) && s.sid !== null)?.rec.onWasmScript(scriptId); }
 

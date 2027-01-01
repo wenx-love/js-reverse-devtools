@@ -12,7 +12,7 @@ import { shortUrl, waitUntil } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
 import { discoveredScripts, isInlineScript, pageLine, scripts } from './script-store.js';
-import { lineForOffset } from './semantic-store.js';
+import { lineForOffset } from '../line-map.js';
 import { provEvidence, provHead } from './detail-lines.js';
 import { type LocalOwner, localTry } from './local-worker.js';
 import { cdpPosOf, runtimeOf } from './breakpoints.js';

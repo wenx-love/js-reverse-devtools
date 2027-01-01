@@ -15,9 +15,12 @@
  *   - 接着做的活先做：一个 Worker 的下一个活已经排着、而且不比它做过的大（不多占内存），就先让它做，别的活要地方时不关它——
  *     关了它，下一个活又得把同一个脚本重新解析一遍（实测两个 Worker 轮流分析同一个 4.7 MB 的脚本，互相挤掉，核对的那一步从 9 秒变成 19 秒）；
  *   - 闲着的 Worker 也可以自己说「过会儿」（它正在一连串活的中间，下一步还没排上）。
- *     这两种情况，要地方的那个活都只等 graceMs，到点还没让出来就强制关；等的时候排在后面的照常放行。
+ *     这两种情况，要地方的那个活都只等 graceMs，到点还没让出来就强制关；等的时候排在后面的照常放行；
+ *   - 断点停着、用户在等值的活（rush）排到最前面，不等地方（2026-12-29）：这些活原来就在面板主线程上做，从来没有排过队。
  * 别的情况先来的先开始：排在前面的没放行，后面的不插队。
  */
+import { defer } from './turns.js';
+
 export interface BudgetSlot {
   /** 给日志看的名字（analysis、field、view……） */
   readonly label: string;
@@ -33,7 +36,7 @@ export interface BudgetSlot {
  */
 export type DropIdle = (force: boolean) => boolean | 'later';
 
-interface Waiter { slot: BudgetSlot; bytes: number; start: () => void; /** 第一次被「过会儿」挡住的时间 */ since?: number }
+interface Waiter { slot: BudgetSlot; bytes: number; start: () => void; /** 第一次被「过会儿」挡住的时间 */ since?: number; rush: boolean }
 
 export class WorkerBudget {
   private slots = new Map<BudgetSlot, { drop: DropIdle; last: boolean }>();
@@ -75,14 +78,24 @@ export class WorkerBudget {
 
   /**
    * 这个位置要开始一个估计占 bytes 的活：放行了才 resolve，做完（成功、出错、超时）调用 end。
-   * 位置已经 close 的永远不 resolve（主人不会再用它）
+   * 位置已经 close 的永远不 resolve（主人不会再用它）。rush：排到最前面，只等这个位置自己的上一个活做完
    */
-  begin(slot: BudgetSlot, bytes: number): Promise<void> {
+  begin(slot: BudgetSlot, bytes: number, rush = false): Promise<void> {
     return new Promise<void>((resolve) => {
       if (!this.slots.has(slot)) return;
-      this.waiters.push({ slot, bytes: Math.max(0, bytes), start: resolve });
+      const w: Waiter = { slot, bytes: Math.max(0, bytes), start: resolve, rush }, at = rush ? this.waiters.findIndex((x) => !x.rush) : -1;
+      if (at >= 0) this.waiters.splice(at, 0, w); else this.waiters.push(w);
       this.pump();
     });
+  }
+
+  /** 断点停下了：这个位置上还在排队的活也照 rush 算（断点的分析要等它们做完） */
+  rush(slot: BudgetSlot): void {
+    const mine = this.waiters.filter((w) => w.slot === slot && !w.rush);
+    if (!mine.length) return;
+    for (const w of mine) w.rush = true;
+    this.waiters = [...this.waiters.filter((w) => w.rush), ...this.waiters.filter((w) => !w.rush)];
+    this.pump();
   }
 
   /** 这个活做完了。Worker 还开着，它占的继续算在这个位置头上 */
@@ -133,7 +146,8 @@ export class WorkerBudget {
           const w = this.waiters[i];
           // 同一个位置的上一个活还没做完：它做完再轮到这一个，不挡排在后面的
           if (w.slot.busy) { i++; continue; }
-          const ok = this.admit(w);
+          // 不等地方的也照样看一遍：闲着的能关就关掉
+          const fits = this.admit(w), ok = w.rush || fits;
           // 只是在等说「过会儿」的 Worker：排在后面的照常看（那个 Worker 自己的下一步可能就排在后面）
           if (ok === 'later') { i++; continue; }
           // 放不下：它和排在它后面的都等（先来的先开始）
@@ -199,22 +213,6 @@ export class WorkerBudget {
 }
 
 const mb = (n: number): number => Math.round(n / 1048576);
-
-/** 这一轮事件（和它的微任务）跑完之后执行。用 MessageChannel，不用定时器 */
-let deferPort: { post: () => void; queue: (() => void)[] } | null = null;
-function defer(fn: () => void): void {
-  if (typeof MessageChannel !== 'function') { setTimeout(fn, 0); return; }
-  if (!deferPort) {
-    const ch = new MessageChannel();
-    const queue: (() => void)[] = [];
-    ch.port1.onmessage = () => { const next = queue.shift(); if (next) next(); };
-    // Node 里（测试）不让这个端口拦着进程退出
-    (ch.port1 as unknown as { unref?: () => void }).unref?.();
-    deferPort = { post: () => ch.port2.postMessage(0), queue };
-  }
-  deferPort.queue.push(fn);
-  deferPort.post();
-}
 
 /**
  * 面板这个进程里所有 Worker 加起来的上限：4 GB 里留出面板页面自己（0.1～0.3 GB）、没登记的零碎和估计不准的余量。

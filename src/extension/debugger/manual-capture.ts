@@ -201,6 +201,11 @@ const CLOSURE_PICK_FN = `function(arities, names, any, all){
 }`;
 /** 列出的全部函数留几毫秒：同一个执行上下文接着再要的直接用（列一次要遍历整个堆，大页面上 0.5～1 秒，这段时间页面不动） */
 const FN_LIST_KEEP_MS = 3000;
+/**
+ * 用户点一次要做的分析（since：点下去的时间）里，这一次点击之后列的一直用，最多留这么久。2026-12-30 剑鱼标讯：页面大、又正忙着，一次分析里两轮读闭包隔了三秒以上，
+ * 又重新列一遍，每次页面停 1～6 秒
+ */
+const FN_LIST_CLICK_MS = 30_000;
 
 export interface ManualFramesResult {
   success: boolean;
@@ -505,8 +510,9 @@ export class ManualCapture {
    *   4. 函数的 [[Scopes]] 里是它闭包里的变量（只读地读出来）。表达式包成一个函数，用到的闭包变量按名字作参数传进去，
    *      Runtime.callFunctionOn 执行，throwOnSideEffect 固定为 true。
    * 表达式里可以用 __f（目标函数自己）和 __v（面板给的值，例如密文）。names 里的名字在闭包里没有时不求值（否则会读到同名的全局，读错）
+   * since：在这个时间之前列出的函数清单不用（见 listFunctions）
    */
-  async closureEval(contextId: number, targets: ClosureTarget[], evals: ClosureEvalRequest[]): Promise<ClosureEvalResult> {
+  async closureEval(contextId: number, targets: ClosureTarget[], evals: ClosureEvalRequest[], since = 0): Promise<ClosureEvalResult> {
     const out: ClosureEvalResult = { success: true, targets: {}, results: [] };
     if (typeof contextId !== 'number') return { ...out, success: false, error: '没有执行上下文' };
     const objectGroup = 'ob-recover-closure';
@@ -515,7 +521,7 @@ export class ManualCapture {
     let mark = Date.now();
     const lap = (k: 'query' | 'filter' | 'read' | 'evals'): void => { const now = Date.now(); timing[k] += now - mark; mark = now; };
     try {
-      const got = await this.liveClosures(contextId, targets, objectGroup, timing, lap, out.targets, false);
+      const got = await this.liveClosures(contextId, targets, objectGroup, timing, lap, out.targets, false, since);
       if ('error' in got) return { ...out, success: false, error: got.error };
       const live = got.live;
       for (const e of evals) {
@@ -564,7 +570,7 @@ export class ManualCapture {
    * 按源码文字与定义位置找到页面里活着的这些函数，读出它们闭包里的变量（全局的不读）。函数对象放在 objectGroup 里，调用方用完放掉。
    * moduleOnly（2026-12-06 jianyu360）：只要最外层作用域就是模块作用域的函数，只读模块作用域里的名字（别的作用域里同名的变量不会混进来）
    */
-  private async liveClosures(contextId: number, targets: ClosureTarget[], objectGroup: string, timing: NonNullable<ClosureEvalResult['timing']>, lap: (k: 'query' | 'filter' | 'read' | 'evals') => void, infoOut: ClosureEvalResult['targets'], moduleOnly: boolean): Promise<{ live: Map<string, { fnId: string; vars: Map<string, any> }> } | { error: string }> {
+  private async liveClosures(contextId: number, targets: ClosureTarget[], objectGroup: string, timing: NonNullable<ClosureEvalResult['timing']>, lap: (k: 'query' | 'filter' | 'read' | 'evals') => void, infoOut: ClosureEvalResult['targets'], moduleOnly: boolean, since = 0): Promise<{ live: Map<string, { fnId: string; vars: Map<string, any> }> } | { error: string }> {
     const items = async (objectId: string): Promise<any[]> => {
       const r = await this.send('Runtime.getProperties', { objectId, ownProperties: true });
       return (r.result ?? []).filter((p: any) => /^\d+$/.test(p.name) && p.value).sort((a: any, b: any) => Number(a.name) - Number(b.name)).map((p: any) => p.value);
@@ -608,7 +614,7 @@ export class ManualCapture {
       if (state === 'refused') state = await pick(listId, everyone, false, true);
       return state === 'ok' ? null : state === 'refused' ? 'V8 没让在页面里列出函数' : state;
     };
-    let listed = await this.listFunctions(contextId, false);
+    let listed = await this.listFunctions(contextId, false, since);
     if (!listed) return { error: '读不到 Function.prototype' };
     timing.reused = listed.reused;
     lap('query');
@@ -695,15 +701,19 @@ export class ManualCapture {
   }
 
   /** 刚列出的全部函数（一个数组的句柄），各用各的对象组，过期或换掉时放掉 */
-  private fnList: { contextId: number; objectId: string; group: string; at: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  private fnList: { contextId: number; objectId: string; group: string; from: number; at: number; timer: ReturnType<typeof setTimeout> } | null = null;
   private fnListSeq = 0;
 
-  /** 页面里这个执行上下文的全部函数对象。fresh 为假时，几秒内列过的直接用 */
-  private async listFunctions(contextId: number, fresh: boolean): Promise<{ objectId: string; reused: boolean } | null> {
+  /**
+   * 页面里这个执行上下文的全部函数对象。fresh 为假时，几秒内列过的直接用。
+   * since（2026-12-29）：用户点下去的时间，在它之前列的不用，在它之后列的留 FN_LIST_CLICK_MS——两次点击之间页面可能又加载了脚本、又建了函数，清单里没有它们，就会说「页面里没找到这个函数对象」。
+   * 点一次要读几个脚本时照旧只列一遍
+   */
+  private async listFunctions(contextId: number, fresh: boolean, since = 0): Promise<{ objectId: string; reused: boolean } | null> {
     const have = this.fnList;
-    if (!fresh && have && have.contextId === contextId && Date.now() - have.at < FN_LIST_KEEP_MS) return { objectId: have.objectId, reused: true };
+    if (!fresh && have && have.contextId === contextId && have.from >= since && Date.now() - have.at < (since > 0 ? FN_LIST_CLICK_MS : FN_LIST_KEEP_MS)) return { objectId: have.objectId, reused: true };
     this.dropFnList();
-    const group = 'ob-recover-closure-all-' + ++this.fnListSeq;
+    const group = 'ob-recover-closure-all-' + ++this.fnListSeq, from = Date.now();
     const release = (): void => { this.send('Runtime.releaseObjectGroup', { objectGroup: group }).catch(() => { /* 上下文已没了 */ }); };
     try {
       const proto = await this.send('Runtime.evaluate', { expression: 'Function.prototype', contextId, objectGroup: group, silent: true, throwOnSideEffect: true });
@@ -712,8 +722,8 @@ export class ManualCapture {
       const objectId: string | undefined = all.objects?.objectId;
       if (!objectId) { release(); return null; }
       this.dropFnList();
-      const timer = setTimeout(() => { if (this.fnList?.group === group) this.dropFnList(); }, FN_LIST_KEEP_MS);
-      this.fnList = { contextId, objectId, group, at: Date.now(), timer };
+      const timer = setTimeout(() => { if (this.fnList?.group === group) this.dropFnList(); }, since > 0 ? FN_LIST_CLICK_MS : FN_LIST_KEEP_MS);
+      this.fnList = { contextId, objectId, group, from, at: Date.now(), timer };
       return { objectId, reused: false };
     } catch (e) { release(); throw e; }
   }

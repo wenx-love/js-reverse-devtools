@@ -16,6 +16,19 @@ export interface RecGone {
   urls: string[];
 }
 
+/**
+ * 2027-01-01 用户：「我每次试过一个网站去测试下一个，点击记录加密调用点下一页触发的时候不会触发断点了，插件毫无变化，要再去重新加载才行」。
+ * 上一个网页的记录没停就打开了下一个：断点都在上一个网页的脚本里，新网页上一次也停不到，面板却照旧写着「正在记录」。
+ * 这里看要不要按现在这个网页重新找函数、重新开始。covered：记录着的函数里这个网页放得上断点的有几个；fresh：这个网页有开始记录时没看过的脚本。
+ *   - 另一个网页：有没看过的脚本，或者记录着的函数一个也不在这里。脚本都一样的（整页翻页）接着记；
+ *   - 刷新同一个网页：记录着的一个也不在，又有没看过的脚本（换了一版）。只少了几个的可能是点了才加载的，接着记；
+ *   - cut：找函数的时候网页换了，看到的脚本不全，有没看过的就重新来
+ */
+export function needsReplan(x: { samePage: boolean; cut: boolean; fresh: boolean; covered: number }): boolean {
+  if (x.cut) return x.fresh;
+  return x.samePage ? x.fresh && !x.covered : x.fresh || !x.covered;
+}
+
 /** points：记录着的函数（下标和后台的一样，中间可能有空位）；loaded：这次加载解析过的脚本地址 */
 export function recGoneOf(points: readonly ({ ok: boolean; url?: string } | undefined)[], loaded: ReadonlySet<string>): RecGone {
   const urls: string[] = [];

@@ -2,11 +2,11 @@
  * 一个值是从哪来的：原样出现在哪、由哪几段拼成
  */
 import { requestLabel, type WireField } from '../../../core/semantic-names.js';
-import { valueShape, type Atom } from '../../../core/field-verdict.js';
+import { canBeDigest, digestsOfSize, valueShape, type Atom } from '../../../core/field-verdict.js';
 import { base64Of } from '../../../core/algo-kit.js';
 import { utf8TextOf } from '../../../core/binary-payload.js';
 import { cipherName, type SecretSource, type CipherHit } from '../../../core/cipher-search.js';
-import { type CallSearch, type CallValue, type TextPart, preferLiterals } from '../../../core/crypto-calls.js';
+import { type CallMatch, type CallSearch, type CallValue, type RecordedCall, type TextPart, preferLiterals } from '../../../core/crypto-calls.js';
 import { pieceOfReturn, pieceText, textPiece, bytesLabelText } from '../../../core/param-chain.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
 import type { DiscoveredScript, NetworkRequestInfo, CallRecordRow } from '../../debugger/types.js';
@@ -17,15 +17,16 @@ import { session } from './session.js';
 import { bodyBlock } from './body-block.js';
 import { discoveredScripts, scripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
-import { type ParamRow, provClick, provEvidence, provLine, provLink } from './detail-lines.js';
+import { groupAlgorithmDetails } from '../algorithm-card.js';
+import { type ParamRow, hitDetails, paramsBlock, provClick, provEvidence, provHead, provLine, provLink } from './detail-lines.js';
 import { localTry } from './local-worker.js';
 import { restoredPosOf } from './selection.js';
 import { cryptoCalls } from './recording-store.js';
 import { pastLoads } from './rounds.js';
-import { FIELD_WHERE, SERVER_HTML, frameScriptOffset, liveHtmlHit, pageDocuments, wireFieldsOf } from './field-origin.js';
+import { FIELD_WHERE, SERVER_HTML, cryptoOf, frameScriptOffset, liveHtmlHit, modifiedFindings, pageDocuments, wireFieldsOf } from './field-origin.js';
 import { sameFieldIn } from './requests.js';
-import { chainFrame, frameNo, jsonSourcesNear, literalNear, outermostHolder, producedBy } from './native-calls.js';
-import { type CodeSpot, codeSpot, jumpToFrame, jumpToFunction } from './code-links.js';
+import { callFunctionLabel, chainFrame, frameGone, frameNo, jsonSourcesNear, literalNear, outermostHolder, producedBy } from './native-calls.js';
+import { type CodeSpot, callFrameRow, codeSpot, jumpToFrame, jumpToFunction } from './code-links.js';
 
 /**
  * 一个值原样写在哪。where：「原样写在脚本里（…，点这里定位）」「是服务器生成页面时写进 HTML 的内联脚本里的（… 第 N 行）」这样的一句；
@@ -402,25 +403,119 @@ async function valueOrigin(text: string, bytes: Uint8Array, r: NetworkRequestInf
   if (ch === false) return false;
   return ch ? { text: ch.note, more: ch.lines } : null;
 }
-export async function explainCallParam(what: string, a: CallValue, as: string | undefined, atoms: Atom[], alive: () => boolean, c: CallRecordRow): Promise<{ row: ParamRow; formula: string | null; notes: HTMLElement[] } | null> {
-  const notes: HTMLElement[] = [];
+/** 里层的加密最多往里写几层 */
+const INNER_MAX = 3;
+/** 一个参数怎么写：框里的一行、由哪几段拼成、框下面的说明；inner：它（或其中一段）是记录到的另一次加密算出来的，那一次也写成一块，放在外面这一块后面 */
+export interface ParamText { row: ParamRow; formula: string | null; notes: HTMLElement[]; inner: InnerCrypto[] }
+/** name：算法的名字（改过的 MD5）；formula：写进外层算式的写法（改过的 MD5(变量 x)）；whole：整个参数就是它，不是其中一段 */
+export interface InnerCrypto { name: string; formula: string; whole: boolean; lines: HTMLElement[] }
+export const innerLines = (ps: ParamText[]): HTMLElement[] => ps.flatMap((p) => p.inner.flatMap((x) => x.lines));
+/** 重算对上的一次调用写成算式：SHA-256(变量 x)、HMAC-MD5(密钥 = 变量 k，消息 = …)。参数是里层的加密算出来的，直接写里层的算式 */
+export function digestFormula(m: CallMatch, args: CallValue[], msg?: ParamText | null, key?: ParamText | null): string {
+  const arg = (i: number | undefined, p?: ParamText | null): string => (i === undefined ? '' : p?.inner.find((x) => x.whole)?.formula ?? '变量 ' + (args[i]?.name ?? '?'));
+  return (m.hmac ? 'HMAC-' : '') + m.kind + '(' + (m.hmac ? '密钥 = ' + arg(m.key, key) + '，消息 = ' + arg(m.msg, msg) : arg(m.msg, msg)) + ')';
+}
+/** 算式后面：写成什么，或者取的是哪一段 */
+export const digestOutput = (m: CallMatch): string => (m.slice ? ' 的十六进制（共 ' + m.slice.of + ' 个字符）的第 ' + (m.slice.from + 1) + '～' + m.slice.to + ' 个字符' : '，写成' + (/^[A-Za-z]/.test(m.output ?? '') ? ' ' : '') + m.output);
+export const digestChanges = (m: CallMatch, got = '线上的值'): HTMLElement[] => (m.changes ?? []).map((ch) => provLine('warn', '与标准 ' + (m.kind ?? '').replace('改过的 ', '') + ' 不同的地方：' + ch + '（别的都与标准相同：只换这几个常量就算出了' + got + '）'));
+export const digestTitle = (m: CallMatch): string => (m.hmac ? 'HMAC-' : '') + m.kind + (m.changes ? '（不是标准的：常量改过，改的地方见下面）' : '（标准的）');
+/** 这次调用给重算用的参数：加密函数自己这一帧的（算法内部的函数：消息在调用它的那几层手里，往上几帧的也要）；下标仍然对着 args */
+export const ownArgs = (c: CallRecordRow): CallValue[] => (c.kind === 'core' ? c.args : c.args.map((a) => (a.frame === 0 ? a : { name: a.name, frame: a.frame })));
+/**
+ * 2027-01-01 用户（mashangpa 第 10 题，t = SHA-256(改过的 MD5(地址 + 盐))）：「t参数的消息是MD5加密的，插件没有显示」「能不能显示成像其它加密一样」。
+ * 原来只有一句「消息是函数 xooo 返回的」。现在消息、密钥（或其中一段）是记录到的另一次加密算出来的，拿那次调用的参数在本地重算（摘要、HMAC，常量改过的也算）
+ * 或解开（AES 这类），对上了就和最外面那层一样写一块：加密方式、算式、参数框、和标准不同的地方、在哪里算的。它的消息又是别的加密算的，接着往里写。
+ * null：看不出是加密算的（照旧写它是哪个函数返回的）；false：用户已经点了别的
+ */
+async function innerCrypto(what: string, text: string, whole: boolean, c: CallRecordRow, atoms: Atom[], alive: () => boolean, depth: number): Promise<InnerCrypto | null | false> {
+  const shape = valueShape(text), size = shape.bytes?.length ?? 0;
+  if (depth >= INNER_MAX || size < 8) return null;
+  // 返回了它的那几次在前：里面的小函数（补位、分组）拿着同一段消息，也重算得出来，但算它的是外面返回结果的那个函数
+  const gave = (x: CallRecordRow): number => Number(x.ret?.s === text);
+  const rows = cryptoCalls.filter((x) => x !== c && x.time <= c.time + 50).sort((a, b) => gave(b) - gave(a) || b.time - a.time || b.seq - a.seq).slice(0, 400);
+  if (!rows.length) return null;
+  const spaced = /[!-~]$/.test(what) ? what + ' ' : what, it = whole ? what : '这一段', title = spaced + (whole ? '' : '里 ' + quoteShort(text) + ' 这一段') + '的加密方式';
+  /** 在哪里算的：那个函数（停下的地方在函数里面，写它开头的那一行），和调用它的那一行 */
+  const places = (x: CallRecordRow, name: string): HTMLElement[] => {
+    const own = x.frames[0], up = x.frames.findIndex((fr, i) => i > 0 && !frameGone(fr));
+    return [...(own ? [callFrameRow({ ...own, ...own.fn }, '这里算的 ' + name, true)] : []), ...(up > 0 ? [callFrameRow(x.frames[up], '调用它的这一行', false)] : [])];
+  };
+  const before = (x: CallRecordRow): string => '依据：这次调用之前 ' + fmtAgo(Math.max(0, c.time - x.time)) + '页面调用了 ' + callFunctionLabel(x) + '，';
+  if (canBeDigest(shape)) {
+    // 常量改过的要先认出改了哪几个：算它的那个函数所在的脚本还没看过的，先看
+    const at = producedBy(text, c)?.frames[0], sc = at ? frameScriptOffset(at)?.sc : undefined;
+    if (sc && sc.source.length <= 3_000_000) { await cryptoOf(sc, false, sc.source); if (!alive()) return false; }
+    const calls: RecordedCall[] = rows.map((x) => ({ id: x.seq, args: ownArgs(x) }));
+    const search = await localTry<CallSearch>({ job: 'match-calls', value: text, calls, findings: modifiedFindings(), maxMs: 1000, slice: shape.enc === 'hex' || shape.enc === 'HEX' ? (digestsOfSize(size).length ? 'after' : true) : false }, 'field', '加密方式核对：重算' + what + '出错');
+    if (!alive()) return false;
+    const m = search?.matches.find((x) => x.how === 'recomputed'), x = m && rows.find((r) => r.seq === m.id);
+    if (m && x) {
+      const name = (m.hmac ? 'HMAC-' : '') + m.kind, short = name.replace('改过的 ', '');
+      const part = async (i: number | undefined, word: string, as: string | undefined): Promise<ParamText | null | undefined> => (i === undefined || !x.args[i] ? undefined : explainCallParam(short + ' 的' + word, x.args[i], as, atoms, alive, x, depth + 1));
+      const msg = await part(m.msg, '消息', m.msgAs), key = msg === null ? null : await part(m.key, '密钥', m.keyAs);
+      if (msg === null || key === null) return false;
+      const ps = [msg, key].filter((p): p is ParamText => !!p), formula = digestFormula(m, x.args, msg, key);
+      const lines = [provHead('ok', title, digestTitle(m)), provLine(m.changes ? 'info arith-equation' : 'info', it + ' = ' + formula + digestOutput(m)), ...paramsBlock(ps), ...digestChanges(m, whole ? '这个' + what.replace(/^.* 的/, '') : '这一段')];
+      if (m.changes) groupAlgorithmDetails(lines, 1, '自定义摘要');
+      lines.push(provEvidence(before(x) + '拿当时记录到的参数在本地' + (m.changes ? '按改过的常量' : '按标准实现') + '重算，' + (m.slice ? '结果里取出来的一段' : '结果') + '与' + it + '一个字符不差'), ...places(x, short), ...innerLines(ps));
+      return { name, formula: formula + (m.slice ? '的第 ' + (m.slice.from + 1) + '～' + m.slice.to + ' 个字符' : ''), whole, lines };
+    }
+  }
+  // 密文：返回了它的那次加密，拿记录到的参数当密钥解
+  const x = producedBy(text, c);
+  const sources: SecretSource[] = (x?.args ?? []).filter((a) => (a.s ?? a.h ?? '').length >= 1 && (a.s ?? a.h ?? '').length <= 4096)
+    .map((a) => (a.s !== undefined ? { from: '记录到的变量 ' + a.name, text: a.s, near: true } : { from: '记录到的变量 ' + a.name, bytes: (a.h!.match(/../g) ?? []).map((y) => parseInt(y, 16)), near: true }));
+  if (!x || !sources.length) return null;
+  const h = (await localTry<CipherResult>({ job: 'cipher', value: text, sources, maxMs: 1500 }, 'field', '加密方式核对：解开' + what + '出错'))?.hit;
+  if (!alive()) return false;
+  if (!h || h.ivUnknown) return null;
+  const name = cipherName(h);
+  const lines = [provHead('ok', title, name + (h.padding && h.padding !== 'None' ? '，填充 ' + (h.padding === 'Zero' ? '补 0' : h.padding) : '')), ...hitDetails(h)];
+  if (h.text !== null) lines.push(provHead('info', '解开后的明文', ''), bodyBlock(h.text, { plain: true }));
+  lines.push(...places(x, name));
+  return { name, formula: name + '(' + (h.text !== null ? quoteShort(h.text) : '明文') + ')', whole, lines };
+}
+/** 请求里、脚本里都对不上的一段，夹着记录到的某次调用返回的摘要、密文（MD5(密码) + 盐）：切出来，各说各的。长的先切 */
+function splitByReturns(parts: TextPart[], c: CallRecordRow): TextPart[] {
+  if (!parts.some((p) => !p.label && p.text.length > 16)) return parts;
+  const rets = new Set<string>();
+  for (const x of cryptoCalls.slice(-2000)) { const s = x.ret?.s; if (s && s.length >= 16 && s.length <= 65536 && x !== c && x.time <= c.time + 50 && (valueShape(s).bytes?.length ?? 0) >= 8) rets.add(s); }
+  const list = [...rets].sort((a, b) => b.length - a.length);
+  const cut = (text: string): TextPart[] => {
+    const s = text.length > 16 && !rets.has(text) ? list.find((x) => text.includes(x)) : undefined, at = s ? text.indexOf(s) : -1;
+    return s ? [...(at ? cut(text.slice(0, at)) : []), { text: s }, ...(at + s.length < text.length ? cut(text.slice(at + s.length)) : [])] : [{ text }];
+  };
+  return list.length ? parts.flatMap((p) => (p.label ? [p] : cut(p.text))) : parts;
+}
+export async function explainCallParam(what: string, a: CallValue, as: string | undefined, atoms: Atom[], alive: () => boolean, c: CallRecordRow, depth = 0): Promise<ParamText | null> {
+  const notes: HTMLElement[] = [], inner: InnerCrypto[] = [];
   const named = what.startsWith('参数') ? '' : '变量 ' + a.name + (a.frame > 0 ? '（往上第 ' + frameNo(c.frames, a.frame) + ' 帧）' : '');
-  if (a.h !== undefined) return { row: { k: what, v: a.h, m: a.h.length / 2 + ' 个字节，十六进制' + (named ? ' · ' + named : '') }, formula: null, notes };
+  if (a.h !== undefined) {
+    // 字节也可能是另一次摘要的原始输出（HMAC 一层套一层派生密钥）
+    const sub = a.h.length <= 128 ? await innerCrypto(what, a.h, true, c, atoms, alive, depth) : null;
+    if (sub === false || !alive()) return null;
+    return { row: { k: what, v: a.h, m: a.h.length / 2 + ' 个字节，十六进制' + (named ? ' · ' + named : '') }, formula: null, notes, inner: sub ? [sub] : [] };
+  }
   const s = a.s ?? '';
-  const cut = (await localTry<TextPart[]>({ job: 'explain-text', text: s, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })), json: /[{[]/.test(s) ? jsonSourcesNear(c, atoms) : [] }, 'field', '加密方式核对：拆 ' + what + ' 出错')) ?? [{ text: s }];
+  const cut = (await localTry<TextPart[]>({ job: 'explain-text', text: s, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })), json: /[{[]/.test(s) ? jsonSourcesNear(c, atoms) : [], at: c.time }, 'field', '加密方式核对：拆 ' + what + ' 出错')) ?? [{ text: s }];
   if (!alive()) return null;
   const stack = stackSources(c);
-  const parts = preferLiterals(s, cut, stack.flatMap((x) => [x.sc?.source, x.sc?.recovered, x.d?.source]).filter((x): x is string => typeof x === 'string'));
+  const parts = splitByReturns(preferLiterals(s, cut, stack.flatMap((x) => [x.sc?.source, x.sc?.recovered, x.d?.source]).filter((x): x is string => typeof x === 'string')), c);
   const labelled = parts.some((p) => p.label);
   // 「参数 t」后面接中文时空一格：参数 t 不在这次请求里
   const whatSp = /[!-~]$/.test(what) ? what + ' ' : what;
   const out = notes;
   // 对不上请求里的值的几段：是不是写死在脚本、页面里（先在这次调用的调用栈经过的脚本里找）
   let unknown = 0;
+  /** 里层的加密算出来的几段，在算式里写成里层的算式 */
+  const made = new Map<string, string>();
   // 同一段出现两次（盐 + … + 盐）只写一次
   for (const p of [...new Map(parts.filter((x) => !x.label).map((x) => [x.text, x])).values()].slice(0, 4)) {
     const spot = p.text.length >= 8 ? await verbatimSpot(p.text, stack) : null;
     if (!alive()) return null;
+    const sub = spot ? null : await innerCrypto(what, p.text, parts.length === 1, c, atoms, alive, depth);
+    if (sub === false) return null;
+    if (sub) { inner.push(sub); made.set(p.text, sub.formula); continue; }
     const whole = parts.length === 1 ? whatSp : '其中 ' + quoteShort(p.text) + ' ';
     const by = spot ? null : producedBy(p.text, c);
     const near = spot || by ? null : literalNear(c, p.text);
@@ -430,8 +525,8 @@ export async function explainCallParam(what: string, a: CallValue, as: string | 
     } else if (by) {
       // 运行时看到的：这个值是另一个记录到的函数返回的
       const own = by.args.filter((x) => x.frame === 0 && !x.local && x.s !== undefined).slice(0, 3);
-      const fr = by.frames[0];
-      out.push(provLink('ok', whole + '是 ' + by.label + ' 返回的（这次调用之前 ' + fmtAgo(Math.max(0, c.time - by.time)) + '，点这里定位）'
+      const fr = by.frames[0], byLabel = callFunctionLabel(by);
+      out.push(provLink('ok', whole + '是 ' + byLabel + (/）$/.test(byLabel) ? '' : ' ') + '返回的（这次调用之前 ' + fmtAgo(Math.max(0, c.time - by.time)) + '，点这里定位）'
         + (own.length ? '；传给它的值' + (own.some((x) => x.held) ? '（对象的内容是返回时读的）' : '') + '：' + own.map((x) => x.name + ' = ' + quoteShort(x.s ?? '') + (atoms.find((t2) => t2.text === x.s) ? '（' + atoms.find((t2) => t2.text === x.s)!.label + '）' : '')).join('，') + (by.partial ? '（' + by.partial + '）' : '') : ''),
         '在代码里定位这个函数', () => { if (fr) void jumpToFunction({ scriptId: fr.scriptId, lineNumber: fr.lineNumber, columnNumber: fr.columnNumber }, true).then((why) => { if (why) setStatus('定位：' + why); }); }));
     } else if (near) out.push(provLine('info', '其中 ' + quoteShort(p.text) + ' ' + near));
@@ -442,14 +537,14 @@ export async function explainCallParam(what: string, a: CallValue, as: string | 
     out.push(provLine('info', labelled || parts.length > 1 ? '其余对不上的部分不在这次请求里，也不是脚本或页面 HTML 里写死的值：是调用时算出来的'
       : whatSp + '不在这次请求里，也不是脚本或页面 HTML 里写死的值：是调用时算出来的' + (a.local ? '' : pointed ? '（怎么算的，看下面调用栈里标着「' + whatSp + '在…」的那一行）' : '（是从更上面的调用一路传下来的，看下面的调用栈）')));
   }
-  return { row: { k: what, v: s, m: s.length + ' 个字符' + bytesAsText(as) + (named ? ' · ' + named : '') }, formula: labelled ? parts.map((p) => p.label ?? quoteShort(p.text)).join(' + ') : null, notes };
+  return { row: { k: what, v: s, m: s.length + ' 个字符' + bytesAsText(as) + (named ? ' · ' + named : '') }, formula: labelled || (made.size && parts.length > 1) ? parts.map((p) => p.label ?? made.get(p.text) ?? quoteShort(p.text)).join(' + ') : null, notes, inner };
 }
 /** 同上，一个参数单独写：「消息（变量 x，N 个字符） = … + …」一行、值、说明（不在参数框里的地方用） */
 export async function explainCallValue(what: string, a: CallValue, as: string | undefined, atoms: Atom[], alive: () => boolean, c: CallRecordRow): Promise<HTMLElement[] | null> {
   const p = await explainCallParam(what, a, as, atoms, alive, c);
   if (!p) return null;
   const who = what.startsWith('参数') ? '（' : what === '变量 ' + a.name ? (a.frame > 0 ? '（往上第 ' + frameNo(c.frames, a.frame) + ' 帧，' : '（') : '（变量 ' + a.name + (a.frame > 0 ? '，往上第 ' + frameNo(c.frames, a.frame) + ' 帧' : '') + '，';
-  if (a.h !== undefined) return [provLine('info', what + who + a.h.length / 2 + ' 个字节，下面是十六进制）：'), bodyBlock(a.h, { encoded: true })];
+  if (a.h !== undefined) return [provLine('info', what + who + a.h.length / 2 + ' 个字节，下面是十六进制）：'), bodyBlock(a.h, { encoded: true }), ...innerLines([p])];
   const s = a.s ?? '';
-  return [provLine('info', what + who + s.length + ' 个字符' + bytesAsText(as) + '）' + (p.formula ? ' = ' + p.formula : '：')), bodyBlock(s, { plain: true }), ...p.notes];
+  return [provLine('info', what + who + s.length + ' 个字符' + bytesAsText(as) + '）' + (p.formula ? ' = ' + p.formula : '：')), bodyBlock(s, { plain: true }), ...p.notes, ...innerLines([p])];
 }

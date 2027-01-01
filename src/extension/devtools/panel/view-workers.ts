@@ -1,11 +1,11 @@
 /**
  * 还原视图的 Worker 池
  */
-import type { RestoredView } from '../../../core/restored-view.js';
+import type { PanelView } from '../../../core/panel-view.js';
 import type { ViewGain } from '../../../core/view-gain.js';
 import { panelBudget, estimateBytes, VIEW_BYTES_PER_CHAR, type BudgetSlot } from '../worker-budget.js';
 import type { Script } from './types.js';
-import { allCaptures } from './decoder-list.js';
+import { valuedScripts } from './decoder-list.js';
 import { evalEvidenceByUrl, fieldObsByUrl, globalValuesByUrl, nameEvidenceByUrl, structuralByUrl } from './semantic-store.js';
 import { constValuesByUrl } from './inline-values.js';
 
@@ -30,7 +30,7 @@ const VIEW_JOB_TIMEOUT_MS = 300000;
 // 同时在算的按 1.9 GB 封顶：面板页面 0.3 GB、刷新后分析脚本的 Worker 0.5 GB、找写入位置的 Worker 0.2～0.6 GB 也在这 4 GB 里
 const VIEW_POOL_CHARS = Math.floor(1900 * 1048576 / 450);
 const VIEW_BIG_CHARS = 400_000;
-interface ViewJob { params: unknown; chars: number; resolve: (v: RestoredView) => void; reject: (e: Error) => void }
+interface ViewJob { params: unknown; chars: number; resolve: (v: PanelView) => void; reject: (e: Error) => void }
 interface ViewWorker { w: Worker; job: ViewJob | null; id: number; idleTimer: number | null; jobTimer: number | null; slot: BudgetSlot }
 const viewWorkers: ViewWorker[] = [];
 const viewJobs: ViewJob[] = [];
@@ -67,7 +67,7 @@ function pumpViewJobs(): void {
           made.job = null;
           if (made.jobTimer !== null) { clearTimeout(made.jobTimer); made.jobTimer = null; }
           panelBudget.end(made.slot);
-          if (d.ok && d.result) job.resolve(d.result as RestoredView);
+          if (d.ok && d.result) job.resolve(d.result as PanelView);
           else job.reject(new Error(String(d.error ?? 'Worker 没有返回结果')));
           // 算过大脚本的：堆里留着几百 MB，关掉才还回去
           if (job.chars >= VIEW_BIG_CHARS) dropViewWorker(made, '用完');
@@ -97,9 +97,9 @@ function pumpViewJobs(): void {
     });
   }
 }
-export function restoreViewInPool(params: unknown, chars: number): Promise<RestoredView> {
+export function restoreViewInPool(params: unknown, chars: number): Promise<PanelView> {
   if (viewPoolBroken || typeof Worker === 'undefined') return Promise.reject(new Error('还原视图 Worker 不可用'));
-  return new Promise<RestoredView>((resolve, reject) => { viewJobs.push({ params, chars, resolve, reject }); pumpViewJobs(); });
+  return new Promise<PanelView>((resolve, reject) => { viewJobs.push({ params, chars, resolve, reject }); pumpViewJobs(); });
 }
 /** 预先生成时失败过的脚本：不再自动重试（点字段时照常再试一次） */
 export const viewPrefetchFailed = new WeakSet<Script>();
@@ -119,8 +119,7 @@ export const rowViewWaiting = new Map<Script, boolean>();
  * 解码值按脚本地址对：只会多算（同地址的另一份脚本），多算的后果只是照旧生成还原视图
  */
 export function viewEvidenceCheck(): (sc: Script) => string {
-  const decoded = new Set<string>();
-  for (const c of allCaptures()) decoded.add(c.scriptUrl);
+  const decoded = new Set(valuedScripts().map((s) => s.url));
   return (sc) => (decoded.has(sc.url) || evalEvidenceByUrl.get(sc.url)?.length ? '混淆的字段名要先解码'
     : constValuesByUrl.get(sc.url)?.size || globalValuesByUrl.get(sc.url)?.size || fieldObsByUrl.get(sc.url)?.size ? '断点读到的值要先代进去'
     : nameEvidenceByUrl.get(sc.url)?.size || structuralByUrl.get(sc.url)?.size ? '变量要先按断点的证据改名' : '');

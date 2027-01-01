@@ -15,6 +15,7 @@
 import { DIGESTS, SWAPPABLE, isMd5Shifts, type ConstSwap, type DigestName } from './algo-kit.js';
 import { cipherSpec, fromTable, hasUnknown, isB64Table, isCipherSpec, openText, runPipeline, type IrNode, type IrSample } from './algorithm-ir.js';
 import { heldPulled } from './held-time.js';
+import { isFieldDec } from './field-decode.js';
 
 export const RULE_FORMAT = 'ob-recover-rule';
 const HISTORY_CAP = 5;
@@ -257,7 +258,8 @@ const OPS_READ: Record<string, (n: Record<string, unknown>, child: Child) => IrN
   path: (n) => keepUnsure(int(n.drop, 0) && n.drop <= 16 ? { op: 'path', drop: n.drop } : null, n),
   params: (n) => ((n.from === 'query' || n.from === 'query+body') && (n.order === 'sorted' || n.order === 'given') && unsureOk(n)
     ? { op: 'params', from: n.from, order: n.order, ...(n.unsure ? { unsure: [...n.unsure as string[]] } : {}) } : null),
-  field: (n) => keepUnsure(str(n.name, true) ? { op: 'field', name: n.name } : null, n),
+  // 2026-12-31：dec 是先解开的那层编码
+  field: (n) => keepUnsure(str(n.name, true) && (n.dec === undefined || isFieldDec(n.dec)) ? { op: 'field', name: n.name, ...(n.dec !== undefined ? { dec: n.dec } : {}) } : null, n),
   // 2026-12-14 第 5 步：参数写成「名字=值」的列表
   pairs: (n) => keepUnsure((n.from === 'query' || n.from === 'query+body') && (n.order === 'sorted' || n.order === 'given') && str(n.eq) && (n.eq as string).length <= 16
     ? { op: 'pairs', from: n.from, order: n.order, eq: n.eq as string } : null, n),

@@ -25,8 +25,10 @@ import type { Binding, NodePath } from '@babel/traverse';
 import type { File } from '@babel/types';
 import { traverse } from './transforms/_common.js';
 import { boundInside, LightPath, lightPathsTo, NeedScope, traverseLight, traverseWhere, walk } from './quick-walk.js';
+import { type PlainKind, plainFunctions } from './plain-functions.js';
 import { stringStarts } from './brace-scopes.js';
 import { detectCryptoConstants, fnName, publishedNames } from './crypto-detect.js';
+import { deadBranches, inSpans } from './dead-branches.js';
 import { type Bytes, utf8Bytes, utf16leBytes, hexOf, hexBytes, base64Of, base64Bytes, DIGESTS, type DigestName } from './algo-kit.js';
 import { isBinaryString } from './binary-payload.js';
 import { valueShape, digestsOfSize, rareDigests, type DigestKind } from './field-verdict.js';
@@ -46,6 +48,12 @@ export interface CryptoEntry {
   start: number;
   end: number;
 }
+/**
+ * 和选中的请求没有关系的脚本里的函数，用户在用页面时不停（见 debugger/types.ts 的 far）。例外：选中的请求返回内容里有加密的部分（sealed）时，认出来的解密函数、RSA 的模幂。
+ * 2026-12-31：解返回内容的代码常常不在发请求的调用栈上（剑鱼那种放在隐藏的 iframe 里，JSEncrypt 又是单独一个脚本），用户点了「翻页」五秒以内它们全都没记到，
+ * 密钥、解密位置就都没有（12-18 加了那条规则以后，p47-rsa-aes-iframe-check 从全过变成 37 项不过）
+ */
+export const skipsWhenFar = (p: { kind: string; what: string }, sealed: boolean): boolean => !sealed || p.kind === 'shape' || !(p.what === 'decipher' || p.what === 'modpow');
 
 const PRE = '(?:hex|b64|str|rstr|any|raw|bin|binl|get|calc|to|do)';
 const DIGEST = '(?:md5|sha_?1|sha_?224|sha_?256|sha_?384|sha_?512|sha_?3|sm3)';
@@ -130,7 +138,9 @@ export function cryptoEntries(ast: File): CryptoEntry[] {
   } as any);
   for (const n of named) add(n.f, n.e);
   // 同一个函数里认出几组常量时只记一个；SHA-512 每个常量的高 32 位就是 SHA-256 的同一个常量，两样都认出来的是 SHA-512
-  const findings = detectCryptoConstants(ast).filter((fd) => fd.fn && CORE_ALGOS.has(fd.algo) && fd.fn.end - fd.fn.start <= 60_000);
+  // 常量写在混淆器塞的死分支里的不算：那个函数做的是别的事
+  const dead = deadBranches(ast);
+  const findings = detectCryptoConstants(ast).filter((fd) => fd.fn && CORE_ALGOS.has(fd.algo) && fd.fn.end - fd.fn.start <= 60_000 && !inSpans(dead, fd.anchor));
   const sha512At = new Set(findings.filter((fd) => fd.algo === 'SHA-512').map((fd) => fd.fn!.start));
   for (const fd of findings) {
     const f = fnAt.get(fd.fn!.start);
@@ -392,9 +402,11 @@ export interface TextPart {
 
 /**
  * 把 text 按 atoms（请求里的值）切开：从左到右，每个位置取对得上的最长的值；值的小写、大写、URL 解码后的写法也算。
- * 对不上的字符连成一段原样列出。只是把「这一段和请求里的哪个值相同」这个事实写出来
+ * 对不上的字符连成一段原样列出。只是把「这一段和请求里的哪个值相同」这个事实写出来。
+ * at（2026-12-31，mashangpa 第 9 题）：那次调用的时间（毫秒）。和它相差不到一分钟的 13 位、10 位数字就是当时取的时间戳：
+ * 消息 "9527" + 毫秒时间戳，原来写成了「"9527" + 某个 Cookie 的前 8 个字符 + "93969"」
  */
-export function explainText(text: string, atoms: { label: string; text: string }[]): TextPart[] {
+export function explainText(text: string, atoms: { label: string; text: string }[], at?: number): TextPart[] {
   const cands: { label: string; text: string }[] = [];
   const seen = new Set<string>();
   const push = (label: string, s: string): void => { if (s.length >= 4 && s.length <= text.length && !seen.has(s)) { seen.add(s); cands.push({ label, text: s }); } };
@@ -412,7 +424,8 @@ export function explainText(text: string, atoms: { label: string; text: string }
   let raw = '';
   const flush = (): void => { if (raw) { out.push({ text: raw }); raw = ''; } };
   for (let i = 0; i < text.length;) {
-    const hit = (byFirst.get(text[i]) ?? []).find((c) => text.startsWith(c.text, i));
+    const field = (byFirst.get(text[i]) ?? []).find((c) => text.startsWith(c.text, i)), now = at === undefined ? null : stampAt(text, i, at);
+    const hit = now && now.text.length > (field?.text.length ?? 0) ? now : field;
     if (hit) { flush(); out.push({ text: hit.text, label: hit.label }); i += hit.text.length; }
     else raw += text[i++];
   }
@@ -426,7 +439,7 @@ export function explainText(text: string, atoms: { label: string; text: string }
       // 从长到短试：这个值的前 n 个 / 后 n 个字符在不在这一段里（整个值在的话上面已经标了）
       for (let n = Math.min(part.text.length, a.text.length - 1, 256); n >= 6 && (!best || n > best.len); n--) {
         const head = part.text.indexOf(a.text.slice(0, n));
-        if (head >= 0) { best = { at: head, len: n, label: a.label + ' 的前 ' + n + ' 个字符' }; break; }
+        if (head >= 0 && !(STAMP.test(a.text) && STAMP.test(part.text.slice(head)))) { best = { at: head, len: n, label: a.label + ' 的前 ' + n + ' 个字符' }; break; }
         const tail = part.text.indexOf(a.text.slice(a.text.length - n));
         if (tail >= 0) { best = { at: tail, len: n, label: a.label + ' 的后 ' + n + ' 个字符' }; break; }
       }
@@ -437,6 +450,19 @@ export function explainText(text: string, atoms: { label: string; text: string }
     return [...(left ? cut({ text: left }, depth + 1) : []), { text: part.text.slice(b.at, b.at + b.len), label: b.label }, ...(right ? cut({ text: right }, depth + 1) : [])];
   };
   return out.flatMap((part) => cut(part, 0));
+}
+
+/** 开头是一个完整的时间戳（13 位毫秒、10 位秒）：两个时间戳的前几位总是一样，不能说这个是那个的前几个字符 */
+const STAMP = /^1\d{9}(?:\d{3})?(?!\d)/;
+const STAMP_NEAR = 60_000;
+/** text 从第 i 个字符起是不是 at 那一刻的时间戳 */
+function stampAt(text: string, i: number, at: number): { text: string; label: string } | null {
+  if (text[i] !== '1') return null;
+  for (const [len, unit, label] of [[13, 1, '毫秒时间戳'], [10, 1000, '秒级时间戳']] as const) {
+    const t = text.slice(i, i + len);
+    if (t.length === len && /^\d+$/.test(t) && Math.abs(Number(t) * unit - at) <= STAMP_NEAR) return { text: t, label };
+  }
+  return null;
 }
 
 /**
@@ -596,6 +622,8 @@ export interface TraceFn {
   callees: string[];
   /** 调用太多没收进来的 */
   more: number;
+  /** 混淆器的字符串解码、只转手的函数（见 plain-functions.ts）：往里追时不停在它上面 */
+  plain?: PlainKind;
 }
 
 const MAX_CALLEES = 24;
@@ -644,7 +672,9 @@ function isImmediate(p: NodePath<t.Function>): boolean {
 /** fp 里调用的函数。focus：写入位置的范围（没有就看返回值）——在它里面的调用、它用到的变量是怎么算的，排在前面 */
 function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number } | null, fnNames: ReadonlySet<string>): { list: string[]; more: number } {
   const f = fp.node;
-  const cands: { text: string; pos: number }[] = [];
+  const cands: { text: string; pos: number }[] = [], own = new Set(f.params.flatMap((p) => (t.isIdentifier(p) ? [p.name] : [])));
+  /** 排在最后的：不和原来找得到的争名额 */
+  const last: string[] = [];
   const defs: { name: string; start: number; end: number }[] = [];
   const idents: { name: string; pos: number }[] = [];
   const returns: { start: number; end: number }[] = [];
@@ -688,6 +718,9 @@ function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number
       // 2026-12-28：把函数当参数交出去的，被调用的可能是它：混淆器的代理函数 o.xx(hmac, key, msg)（function (f, a, b) { return f(a, b); }）、包了一层的 retry(sign, data)。
       // 只收这份脚本里有同名函数的名字；真是不是函数，停下来时在当场求
       for (const a of cp.node.arguments) if (t.isIdentifier(a) && a.start != null && fnNames.has(a.name) && reachable(a.name)) cands.push({ text: a.name, pos: a.start });
+      // 2026-12-30：不再停在代理函数上（见 plain-functions.ts），它真正调用的在这里找全：o.xx(f, a) 的 f 是这个函数自己的参数、或者写成 a.b 的
+      const via = t.isMemberExpression(c) && cp.node.arguments.length > 1 ? cp.node.arguments[0] : null;
+      if (via && (t.isMemberExpression(via) || (t.isIdentifier(via) && own.has(via.name)))) { const x = readableCallee(via); if (x !== null && reachable(x)) last.push(x); }
     },
   } as any);
   // 要看的范围：写入位置（或各个 return 的值），加上它们用到的变量是怎么算出来的（按名字往回找三层）
@@ -708,7 +741,9 @@ function calleesOf(fp: NodePath<t.Function>, focus: { start: number; end: number
   const list: string[] = [];
   const seen = new Set<string>();
   for (const c of cands) { if (!seen.has(c.text)) { seen.add(c.text); list.push(c.text); } }
-  return { list: list.slice(0, MAX_CALLEES), more: Math.max(0, list.length - MAX_CALLEES) };
+  const more = Math.max(0, list.length - MAX_CALLEES);
+  for (const x of last) if (list.length < MAX_CALLEES && !seen.has(x)) { seen.add(x); list.push(x); }
+  return { list: list.slice(0, MAX_CALLEES), more };
 }
 
 /**
@@ -756,14 +791,14 @@ export function traceFns(ast: File, at: { offset: number; end?: number; mode: 'w
     }
     return cur;
   });
-  const wanted = new Set<t.Node>(picks.filter((f): f is t.Function => !!f));
+  const wanted = new Set<t.Node>(picks.filter((f): f is t.Function => !!f)), plain = plainFunctions(ast);
   let paths = (wanted.size ? lightPathsTo(ast, wanted) : new Map()) as Map<t.Node, NodePath<t.Function>>;
   const of = (i: number): TraceFn | null => {
     const f = picks[i], p = f && paths.get(f);
     if (!f || !p) return null;
     const a = at[i];
     const c = calleesOf(p, a.mode === 'write' ? { start: a.offset, end: Math.max(a.end ?? 0, a.offset + 1) } : null, functionNames(ast));
-    return { start: f.start!, end: f.end!, bodyStart: f.body.start!, name: fnName(p), callees: c.list, more: c.more };
+    return { start: f.start!, end: f.end!, bodyStart: f.body.start!, name: fnName(p), callees: c.list, more: c.more, ...(plain.has(f) ? { plain: plain.get(f)! } : {}) };
   };
   try { return picks.map((_, i) => of(i)); } catch (e) {
     // 里面有立即执行的函数，要看名字是哪一层声明的：换成带作用域的路径

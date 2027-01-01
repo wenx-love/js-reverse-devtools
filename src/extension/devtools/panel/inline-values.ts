@@ -4,14 +4,17 @@
 import { parseStruct, arrayNeedsRows, structSummary, type StructParts } from '../object-preview.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { highlightLines } from '../highlight.js';
+import { lineForOffset } from '../line-map.js';
+import { unpackSpans, type PackedSpans } from '../../../core/packed-spans.js';
 import type { LoadStability } from '../../../core/restored-view.js';
 import type { Script } from './types.js';
+import { chunkMarks, rowsOf } from './chunk-marks.js';
 import { codeOriginal, codeRecovered } from './dom.js';
 import { esc } from './text.js';
 import { session } from './session.js';
-import { fieldObsByUrl, fixedDeclsOf, globalValuesByUrl, lineForOffset, loadKeyOf, loadStatus, nameEvidenceByUrl, observedKeyByUrl, pauseSnaps, structuralByUrl, wireRequests } from './semantic-store.js';
+import { fieldObsByUrl, fixedDeclsOf, globalValuesByUrl, loadKeyOf, loadStatus, nameEvidenceByUrl, observedKeyByUrl, pauseSnaps, structuralByUrl, wireRequests } from './semantic-store.js';
 import { callSandbox } from './format-worker.js';
-import { fnFormatCache } from './selection.js';
+import { decodedSpansOf, fnFormatCache } from './selection.js';
 
 export function clearSemanticEvidence(): void {
   fieldObsByUrl.clear();
@@ -50,7 +53,7 @@ function constDisplay(v: { value: string; kind: ConstKind; truncated: boolean })
 /**
  * 2026-12-01 用户：「代码最后的黄色写在注释 // 原名… 的前面，点击黄色的那些值可以展开」。
  * 黄色说明不再用整行的 ::after（只能排在行尾、注释后面），改成在行尾 // 注释前面插一个空元素，文字用它的 ::before 画：
- * 元素里没有文字节点，复制、搜索、光标、行列换算都不受影响。行被重新上色（innerHTML 换掉）后由 placeInlineMarker 补回。
+ * 元素里没有文字节点，复制、搜索、光标、行列换算都不受影响。行被重新上色（innerHTML 换掉）后重新标一遍，由 placeInlineMarker 补回。
  * 点它弹出这一行每一项的完整值（可选中复制）。
  */
 export const inlineItemsOfTd = new WeakMap<Element, { name: string; full: string; ref?: { objectId: string; pauseId: number } }[]>();
@@ -74,16 +77,71 @@ export function placeInlineMarker(td: Element): void {
   if (m.parentNode !== td || m.nextSibling !== before) td.insertBefore(m, before);
 }
 /**
- * 行尾说明的逐行做法：decorateInline 每次按当时的状态给每栏生成一个，标完已有的行后留着。
- * 2026-12-05 大文件渐进渲染：之后才填上的块按它补上（见 fillChunk）
+ * 一栏的行尾说明：哪一行写什么。decorateInline 每次按当时的状态给每栏排一份，看得见附近的行马上标，别的滚到附近时按它标。
+ * 2026-12-30：原来每次都在全部行上清一遍、再标一遍，nhsa 的两栏各 8.4 万行，断点停一次为它卡一秒多
  */
-export const inlineDecorators = new WeakMap<HTMLPreElement, (row: HTMLTableRowElement) => void>();
+interface InlinePlan { decorate(row: HTMLTableRowElement, ln: number): void }
+const plans = new WeakMap<HTMLElement, InlinePlan>();
+/** 标过的行：换一份之前先清干净 */
+const marked = new Map<HTMLElement, Set<HTMLTableRowElement>>();
+const inlineMarks = chunkMarks((pre, chunk) => {
+  const plan = plans.get(pre), rows = rowsOf(chunk);
+  if (!plan || !rows.length) return;
+  const base = Number(rows[0].dataset.ln);
+  for (let i = 0; i < rows.length; i++) plan.decorate(rows[i], base + i);
+}, { gone: drop });
+function drop(pre: HTMLElement): void { plans.delete(pre); marked.delete(pre); }
+/** 改名后的名字 → 原名（按声明位置排好）、原名 → 新名字。一份还原视图只排一次：可读名字有几万个 */
+interface Renames { back: Map<string, { original: string; declStart: number }[]>; shown: Map<string, string> }
+const renamesOf = new WeakMap<object, Renames>();
+function renamesIn(list: { original: string; renamedTo: string; declStart: number }[]): Renames {
+  let got = renamesOf.get(list);
+  if (got) return got;
+  got = { back: new Map(), shown: new Map() };
+  for (const r of list) {
+    const same = got.back.get(r.renamedTo);
+    if (same) same.push(r); else got.back.set(r.renamedTo, [r]);
+    got.shown.set(r.original, r.renamedTo);
+  }
+  for (const same of got.back.values()) same.sort((a, b) => a.declStart - b.declStart);
+  renamesOf.set(list, got);
+  return got;
+}
+const NO_RENAMES: [] = [];
+
+/**
+ * 停在断点上、右栏还没换上新的还原视图时，核对过的解码值先写在左栏的行尾：_0x29ae5c(732, "APtb") = "Signature"（2026-12-30）。
+ * 值不到半秒就核对完了，几百 KB 的脚本生成一次视图要几秒。右栏里已经有的不写；新的换上以后全部撤掉
+ */
+const decodedEarly = new WeakMap<Script, PackedSpans>();
+export function showDecodedEarly(sc: Script, spans: PackedSpans): void {
+  if (decodedSpansOf.get(sc) === spans) return;
+  decodedEarly.set(sc, spans);
+  if (session.activeScript === sc && session.inlinePause?.url === sc.url) decorateInline();
+}
+/** 右栏换上了新的视图 */
+export function dropDecodedEarly(sc: Script): void { decodedEarly.delete(sc); }
+const cut = (s: string, n: number): string => (s.length > n ? s.slice(0, n) + '…' : s);
+/** 原文 [from, to) 这一行里要先写的：调用的写法、值。shown：右栏里已经换上的 */
+export function decodedInRow(source: string, early: PackedSpans, shown: PackedSpans | undefined, from: number, to: number): { call: string; value: string }[] {
+  const out: { call: string; value: string }[] = [];
+  for (const d of unpackSpans(early, from, to)) {
+    if (shown && unpackSpans(shown, d.start, d.end).some((x) => x.start === d.start && x.end === d.end)) continue;
+    if (out.push({ call: source.slice(d.start, d.end).replace(/\s+/g, ' '), value: d.text }) >= INLINE_MAX) break;
+  }
+  return out;
+}
+
 export function decorateInline(): void {
   for (const pre of [codeOriginal, codeRecovered]) {
-    inlineDecorators.delete(pre);
-    pre.querySelectorAll('td.line-code > .inl').forEach((m) => m.remove());
-    pre.querySelectorAll('td.line-code[data-inline]').forEach((td) => td.removeAttribute('data-inline'));
-    pre.querySelectorAll('tr.code-row.cov-skip').forEach((tr) => tr.classList.remove('cov-skip'));
+    for (const row of marked.get(pre) ?? []) {
+      const td = row.cells[1];
+      row.classList.remove('cov-skip');
+      td.removeAttribute('data-inline');
+      placeInlineMarker(td);
+      inlineItemsOfTd.delete(td);
+    }
+    drop(pre);
   }
   const sc: any = session.activeScript;
   if (!sc) return;
@@ -93,32 +151,23 @@ export function decorateInline(): void {
   const store = constValuesByUrl.get(sc.url);
   const consts = store ? ((sc._cryptoConstants ?? []) as { declStart: number; original: string; name: string }[]).map((c) => ({ ...c, v: store.get(c.declStart) })).filter((c) => !!c.v) : [];
   if (!ip && !bp && consts.length === 0) return;
+  const early = ip ? decodedEarly.get(sc) : undefined, inView = typeof sc.recovered === 'string' ? decodedSpansOf.get(sc) : undefined;
   const inRange = (o: number) => !!ip && o >= ip.start && o < ip.end && !ip.nested.some(([x, y]) => o >= x && o < y);
+  const names = renamesIn(sc._semanticRenames ?? NO_RENAMES);
   // 新名字 → 原名。可读名字会在不同函数里重复（item、config……）：同名的按声明位置排好，查的时候取这一行之前最近的那个声明
-  const renameList = new Map<string, { original: string; declStart: number }[]>();
-  for (const r of (sc._semanticRenames ?? []) as { original: string; renamedTo: string; declStart: number }[]) {
-    const list = renameList.get(r.renamedTo) ?? [];
-    list.push({ original: r.original, declStart: r.declStart });
-    renameList.set(r.renamedTo, list);
-  }
-  for (const list of renameList.values()) list.sort((a, b) => a.declStart - b.declStart);
-  let lineOrigin = -1;
-  const renames = {
-    get(name: string): string | undefined {
-      const list = renameList.get(name);
-      if (!list) return undefined;
-      if (list.length === 1 || lineOrigin < 0) return list[0].original;
-      let lo = 0, hi = list.length - 1, ans = 0;
-      while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid].declStart <= lineOrigin) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
-      return list[ans].original;
-    },
+  const originalOf = (name: string, lineOrigin: number): string | undefined => {
+    const list = names.back.get(name);
+    if (!list) return undefined;
+    if (list.length === 1 || lineOrigin < 0) return list[0].original;
+    let lo = 0, hi = list.length - 1, ans = 0;
+    while (lo <= hi) { const mid = (lo + hi) >> 1; if (list[mid].declStart <= lineOrigin) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
+    return list[ans].original;
   };
-  const renamedOf = new Map<string, string>((sc._semanticRenames ?? []).map((r: any) => [r.original, r.renamedTo]));
-  const panes: { pre: HTMLPreElement; origins: number[] | null; renames: { get(name: string): string | undefined } | null }[] = [
-    { pre: codeOriginal, origins: sc._formatted ? sc._formattedOrigins : lineStartOffsets(sc.source), renames: null },
-    { pre: codeRecovered, origins: typeof sc.recovered === 'string' ? sc._recoveredOrigins : null, renames },
+  const panes: { pre: HTMLPreElement; origins: number[] | null; renamed: boolean }[] = [
+    { pre: codeOriginal, origins: sc._formatted ? sc._formattedOrigins : lineStartOffsets(sc.source), renamed: false },
+    { pre: codeRecovered, origins: typeof sc.recovered === 'string' ? sc._recoveredOrigins : null, renamed: true },
   ];
-  for (const { pre, origins, renames: rn } of panes) {
+  for (const { pre, origins, renamed } of panes) {
     if (!Array.isArray(origins)) continue;
     // 分支说明挂在分支语句起点所在的那一行
     const tails = new Map<number, string[]>();
@@ -130,38 +179,53 @@ export function decorateInline(): void {
     }
     const full = (name: string, short: string) => (ip ? ip.full.get(name) ?? short : short);
     // 这一栏里定值显示成什么名字（右栏改过名的用新名字）
-    const cs = consts.map((c) => ({ shown: rn ? (renamedOf.get(c.original) ?? c.original) : c.original, original: c.original, d: constDisplay(c.v!) }));
-    const decorate = (row: HTMLTableRowElement): void => {
-      const ln = Number(row.dataset.ln);
-      const o = origins[ln];
-      lineOrigin = typeof o === 'number' ? o : -1;
-      if (bp && o >= 0 && bp.dims.some(([x, y]) => o >= x && o < y)) row.classList.add('cov-skip');
+    const cs = consts.map((c) => {
+      const shown = renamed ? (names.shown.get(c.original) ?? c.original) : c.original;
+      return { shown, original: c.original, d: constDisplay(c.v!), label: loadStatus(loadKeyOf(sc, c.declStart)) === 'differs' ? '（定值，每次打开页面会换）' : '（定值）', at: new RegExp('(^|[^\\w$.])' + shown.replace(/\$/g, '\\$') + '(?![\\w$])') };
+    });
+    const touched = new Set<HTMLTableRowElement>();
+    marked.set(pre, touched);
+    const decorate = (row: HTMLTableRowElement, ln: number): void => {
+      const o = origins[ln], lineOrigin = typeof o === 'number' ? o : -1;
+      if (bp && o >= 0 && bp.dims.some(([x, y]) => o >= x && o < y)) { row.classList.add('cov-skip'); touched.add(row); }
       const parts: string[] = [...(tails.get(ln) ?? [])];
-      const td = row.querySelector('td.line-code');
+      const decoded: { name: string; full: string }[] = [];
+      if (early && !renamed && o >= ip!.start && o < ip!.end) {
+        let next = ln + 1;
+        while (next < origins.length && !(origins[next] >= 0)) next++;
+        for (const d of decodedInRow(sc.source, early, inView, o, origins[next] ?? sc.source.length)) {
+          parts.push(cut(d.call, 40) + ' = ' + cut(d.value, 60));
+          decoded.push({ name: d.call, full: d.value });
+        }
+      }
+      const needInline = ip && o >= 0 && inRange(o);
+      if (!needInline && !cs.length && !parts.length) return;
+      const td = row.cells[1];
       if (!td) return;
       const raw = td.textContent || '';
-      const needInline = ip && o >= 0 && inRange(o);
       const hasConst = cs.some((c) => raw.includes(c.shown));
       if (!needInline && !hasConst && parts.length === 0) return;
       // 注释和字符串里的名字不算
       const text = (needInline || hasConst) ? raw.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, '""').replace(/\/\/.*$/, '') : '';
       const used = new Set<string>();
       const shownConsts: { name: string; full: string; ref?: { objectId: string; pauseId: number } }[] = (tails.get(ln) ?? []).map((t) => ({ name: '分支', full: t.replace(/^⑂ /, '') }));
+      shownConsts.push(...decoded);
       if (hasConst) {
         for (const c of cs) {
-          if (!new RegExp('(^|[^\\w$.])' + c.shown.replace(/\$/g, '\\$') + '(?![\\w$])').test(text)) continue;
+          if (!c.at.test(text)) continue;
           used.add(c.shown);
-          parts.push(c.shown + ' = ' + c.d.short + '（定值）');
+          parts.push(c.shown + ' = ' + c.d.short + c.label);
           shownConsts.push({ name: c.shown + (c.shown !== c.original ? '（原名 ' + c.original + '）' : ''), full: c.d.full });
         }
       }
       if (needInline) {
+        const nameOf = (shown: string): string => (renamed ? originalOf(shown, lineOrigin) : undefined) ?? shown;
         let k = 0;
         // 对象字段：name.field（右栏解码后是点号写法），有断点时读到的字段值就显示
         for (const m of text.matchAll(/(^|[^\w$.])([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)/g)) {
           const shown = m[2] + '.' + m[3];
           if (used.has(shown)) continue;
-          const key = (rn?.get(m[2]) ?? m[2]) + '.' + m[3];
+          const key = nameOf(m[2]) + '.' + m[3];
           const v = ip!.map.get(key);
           if (v === undefined) continue;
           used.add(shown);
@@ -173,7 +237,7 @@ export function decorateInline(): void {
           if (k >= INLINE_MAX) break;
           const shown = m[0];
           if (used.has(shown) || (m.index! > 0 && text[m.index! - 1] === '.')) continue;
-          const key = rn?.get(shown) ?? shown;
+          const key = nameOf(shown);
           const v = ip!.map.get(key);
           if (v === undefined) continue;
           used.add(shown);
@@ -184,10 +248,10 @@ export function decorateInline(): void {
         }
       }
       if (shownConsts.length) inlineItemsOfTd.set(td, shownConsts); else inlineItemsOfTd.delete(td);
-      if (parts.length) { td.setAttribute('data-inline', parts.join(', ')); placeInlineMarker(td); }
+      if (parts.length) { td.setAttribute('data-inline', parts.join(', ')); placeInlineMarker(td); touched.add(row); }
     };
-    inlineDecorators.set(pre, decorate);
-    pre.querySelectorAll<HTMLTableRowElement>('tr.code-row').forEach(decorate);
+    plans.set(pre, { decorate });
+    inlineMarks.again(pre);
   }
 }
 /**

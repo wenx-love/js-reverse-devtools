@@ -13,7 +13,9 @@ import { callRec } from './recording-store.js';
 import { frameScriptOffset } from './field-origin.js';
 import { tagOrigin } from './source-maps.js';
 import { redirectOf } from './rounds.js';
-import { jsonpOfUrl, literalInScripts, prefetchStackViews, wireFieldsOf } from './field-origin.js';
+import { jsonpOfUrl, literalInScripts, wireFieldsOf } from './field-origin.js';
+import { prepareRequest } from './field-ahead.js';
+import { computedFields, computedTag } from './computed-fields.js';
 import { LIB_URL, cookieLifeText, cookieSetBy, reqTypeLabel, shortReqUrl } from './requests.js';
 import { jumpToFunction } from './code-links.js';
 import { challengeSection, riverSection } from './round-section.js';
@@ -25,14 +27,23 @@ import { peersOf } from './message-store.js';
 import { targetTitle, targetWord } from './targets.js';
 import { plainId } from '../../debugger/target-ids.js';
 
+/** 只重新分一遍类时留着的：写结果的那一块（可能还在往里写）、点开着的是哪个字段（同名的里的第几个）、明文字段展开着没有 */
+interface FieldsKept { out: HTMLElement; field?: string; nth: number; open: boolean }
+/** 现在画着的字段那一节；computed：当时列进「加密字段」的、看样子像明文的那几个 */
+let shownFields: { r: NetworkRequestInfo; box: HTMLElement; out: HTMLElement; computed: string } | null = null;
+const fieldId = (f: WireField): string => f.where + ' ' + f.path;
+const fieldChips = (box: HTMLElement, id?: string): HTMLElement[] => Array.from(box.querySelectorAll<HTMLElement>('.req-field')).filter((b) => id === undefined || b.dataset.field === id);
 /**
  * 2026-12-04 用户：「我只要加密的请求头、Cookie、请求参数、请求体，你分类一下」；去掉「字段（点一个，看是哪里写的）」。
  * 只列值看起来是页面算出来的字段（request-secrets.ts，按形状推测），分四组；其余的收在最后一行，点开才列
  */
-export function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
+export function renderRequestFields(r: NetworkRequestInfo, keep?: FieldsKept): HTMLElement {
   // 2026-12-07 用户（gdtv.cn）：签名、密钥、设备 ID、时间戳分开列（request-secrets.ts 的 classifyFields）；「加密字段」里只剩签名 / 摘要候选
-  const kinds = classifyFields(wireFieldsOf(r), r.time);
-  const split = { secret: kinds.secret, plain: kinds.plain };
+  const wire = wireFieldsOf(r), kinds = classifyFields(wire, r.time);
+  // 2027-01-01 用户（m=599611550 是 WASM 算的，却在明文字段里）：有证据是算出来的，不管样子像不像，都是加密字段
+  const computed = computedFields(r, kinds.plain);
+  const split = computed.length ? { secret: [...kinds.secret, ...computed.map((f) => ({ f, tag: computedTag(f) }))].sort((a, b) => wire.indexOf(a.f) - wire.indexOf(b.f)), plain: kinds.plain.filter((f) => !computed.includes(f)) }
+    : { secret: kinds.secret, plain: kinds.plain };
   // 2026-12-06 易盾报告：JSONP 的回调名（返回内容开头调用的函数）不是加密字段，收进明文
   const jp = jsonpOfUrl(r.url);
   const isCallback = (f: WireField): boolean => !!jp && f.where === 'query' && f.path === jp.param && f.value === jp.name;
@@ -57,14 +68,15 @@ export function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
       x.tag = [...count].sort((a, b) => b[1] - a[1] || Number(b[0].includes('Base64')) - Number(a[0].includes('Base64')) || a[0].localeCompare(b[0]))[0][0];
     }
   }
-  if (secret.length > 0) prefetchStackViews(r);
-  const { box, body } = reqSection('加密字段', '签名、摘要候选：值看起来是页面算出来的字段（按值的样子挑出来的：摘要、密文、编码、签名、随机串；名字是 sign、token 这类的整数也算）。密钥候选、设备 ID、请求 ID、人机验证票据、时间戳另列一行。点一个看它的值、加密方式（核对不出来的写不确定）和写入位置', secret.length);
-  const out = document.createElement('div');
+  // 已经点开了一个、正在分析的：不再抢着先准备别的
+  if (secret.length > 0 && keep?.field === undefined) prepareRequest(r, secret.map((x) => x.f));
+  const { box, body } = reqSection('加密字段', '签名、摘要候选：值看起来是页面算出来的字段（按值的样子挑出来的：摘要、密文、编码、签名、随机串；名字是 sign、token 这类的整数也算；记录到的加密调用返回的就是它的、点开后定下了加密方式的，样子像明文也算）。密钥候选、设备 ID、请求 ID、人机验证票据、时间戳另列一行。点一个看它的值、加密方式（核对不出来的写不确定）和写入位置', secret.length);
+  const out = keep?.out ?? document.createElement('div');
   out.className = 'req-prov';
   const chipOf = (f: WireField, tag: string | null): HTMLButtonElement => {
     const b = document.createElement('button');
     b.className = 'req-field' + (tag ? '' : ' plain');
-    b.dataset.field = f.where + ' ' + f.path;
+    b.dataset.field = fieldId(f);
     const n = document.createElement('span');
     n.className = 'req-field-name';
     n.textContent = f.path;
@@ -76,7 +88,7 @@ export function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
       box.querySelectorAll('.req-field.active').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       // 整段请求体：没有字段名可找写入位置，按密文找页面里的加解密函数
-      void (f.where === 'raw-body' ? showBodyProvenance(r, f, out) : showFieldProvenance(r, f, out));
+      void (f.where === 'raw-body' ? showBodyProvenance(r, f, out) : showFieldProvenance(r, f, out)).then(recheckFields);
     });
     return b;
   };
@@ -133,7 +145,27 @@ export function renderRequestFields(r: NetworkRequestInfo): HTMLElement {
     body.appendChild(more);
   }
   body.appendChild(out);
+  if (keep) {
+    const again = (): HTMLElement | undefined => (keep.field === undefined ? undefined : fieldChips(box, keep.field)[keep.nth]);
+    if (keep.open || (keep.field !== undefined && !again())) body.querySelector<HTMLElement>('.req-more')?.click();
+    again()?.classList.add('active');
+  }
+  shownFields = { r, box, out, computed: computed.map(fieldId).join('\n') };
   return box;
+}
+/** 又记录到了调用、或者一个字段核对完了：看样子像明文的里面有新认出来是算的，就把字段重新分一遍。写着的结果不动，点开着的照样点开着 */
+function recheckFields(): void {
+  const was = shownFields;
+  if (!was || !reqDetailEl?.contains(was.box) || computedFields(was.r, classifyFields(wireFieldsOf(was.r), was.r.time).plain).map(fieldId).join('\n') === was.computed) return;
+  const on = fieldChips(was.box).find((b) => b.classList.contains('active')), field = on?.dataset.field;
+  const box = renderRequestFields(was.r, { out: was.out, ...(on && field !== undefined ? { field, nth: fieldChips(was.box, field).indexOf(on) } : { nth: -1 }), open: !!was.box.querySelector('.req-group.plain') });
+  was.box.replaceWith(box);
+  if (detailParts?.fields === was.box) detailParts = { ...detailParts, fields: box };
+}
+let recheckTimer: number | null = null;
+/** 记录到了新的调用：一批接一批地来，攒一下再看 */
+export function callsRecorded(): void {
+  if (recheckTimer === null && shownFields) recheckTimer = window.setTimeout(() => { recheckTimer = null; recheckFields(); }, 200);
 }
 /** 详情里跟着 Cookie 变的几块：「加密字段」那一节（fields）；带上的 HttpOnly 的 Cookie、瑞数或挑战页（extra）。next：它们后面的「返回内容」 */
 let detailParts: { r: NetworkRequestInfo; fields: HTMLElement; extra: HTMLElement[]; next: HTMLElement } | null = null;
@@ -166,7 +198,7 @@ export function cookiesCameLate(r: NetworkRequestInfo): void {
   const was = detailParts;
   // 看着的是同一串重定向里的另一次：和它无关
   if (was?.r !== r) return;
-  const chips = (box: HTMLElement, of?: string): HTMLElement[] => Array.from(box.querySelectorAll<HTMLElement>('.req-field')).filter((b) => of === undefined || b.dataset.field === of);
+  const chips = fieldChips;
   // 同名的有几个时，按是第几个认
   const open = chips(was.fields).find((b) => b.classList.contains('active')), nth = open ? chips(was.fields, open.dataset.field).indexOf(open) : -1;
   const unfolded = !!was.fields.querySelector('.req-group.plain');

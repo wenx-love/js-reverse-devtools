@@ -19,11 +19,11 @@
 import * as t from '@babel/types';
 import type { File } from '@babel/types';
 import type { NodePath } from '@babel/traverse';
-import { traverse, generate } from './_common.js';
+import { generate } from './_common.js';
 import type { SourceRange } from './_common.js';
 import { Definitions, ignoresThis } from '../callee-definition.js';
 import { strip, subs } from '../run-order.js';
-import { freshScopes, someNode } from '../quick-walk.js';
+import { freshScopes, someNode, traverseWhere } from '../quick-walk.js';
 
 export interface ValueSequenceRecord {
   /** 被换掉的 (0, x) 在输入源码中的区间（不含外面的括号） */
@@ -81,10 +81,10 @@ function unwrapped(n: t.SequenceExpression): ValueSequenceRecord {
 export function unwrapValueSequences(ast: File): ValueSequenceRecord[] {
   const out: ValueSequenceRecord[] = [];
   if (!hasCandidate(ast)) return out;
-  traverse(ast, {
+  traverseWhere(ast, isZeroPair, {
     SequenceExpression: {
       // 从里往外：(0, (0, x)) 两层都去掉
-      exit(path) {
+      exit(path: NodePath<t.SequenceExpression>) {
         const n = path.node;
         if (!isZeroPair(n)) return;
         let top: NodePath = path;
@@ -111,8 +111,8 @@ export function unwrapSafeCallees(ast: File): ValueSequenceRecord[] {
   if (!someNode(ast.program, (n) => n.type === 'CallExpression' && !!target(n.callee))) return out;
   freshScopes(ast);
   const todo: NodePath[] = [], defs = new Definitions(), known = new Map<t.Node, boolean>();
-  traverse(ast, {
-    CallExpression(p) {
+  traverseWhere(ast, (n) => n.type === 'CallExpression' && !!target(n.callee), {
+    CallExpression(p: NodePath<t.CallExpression>) {
       const x = target(p.node.callee);
       if (!x || t.isIdentifier(x, { name: 'eval' }) || insideWith(p)) return;
       const callee = strip(p.get('callee') as unknown as NodePath), fn = defs.resolve(subs(callee, 'expressions')[1]);

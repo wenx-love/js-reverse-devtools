@@ -10,19 +10,77 @@
 import _traverse from '@babel/traverse';
 import type { NodePath, TraverseOptions } from '@babel/traverse';
 import * as t from '@babel/types';
+import { installFastScopes } from './fast-scope.js';
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
+installFastScopes(traverse);
 const KEYS = t.VISITOR_KEYS as Record<string, string[] | undefined>;
 
 /**
  * 作用域建一次要把整棵树走一遍（690 KB：约 300 毫秒）。还原视图的好几步开始前都要按现在的树重新建；上一次建了以后树没有改过的，接着用。
  * 只对登记过的树（trackScopes）这样做，登记的一方每次改了树都要说一声（changed）；没登记的每次都重新建。
  */
-const tracked = new WeakMap<t.Node, { version: number; built: number }>();
+interface Tracked { version: number; built: number; list: NodeList | null }
+const tracked = new WeakMap<t.Node, Tracked>();
+/** Program → 它的 File */
+const fileOf = new WeakMap<t.Node, t.File>();
 export function trackScopes(ast: t.File): { changed(): void } {
-  const s = { version: 0, built: -1 };
+  const s: Tracked = { version: 0, built: -1, list: null };
   tracked.set(ast, s);
+  fileOf.set(ast.program, ast);
   return { changed: () => { s.version++; } };
+}
+
+/**
+ * 登记过的树，所有节点按先后排成一列（2026-12-30）。还原视图有几十步要在整棵树里找目标，690 KB 的脚本光是一遍遍走就占两成时间；
+ * 树没有改过就看这一列，不重新走。
+ * 改了树要知道：经 Babel 的路径换、删、插的自动记（下面的 CHANGES）；直接给节点的字段换上别的节点、增删数组里的项的，改完说一声（edited）。
+ */
+interface NodeList { edits: number; nodes: any[]; /** 父节点是第几个 */ up: number[] }
+let edits = 0;
+export function edited(): void { edits++; }
+/** check：每次用之前都重新走一遍来比，不一样就报错（测试用） */
+export const nodeLists = { check: false, made: 0, used: 0 };
+const CHANGES = ['replaceWith', 'replaceWithMultiple', 'replaceWithSourceString', 'replaceExpressionWithStatements', 'replaceInline', 'remove', 'insertBefore', 'insertAfter',
+  'unshiftContainer', 'pushContainer', 'ensureBlock', 'toComputedKey', 'arrowFunctionToExpression', 'splitExportDeclaration'];
+{
+  const proto = (traverse as any).pathClass.prototype;
+  for (const name of CHANGES) {
+    const had = proto[name];
+    if (typeof had === 'function') proto[name] = function (this: unknown, ...args: unknown[]): unknown { edits++; return had.apply(this, args); };
+  }
+}
+function arrange(file: t.File): NodeList {
+  const nodes: any[] = [], up: number[] = [];
+  const add = (n: any, parent: number): void => {
+    const keys = KEYS[n.type];
+    if (!keys) return;
+    const me = nodes.length;
+    nodes.push(n);
+    up.push(parent);
+    for (let i = 0; i < keys.length; i++) {
+      const v = n[keys[i]];
+      if (!v) continue;
+      if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k]) add(v[k], me); } else add(v, me);
+    }
+  };
+  add(file, -1);
+  nodeLists.made++;
+  return { edits, nodes, up };
+}
+/** root 是登记过的树（或者它的 Program）：节点的清单，和 root 自己是第几个 */
+function listOf(root: any): (NodeList & { from: number }) | null {
+  const whole = root.type === 'File', file = whole ? root as t.File : root.type === 'Program' ? fileOf.get(root) : undefined;
+  const s = file && tracked.get(file);
+  if (!s) return null;
+  if (s.list?.edits !== edits) s.list = arrange(file);
+  else if (nodeLists.check) {
+    const now = arrange(file).nodes, had = s.list.nodes, i = now.findIndex((n, k) => n !== had[k]);
+    if (i >= 0 || now.length !== had.length) throw new Error('节点的清单过时了：第 ' + i + ' 个应当是 ' + now[i]?.type + '，记着的是 ' + had[i]?.type + '（一共 ' + now.length + ' / ' + had.length + '）');
+  }
+  nodeLists.used++;
+  const from = whole ? 0 : 1;
+  return s.list!.nodes[from] === root ? { ...s.list!, from } : null;
 }
 /** 丢掉以前建的路径和作用域，下次遍历时按现在的树重新建 */
 export function freshScopes(ast: t.File): void {
@@ -35,38 +93,70 @@ export function freshScopes(ast: t.File): void {
 /** 看每个节点（连同 root 自己） */
 export function walk(root: t.Node | null | undefined, visit: (n: any) => void): void {
   if (!root) return;
+  const l = listOf(root);
+  if (l) for (let i = l.from; i < l.nodes.length; i++) visit(l.nodes[i]); else each(root, visit);
+}
+function each(root: t.Node, visit: (n: any) => void): void {
   const keys = KEYS[root.type];
   if (!keys) return;
   visit(root);
   for (let i = 0; i < keys.length; i++) {
     const v = (root as any)[keys[i]];
     if (!v) continue;
-    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k]) walk(v[k], visit); } else walk(v, visit);
+    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k]) each(v[k], visit); } else each(v, visit);
   }
 }
 
 /** 同 walk，连同父节点、父节点的父节点一起给 */
-export function walkUp(root: t.Node, visit: (n: any, parent: any, grand: any) => void, parent: t.Node | undefined = undefined, grand: t.Node | undefined = undefined): void {
+export function walkUp(root: t.Node, visit: (n: any, parent: any, grand: any) => void): void {
+  const l = listOf(root);
+  if (!l) { eachUp(root, visit, undefined, undefined); return; }
+  const { nodes, up, from } = l;
+  for (let i = from; i < nodes.length; i++) { const p = i > from ? up[i] : -1, g = p > from ? up[p] : -1; visit(nodes[i], p < 0 ? undefined : nodes[p], g < 0 ? undefined : nodes[g]); }
+}
+function eachUp(root: t.Node, visit: (n: any, parent: any, grand: any) => void, parent: t.Node | undefined, grand: t.Node | undefined): void {
   const keys = KEYS[root.type];
   if (!keys) return;
   visit(root, parent, grand);
   for (let i = 0; i < keys.length; i++) {
     const v = (root as any)[keys[i]];
     if (!v) continue;
-    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k]) walkUp(v[k], visit, root, parent); } else walkUp(v, visit, root, parent);
+    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k]) eachUp(v[k], visit, root, parent); } else eachUp(v, visit, root, parent);
   }
+}
+
+/** 看符合的节点（先外后里，顺序同 traverse），连同它在原文里的位置：自己没有的（前面几步生成的），给外面最近一层有的；都没有给 null */
+export function walkPlaced<T extends t.Node>(root: t.Node, wanted: (n: any) => n is T, visit: (n: T, at: t.Node | null) => void): void {
+  const l = listOf(root);
+  if (l) {
+    const { nodes, up, from } = l;
+    for (let i = from; i < nodes.length; i++) if (wanted(nodes[i])) { let k = i; while (k >= from && typeof nodes[k].start !== 'number') k = up[k]; visit(nodes[i], k >= from ? nodes[k] : null); }
+    return;
+  }
+  const look = (n: any, outer: t.Node | null): void => {
+    const at = typeof n.start === 'number' ? n : outer;
+    if (wanted(n)) visit(n, at);
+    for (const key of KEYS[n.type] ?? []) { const v = n[key]; if (Array.isArray(v)) { for (const c of v) if (c) look(c, at); } else if (v) look(v, at); }
+  };
+  look(root, null);
 }
 
 /** 有没有一个节点符合；找到就停 */
 export function someNode(root: t.Node | null | undefined, test: (n: any) => boolean): boolean {
   if (!root) return false;
+  const l = listOf(root);
+  if (!l) return some(root, test);
+  for (let i = l.from; i < l.nodes.length; i++) if (test(l.nodes[i])) return true;
+  return false;
+}
+function some(root: t.Node, test: (n: any) => boolean): boolean {
   const keys = KEYS[root.type];
   if (!keys) return false;
   if (test(root)) return true;
   for (let i = 0; i < keys.length; i++) {
     const v = (root as any)[keys[i]];
     if (!v) continue;
-    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k] && someNode(v[k], test)) return true; } else if (someNode(v, test)) return true;
+    if (Array.isArray(v)) { for (let k = 0; k < v.length; k++) if (v[k] && some(v[k], test)) return true; } else if (some(v, test)) return true;
   }
   return false;
 }
@@ -88,7 +178,15 @@ export function traverseWhere(ast: t.File, wanted: (n: any) => boolean, visitor:
 /** traverseWhere 用的 shouldSkip（path.traverse 也能用）；一个 wanted 都没有：null */
 export function skipDull(root: t.Node, wanted: (n: any) => boolean): ((p: NodePath) => boolean) | null {
   /** 进得去的节点下面、整棵都用不着看的子树 */
-  const dull = new Set<t.Node>();
+  const dull = new Set<t.Node>(), l = listOf(root);
+  if (l) {
+    const { nodes, up, from } = l, live = new Uint8Array(nodes.length);
+    let any = false;
+    for (let i = from; i < nodes.length; i++) if (wanted(nodes[i])) { any = true; for (let k = i; k >= from && !live[k]; k = up[k]) live[k] = 1; }
+    if (!any) return null;
+    for (let i = from + 1; i < nodes.length; i++) if (!live[i] && live[up[i]]) dull.add(nodes[i]);
+    return (p) => dull.has(p.node);
+  }
   const keep = (n: any): boolean => {
     const keys = KEYS[n.type];
     if (!keys) return false;

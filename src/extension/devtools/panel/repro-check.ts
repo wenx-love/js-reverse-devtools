@@ -7,7 +7,7 @@
 import { pageJsonExpression } from '../../../core/function-export.js';
 import { recordedCases, sameAsRecorded, type PageCase } from '../../../core/repro-code.js';
 import type { TraceFn } from '../../../core/crypto-calls.js';
-import type { ExportStatic } from '../../../core/local-analysis.js';
+import type { ExportStatic } from '../../../core/export-static.js';
 import { inspectedTabId } from './dom.js';
 import { session } from './session.js';
 import { discoveredScripts } from './script-store.js';

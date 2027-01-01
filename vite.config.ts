@@ -1,8 +1,29 @@
 /// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 import { basename, resolve } from 'node:path';
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fillSandboxCsp } from './build/sandbox-csp';
+
+/**
+ * @babel/types 是 CommonJS：打包以后每写一次 t.isXxx(…)，都要先经过一个取值函数，再在一千三百多个名字里查一次。
+ * 还原一个 690 KB 的脚本要调用几千万次，这一项占了 6%。src 里用到的改成一个个导出，调用直接落到函数上；Babel 自己里面的不动
+ */
+function directBabelTypes() {
+  const id = '\0direct-babel-types', file = createRequire(import.meta.url).resolve('@babel/types');
+  return {
+    name: 'direct-babel-types',
+    enforce: 'pre' as const,
+    apply: 'build' as const,
+    resolveId: (source: string, importer: string | undefined) => (source === '@babel/types' && importer && !importer.includes('node_modules') ? id : null),
+    load(x: string) {
+      if (x !== id) return null;
+      const names = Object.keys(createRequire(import.meta.url)(file)).filter((k) => k !== 'default' && k !== '__esModule');
+      return 'import lib from ' + JSON.stringify(file.replace(/\\/g, '/')) + ';\nconst pick = (k) => lib[k];\n'
+        + names.map((k) => 'const $' + k + ' = /*#__PURE__*/ pick(' + JSON.stringify(k) + ');').join('\n') + '\nexport { ' + names.map((k) => '$' + k + ' as ' + k).join(', ') + ' };\n';
+    },
+  };
+}
 
 export default defineConfig({
   resolve: {
@@ -11,7 +32,7 @@ export default defineConfig({
       '@types': resolve(__dirname, 'src/types'),
     },
   },
-  worker: { format: 'es' },
+  worker: { format: 'es', plugins: () => [directBabelTypes()] },
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -39,6 +60,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    directBabelTypes(),
     {
       name: 'copy-extension-files',
       apply: 'build',

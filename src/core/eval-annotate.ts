@@ -91,7 +91,7 @@ function outerNameOf(q: NodePath<t.CallExpression>): string {
 }
 
 /** 全局的直接 eval（eval 没被本地绑定遮蔽、实参是单个字符串字面量）：对每一个调用 visit(eval 路径, 字符串内容, 字符串的 AST) */
-const evalOfString = (n: any): boolean => n.type === 'CallExpression' && t.isIdentifier(n.callee, { name: 'eval' }) && n.arguments.length === 1 && t.isStringLiteral(n.arguments[0]);
+export const evalOfString = (n: any): boolean => n.type === 'CallExpression' && t.isIdentifier(n.callee, { name: 'eval' }) && n.arguments.length === 1 && t.isStringLiteral(n.arguments[0]);
 function eachEval(ast: t.File, visit: (p: NodePath<t.CallExpression>, code: string, inner: t.File) => void): void {
   traverseWhere(ast, evalOfString, {
     CallExpression(p: NodePath<t.CallExpression>) {
@@ -305,7 +305,8 @@ export function attachEvalAnnotations(ast: t.File, notes: EvalAnnotation[]): num
   const byCode = new Map<string, EvalAnnotation[]>();
   for (const a of notes) { if (!byCode.has(a.code)) byCode.set(a.code, []); byCode.get(a.code)!.push(a); }
   let attached = 0;
-  traverse(ast, {
+  traverseWhere(ast, evalOfString, {
+    noScope: true,
     CallExpression(p: NodePath<t.CallExpression>) {
       const n = p.node;
       if (!t.isIdentifier(n.callee, { name: 'eval' }) || n.arguments.length !== 1 || !t.isStringLiteral(n.arguments[0])) return;

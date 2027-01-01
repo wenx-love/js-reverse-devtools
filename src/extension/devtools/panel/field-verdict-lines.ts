@@ -32,7 +32,7 @@ import { WHERE_LABEL, carriedOverText, keptFromBefore, recomputeHint, requests, 
 import { noteRsa } from './analysis-store.js';
 import { type RecordedVerdict, frameNo, libraryLayers, stackFrames, traceStatusLine } from './native-calls.js';
 import { callFrameRow, codeSpot, jumpToFunction } from './code-links.js';
-import { explainCallParam, explainCallValue, withParamOrigins } from './value-origin.js';
+import { type ParamText, digestChanges, digestFormula, digestOutput, digestTitle, explainCallParam, explainCallValue, innerLines, ownArgs, withParamOrigins } from './value-origin.js';
 import { rsaLines } from './field-origin-lines.js';
 import { scriptBase64Tables } from './base64-tables.js';
 import { callStackRows, processLines } from './native-lines.js';
@@ -325,14 +325,12 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
   if (!cryptoCalls.length) return res;
   progress('正在核对「' + f.path + '」的加密方式：对记录到的 ' + cryptoCalls.length + ' 次加密调用…');
   // 发这次请求之前的在前（离得最近的最先），之后的排在后面
-  const byIdEarly = new Map(cryptoCalls.map((c) => [c.seq, c]));
+
   const before = cryptoCalls.filter((c) => c.time <= r.time + 300).sort((a, b) => b.time - a.time || b.seq - a.seq);
   const after = cryptoCalls.filter((c) => c.time > r.time + 300).sort((a, b) => a.time - b.time || a.seq - b.seq);
   // 加密函数入口上记到的在前（参数、返回值都是它自己的），算法内部的函数上记到的在后
   const inner = (c: CallRecordRow): number => Number(c.kind === 'core');
-  const calls: RecordedCall[] = [...before, ...after].sort((a, b) => inner(a) - inner(b)).slice(0, 800).map((c) => ({ id: c.seq, args: c.args, ...(c.ret ? { ret: c.ret } : {}) }));
-  // 重算只用加密函数自己这一帧读到的值（算法内部的函数：消息在调用它的那几层手里，连往上几帧的一起）；下标仍然对着 c.args
-  for (const x of calls) { const row = byIdEarly.get(x.id); if (row && row.kind !== 'core') x.args = x.args.map((a) => (a.frame === 0 ? a : { name: a.name, frame: a.frame })); }
+  const calls: RecordedCall[] = [...before, ...after].sort((a, b) => inner(a) - inner(b)).slice(0, 800).map((c) => ({ id: c.seq, args: ownArgs(c), ...(c.ret ? { ret: c.ret } : {}) }));
   const byId = new Map(cryptoCalls.map((c) => [c.seq, c]));
   const findings = [...cryptoBy.values()].map((c) => c.findings).filter((x) => x.length);
   // 二进制的值（整段请求体）：头尾的字节也是值的一部分，不去
@@ -343,26 +341,24 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
   // 2026-12-08 birdreport：消息里有请求体加密前的明文时，标成「请求体加密前的明文」（原来标的是碰巧读到它的那次调用的变量）
   const atoms = [...bodyPlainAtoms(r, f), ...requestAtoms(wireFieldsOf(r), { method: r.method, url: r.url, ...(r.postData !== undefined ? { postData: r.postData } : {}) }, f)];
   const when = (c: CallRecordRow): string => (c.time <= r.time + 300 ? '发这次请求之前 ' + fmtAgo(Math.max(0, r.time - c.time)) : '发这次请求之后 ' + fmtAgo(c.time - r.time) + '（同样的输入又算了一次）');
-  const formula = (m: CallMatch, c: CallRecordRow): string => {
-    const name = (m.hmac ? 'HMAC-' : '') + m.kind;
-    const arg = (i: number | undefined): string => (i === undefined ? '' : '变量 ' + (c.args[i]?.name ?? '?'));
-    return name + '(' + (m.hmac ? '密钥 = ' + arg(m.key) + '，消息 = ' + arg(m.msg) : arg(m.msg)) + ')' + (m.slice ? ' 的十六进制（共 ' + m.slice.of + ' 个字符）的第 ' + (m.slice.from + 1) + '～' + m.slice.to + ' 个字符' : '，写成' + (/^[A-Za-z]/.test(m.output ?? '') ? ' ' : '') + m.output);
-  };
   /** 已经写过来历的密钥（字段的名字和值常常用同一个密钥） */
   const keysShown = new Set<string>();
-  const inputs = async (m: CallMatch, c: CallRecordRow): Promise<boolean> => {
+  /** formula：算式；lines：参数框和它下面的说明；inner：消息、密钥是记录到的另一次加密算出来的，那几次各写成一块 */
+  const inputs = async (m: CallMatch, c: CallRecordRow): Promise<{ formula: string; via: string; lines: HTMLElement[]; inner: HTMLElement[] } | null> => {
     const msg = m.msg !== undefined ? c.args[m.msg] : undefined;
     const key = m.key !== undefined ? c.args[m.key] : undefined;
     // 2026-12-07 用户：消息、密钥放进一个框（和 AES 的密钥框一样），怎么拼成的写在框下面
-    const ps: { row: ParamRow; formula: string | null; notes: HTMLElement[] }[] = [];
+    const ps: ParamText[] = [];
     const extra: ParamRow[] = [];
-    if (msg) { const p = await explainCallParam('消息', msg, m.msgAs, atoms, alive, c); if (!p) return false; ps.push(p); }
+    const mp = msg ? await explainCallParam('消息', msg, m.msgAs, atoms, alive, c) : undefined;
+    if (mp === null) return null;
+    if (mp) ps.push(mp);
     const kt = key ? (key.s !== undefined ? 's' + key.s : 'h' + key.h) : '';
+    let kp: ParamText | null | undefined;
     if (key && keysShown.has(kt)) extra.push({ k: '密钥', v: key.s ?? key.h ?? '', m: '与上面的是同一个' });
-    else if (key) { keysShown.add(kt); const p = await explainCallParam('密钥', key, m.keyAs, atoms, alive, c); if (!p) return false; ps.push(p); }
-    if (ps.length || extra.length) out.push(...paramsBlock(ps, extra));
-    for (const ch of m.changes ?? []) out.push(provLine('warn', '与标准 ' + (m.kind ?? '').replace('改过的 ', '') + ' 不同的地方：' + ch + '（别的都与标准相同：只换这几个常量就算出了线上的值）'));
-    return true;
+    else if (key) { keysShown.add(kt); kp = await explainCallParam('密钥', key, m.keyAs, atoms, alive, c); if (!kp) return null; ps.push(kp); }
+    const from = mp?.inner.find((x) => x.whole)?.name;
+    return { formula: digestFormula(m, c.args, mp, kp) + digestOutput(m), via: from ? '，消息是' + (/^[A-Za-z]/.test(from) ? ' ' : '') + from + ' 算出来的' : '', lines: [...(ps.length || extra.length ? paramsBlock(ps, extra) : []), ...digestChanges(m)], inner: innerLines(ps) };
   };
   // 2026-12-05 SM2（知网登录的 pwd）：记录到了加密内部的 SM3 调用（输入里有曲线上的 x2、y2）：在本地核对出 C3、C2 的先后和明文
   const sm2c = parseSm2Cipher(v);
@@ -469,13 +465,13 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
     // 2026-12-07 用户（截图：SM2 签名的几行）：消息、私钥、公钥、用户 ID 放进一个框（和 AES 的密钥框一样），消息怎么拼成的写在框下面
     const msgArg = c.args[m.msg];
     const keyArg = c.args[m.key];
-    const ps: { row: ParamRow; formula: string | null; notes: HTMLElement[] }[] = [];
+    const ps: ParamText[] = [];
     if (msgArg) { const p = await explainCallParam('消息', msgArg, m.msgAs === 'utf8' ? undefined : m.msgAs, atoms, alive, c); if (!p) return null; ps.push(p); }
     if (keyArg) { const p = await explainCallParam(m.keyKind === 'private' ? '私钥' : '公钥', keyArg, undefined, atoms, alive, c); if (!p) return null; ps.push(p); }
     const extra: ParamRow[] = [];
     if (m.keyKind === 'private') extra.push({ k: '公钥', v: m.publicKey, m: m.publicKey.length / 2 + ' 个字节，十六进制 · 由私钥算出，验签用这个' });
     if (m.hash === 'za' && m.userId !== undefined) extra.push({ k: '用户 ID', v: m.userId, m: m.userId.length + ' 个字符 · 算 Z 值用的' + (m.userId === '1234567812345678' ? '（标准的默认值）' : '') });
-    out.push(...paramsBlock(ps, extra));
+    out.push(...paramsBlock(ps, extra), ...innerLines(ps));
     out.push(provEvidence('依据：' + when(c) + '页面调用了 ' + c.label + '，用记录到的' + (m.keyKind === 'private' ? '私钥算出公钥' : '公钥') + '，对记录到的消息按标准 SM2 验这个值，验签通过'
       + (returned && returned.id === c.seq ? '；它的返回值' + (returned.retAs === 'hex' ? '（十六进制写的）' : '') + '换成' + (returned.output ?? '') + '就是这个值' : '')
       + '——消息、密钥、算法有一样不对都验不过'));
@@ -486,13 +482,13 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
   } else if (recomputed) {
     const c = byId.get(recomputed.id)!;
     shown = c;
-    const name = (recomputed.hmac ? 'HMAC-' : '') + recomputed.kind;
-    out.push(provHead('ok', '加密方式', name + (recomputed.changes ? '（不是标准的：常量改过，改的地方见下面）' : '（标准的）')));
+    const p = await inputs(recomputed, c);
+    if (!p) return null;
+    out.push(provHead('ok', '加密方式', digestTitle(recomputed) + p.via));
     const detailAt = out.length;
-    out.push(provLine(recomputed.changes ? 'info arith-equation' : 'info', '这个值 = ' + formula(recomputed, c)));
-    if (!(await inputs(recomputed, c))) return null;
+    out.push(provLine(recomputed.changes ? 'info arith-equation' : 'info', '这个值 = ' + p.formula), ...p.lines);
     if (recomputed.changes) groupAlgorithmDetails(out, detailAt, '自定义摘要');
-    out.push(provEvidence('依据：' + when(c) + '页面调用了 ' + c.label + '，拿当时记录到的参数在本地' + (recomputed.changes ? '按改过的常量' : '按标准实现') + '重算，' + (recomputed.slice ? '结果里取出来的一段与这个值一个字符不差' : '结果与这个值一个字符不差')));
+    out.push(provEvidence('依据：' + when(c) + '页面调用了 ' + c.label + '，拿当时记录到的参数在本地' + (recomputed.changes ? '按改过的常量' : '按标准实现') + '重算，' + (recomputed.slice ? '结果里取出来的一段与这个值一个字符不差' : '结果与这个值一个字符不差')), ...p.inner);
     shownMarks = marksOf(recomputed, c);
     res.settled = true;
   } else if (rsa && rsaCall) {
@@ -564,7 +560,7 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
       const fr = o.frames[0];
       const texts: string[] = [];
       for (const a of own) {
-        const parts = (await localTry<TextPart[]>({ job: 'explain-text', text: a.s!, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })) }, 'field', '加密方式核对：拆参数出错')) ?? [{ text: a.s! }];
+        const parts = (await localTry<TextPart[]>({ job: 'explain-text', text: a.s!, atoms: atoms.filter((x) => x.kind !== 'salt').map((x) => ({ label: x.label, text: x.text })), at: o.time }, 'field', '加密方式核对：拆参数出错')) ?? [{ text: a.s! }];
         if (!alive()) return null;
         texts.push(a.name + ' = ' + quoteShort(a.s!) + (parts.some((x) => x.label) ? '（= ' + parts.map((x) => x.label ?? quoteShort(x.text)).join(' + ') + '）' : ''));
       }
@@ -655,8 +651,9 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
     const c = m ? byId.get(m.id) : undefined;
     if (m && c) {
       res.nameComputed = true;
-      out.push(provLine('ok', '这个字段的名字「' + f.field + '」也是算出来的：' + formula(m, c) + '（' + when(c) + '的另一次调用，同样在本地重算核对过）'));
-      if (!(await inputs(m, c))) return null;
+      const p = await inputs(m, c);
+      if (!p) return null;
+      out.push(provLine('ok', '这个字段的名字「' + f.field + '」也是算出来的：' + p.formula + '（' + when(c) + '的另一次调用，同样在本地重算核对过）'), ...p.lines, ...p.inner);
       if (c !== shown) { const st = await callStackRows(c, marksOf(m, c), alive); if (!st) return null; out.push(...st.rows); }
     }
   }

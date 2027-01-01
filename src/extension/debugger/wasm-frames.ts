@@ -125,6 +125,20 @@ export class WasmLeftovers {
   clear(): void { this.at.clear(); this.temp.clear(); }
 }
 
+/**
+ * WASM 的断点只在下它的那一份网页里算数。2026-12-31 在 Chrome 159 里实测（两个调试会话，和开着开发者工具时一样）：刷新前的断点有时还留在 V8 沿用的脚本里
+ * （三次里有一两次），上面 WasmLeftovers 的清法对它不起作用了；连着条件一起留下，换什么条件、撤不撤，它都照样停、报不出编号。插件的记录 → 刷新 → 停止以后，
+ * 页面三次都停死在 WASM 函数的入口。条件里写上这一份网页是什么时候开始的（每一份不一样），刷新以后留下的那些条件都不成立，不再停。
+ * 同源的 iframe 看最外面那一份；看不到外面的、Worker 里的没有这个条件
+ */
+export const PAGE_ORIGIN = '(() => { try { return globalThis.top.performance.timeOrigin } catch { return null } })()';
+export const onlyIn = (origin: number): string => '(() => { try { const t = globalThis.top.performance.timeOrigin; return typeof t !== "number" || t === ' + origin + ' } catch { return true } })()';
+/** 现在这一份网页是什么时候开始的；读不到给 null（下的断点不带条件） */
+export async function pageOrigin(send: Send): Promise<number | null> {
+  const r = await send('Runtime.evaluate', { expression: PAGE_ORIGIN, returnByValue: true, silent: true }).catch(() => null);
+  return typeof r?.result?.value === 'number' && r.result.value > 0 ? r.result.value : null;
+}
+
 /** 这一帧是不是 WASM 的（作用域里有表达式栈） */
 export const isWasmFrame = (f: any): boolean => Array.isArray(f?.scopeChain) && f.scopeChain.some((s: any) => s?.type === 'wasm-expression-stack');
 

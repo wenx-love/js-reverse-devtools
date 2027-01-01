@@ -31,6 +31,8 @@ export interface ApiRoleItem {
   fn?: true;
   /** 摘要函数（digest-names.ts） */
   digest?: true;
+  /** 加密用的材料（key、iv、盐、口令、公钥……）；明文、密文、消息和算出来的结果不是 */
+  material?: true;
 }
 
 const CIPHERS = new Set(['AES', 'DES', 'TripleDES', 'RC4', 'Rabbit', 'RabbitLegacy', 'SM4']);
@@ -38,6 +40,8 @@ const HASHES = new Set(['MD5', 'SHA1', 'SHA224', 'SHA256', 'SHA384', 'SHA512', '
 /** 编码转换：parse 把文本变成 WordArray，名字加后缀；stringify 反过来去掉后缀 */
 const ENC_SUFFIX: Record<string, string> = { Utf8: 'Text', Latin1: 'Text', Utf16: 'Text', Utf16LE: 'Text', Hex: 'Hex', Base64: 'Base64', Base64url: 'Base64url' };
 type KeyRole = 'publicKey' | 'privateKey';
+/** 下面起的名字里，哪些是加密用的材料 */
+const MATERIAL = /^(?:key|iv|salt|password|hmacKey|publicKey|privateKey|certificate|modulus|publicExponent|privateExponent|prime[12]|exponent[12]|coefficient)(?:Text|Hex|Base64|Base64url|Pem|Der|Jwk)*$/;
 const KEY_ZH: Record<string, string> = { publicKey: '公钥', privateKey: '私钥' };
 const SUFFIX_ZH: Record<string, string> = { Pem: '（PEM 文本）', Der: '（DER 字节）', Jwk: '（JWK）', Hex: '（十六进制）' };
 /** 解析成密钥对象之前的那个值的说明 */
@@ -783,7 +787,8 @@ export function apiRoleNames(ast: File, toOriginal: (d: number) => { offset: num
     if (e.names.size !== 1 || typeof b.identifier.start !== 'number') continue;
     const o = toOriginal(b.identifier.start);
     if (!o.exact) continue;
-    out.push({ declStart: o.offset, original: b.identifier.name, name: [...e.names][0], facts: e.facts.slice(0, 3), constant: isFixedBinding(b), ...(isFn(b) ? { fn: true as const } : {}), ...(digests.has(b) ? { digest: true as const } : {}) });
+    const name = [...e.names][0];
+    out.push({ declStart: o.offset, original: b.identifier.name, name, facts: e.facts.slice(0, 3), constant: isFixedBinding(b), ...(isFn(b) ? { fn: true as const } : {}), ...(digests.has(b) ? { digest: true as const } : {}), ...(MATERIAL.test(name) ? { material: true as const } : {}) });
   }
   return out.sort((a, b) => a.declStart - b.declStart);
 }

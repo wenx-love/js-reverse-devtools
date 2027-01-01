@@ -11,7 +11,8 @@
  */
 import { ENTRY_READER, resultExpression, readerExpression, type VmTraceRow, type ReaderParts } from '../../core/vm-trace-page.js';
 import type { VmTracePlan, VmTraceReader } from './types.js';
-import { wasmBreakpoints, wasmParams, wasmStackTop, wasmMemory, isWasmFrame, WasmLeftovers, type WasmModuleFuncs, type WasmValue } from './wasm-frames.js';
+import { asCondition } from './condition-checks.js';
+import { wasmBreakpoints, wasmParams, wasmStackTop, wasmMemory, isWasmFrame, onlyIn, pageOrigin, WasmLeftovers, type WasmModuleFuncs, type WasmValue } from './wasm-frames.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
@@ -143,7 +144,7 @@ export class VmTracer {
     let mods: WasmModuleFuncs[] = [];
     try { mods = this.hooks.wasm?.() ?? []; } catch { mods = []; }
     if (!mods.length) return [{ label: 'WebAssembly', ok: false, error: '页面里还没有 WASM 模块（模块加载之后再开始记录）' }];
-    const out: { label: string; ok: boolean; error?: string }[] = [];
+    const out: { label: string; ok: boolean; error?: string }[] = [], origin = await pageOrigin(this.send);
     for (const m of mods) {
       const state = new Map<number, { label: string; ok: boolean; error?: string }>();
       for (const b of wasmBreakpoints(m, () => true)) {
@@ -151,7 +152,7 @@ export class VmTracer {
         const st = state.get(b.f.index) ?? { label, ok: false };
         state.set(b.f.index, st);
         try {
-          const r = await this.send('Debugger.setBreakpoint', { location: { scriptId: m.scriptId, lineNumber: 0, columnNumber: b.at } });
+          const r = await this.send('Debugger.setBreakpoint', { location: { scriptId: m.scriptId, lineNumber: 0, columnNumber: b.at }, ...(origin === null ? {} : { condition: asCondition(onlyIn(origin)) }) });
           if (!r?.breakpointId) continue;
           this.bps.set(r.breakpointId, { kind: 'wasm', label, role: b.role, params: b.f.params.length, results: b.f.results.length, key: m.scriptId + '#' + b.f.index, sid: String(m.scriptId), col: b.at });
           this.leftovers.drop(String(m.scriptId), b.at);

@@ -9,7 +9,7 @@
  *   - 之后某次暂停读到不同的值（或类型不同），就撤回，右栏恢复成读取（例如 axios 的 config.url 每个请求不同）；
  *   - 只收原始类型（字符串、数字、布尔），断点时只读数据属性、不调用 getter；空字符串不换；
  *   - 还原视图另外要求：所在函数里没有写这个字段、变量本身没有被重新赋值、不是全局变量等（见 restored-view.ts）。
- * 一次断点只能说明「这次读到的是这个值」，所以右栏在函数开头写一行注释，列出按断点读到直接替换的字段与读到的次数。
+ * 一次断点只能说明「这次读到的是这个值」，所以右栏在函数开头写一行注释，列出按断点读到直接替换的字段。
  */
 
 export type FieldKind = 'string' | 'number' | 'boolean';
@@ -25,12 +25,12 @@ export interface FieldObservation {
   conflict: boolean;
 }
 
+/** 还原视图的参数里只有这几项。读到了几次不放进来：每停一次都变，值没变也要把整份视图重算一遍（2026-12-30：90 万字的脚本每步 1.4 秒） */
 export interface ObservedField {
   declStart: number;
   field: string;
   value: string;
   kind: FieldKind;
-  pauses: number;
 }
 
 /** 读到 1 次就替换（用户要求「第一次就能定下来」）；读到不同的值随时撤回 */
@@ -70,7 +70,7 @@ export function observedConstantFields(acc: Map<string, FieldObservation>): Obse
   for (const e of acc.values()) {
     if (e.conflict || e.pauses.size < OBSERVED_MIN_PAUSES) continue;
     if (!usableFieldValue(e.value, e.kind) || !e.field) continue;
-    out.push({ declStart: e.declStart, field: e.field, value: e.value, kind: e.kind, pauses: e.pauses.size });
+    out.push({ declStart: e.declStart, field: e.field, value: e.value, kind: e.kind });
   }
   return out.sort((a, b) => a.declStart - b.declStart || a.field.localeCompare(b.field));
 }

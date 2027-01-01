@@ -10,6 +10,7 @@
  * 后面的模块可以用前面的，反过来不行，不许循环引用。几个模块都要改的状态在 panel/session.ts
  */
 import { activeBraces, foldState, allSelectedPane, paneSelection, paneLineCount } from './code-reading.js';
+import { lineForOffset } from './line-map.js';
 import './layout.js';
 import { initManualPanel } from './manual-panel.js';
 import { initVmPanel } from './vm-panel.js';
@@ -26,22 +27,25 @@ import { rtLog, setStatus } from './panel/log.js';
 import { session } from './panel/session.js';
 import { FORMAT_RESP_KEY, bodyBlocks } from './panel/body-block.js';
 import { READABLE_KEY, applyScriptFilter, discoveredScripts, navLog, sandboxEl, scriptEmptyEl, scripts, viewLog, listenSandboxReady } from './panel/script-store.js';
-import { allCaptures, btnRefreshEl, currentValidationScripts, retiredScriptIds, watchDecoderPane } from './panel/decoder-list.js';
-import { OBSERVED_KEY, SKIP_DEBUGGER_KEY, evalEvidenceByUrl, fixedDeclsOf, lineForOffset, nameEvidenceByUrl, observedKeyByUrl, pauseSnaps, semanticPlanFor, sendSkipDebuggerSetting, structuralByUrl, wireRequests, wireAntidebugClose } from './panel/semantic-store.js';
+import { btnRefreshEl, currentValidationScripts, retiredScriptIds, valuedScripts, watchDecoderPane } from './panel/decoder-list.js';
+import { OBSERVED_KEY, SKIP_DEBUGGER_KEY, evalEvidenceByUrl, fixedDeclsOf, nameEvidenceByUrl, observedKeyByUrl, pauseSnaps, semanticPlanFor, sendSkipDebuggerSetting, structuralByUrl, wireRequests, wireAntidebugClose } from './panel/semantic-store.js';
 import { callSandbox, listenFormatWorker } from './panel/format-worker.js';
 import { openLineInSources, setBreakpointAtLine } from './panel/breakpoints.js';
+import { spanCount } from '../../core/packed-spans.js';
+import { changeCount, unpackChanges } from '../../core/panel-view.js';
 import { applyReportFilter, renderReportWindow, wireReportScroll, wireReportFilter } from './panel/report.js';
 import { clearLocate, openInSources } from './panel/locate.js';
 import { TIP_POS_KEY, hideSelTip, selTip, selectionOriginalRange } from './panel/selection.js';
 import { constPop, constRow, constValuesByUrl, decorateInline, inlineItemsOfTd } from './panel/inline-values.js';
 import { minConfidence, resolveSelectedRuntimeScript, wireConfidenceSelect } from './panel/runtime-script.js';
 import { clearPauseRows, pauseDebug, pauseLog, pauseResizeObserver, pendingPauseScroll, trackUserInput } from './panel/pause-rows.js';
-import { alignPaneTo, alignToSearch, clearSearch, closeSearchBox, doSearch, navigateSearch, openSearchWithSelection, originsOf, paneAnchor, renderCodeWithLineNumbers, rowOrigin, searchStates, searchedQuery, watchWordSelection, trackOriginalFocus, trackRecoveredFocus } from './panel/code-panes.js';
+import { renderCodeWithLineNumbers, watchWordSelection } from './panel/code-panes.js';
+import { alignPaneTo, alignToSearch, clearSearch, closeSearchBox, doSearch, navigateSearch, openSearchWithSelection, originsOf, paneAnchor, rowOrigin, searchStale, searchStates, trackOriginalFocus, trackRecoveredFocus } from './panel/pane-search.js';
 import { respDone } from './panel/decrypt-sites.js';
 import { openMessage, sentStack, socketStates, sockets } from './panel/message-store.js';
 import { wireMappedView } from './panel/mapped-view.js';
 import { copyMessage, copyRequestAs, copySocket, ctxBpLine, ctxBpRemoveMode, ctxPane, handleContextMenu } from './panel/context-menu.js';
-import { holdRefresh, noteLoadValues, openSearch, recordGlobalValues, recordPauseValues, refreshRestoredView, scheduleSemanticRefresh, validateAndDryRun, viewCache, viewCacheBytes, viewCacheStats } from './panel/restored-view.js';
+import { holdRefresh, noteLoadValues, openSearch, recordGlobalValues, recordPauseValues, refreshRestoredView, scheduleSemanticRefresh, dryRun, viewCache, viewCacheBytes, viewCacheStats } from './panel/restored-view.js';
 import { setupResize } from './panel/resize.js';
 import { callRec, cryptoCalls, nativeCalls, primCalls, recChannel, recPoints, stopCallRecording } from './panel/recording-store.js';
 import { locateInOtherPane, manBack, revealPause, updateBackToPause } from './panel/jump.js';
@@ -103,9 +107,9 @@ btnRecover.addEventListener('click', async () => {
   try {
     const { view, rt, committed } = await refreshRestoredView(script);
     if (!committed) return;
-    const runtimeN = view.runtime.applied.length;
+    const runtimeN = view.runtime.applied;
     const head = session.activeScript === script ? '✅ 还原视图' : `✅ ${shortUrl(script.url)} 的还原视图已更新（当前显示的是其他脚本）`;
-    setStatus(`${head} (${(performance.now() - t0).toFixed(0)}ms) — 运行时替换 ${runtimeN} 处，静态化简 ${view.changes.length - runtimeN} 处${rt.note ? '；' + rt.note : ''}`);
+    setStatus(`${head} (${(performance.now() - t0).toFixed(0)}ms) — 运行时替换 ${runtimeN} 处，静态化简 ${changeCount(view.changes) - runtimeN} 处${rt.note ? '；' + rt.note : ''}`);
   } catch (err: any) {
     setStatus(`❌ ${shortUrl(script.url)} 还原失败: ${err.message}`);
     rtLog('warn', '还原失败：' + shortUrl(script.url) + '：' + String(err?.message ?? err));
@@ -134,9 +138,9 @@ btnCopyRecovered.addEventListener('click', async () => {
 });
 wireReportScroll();
 // 报告页从隐藏变成显示、或抽屉改变高度时：按新高度补渲染
-new ResizeObserver(() => { session.reportWindowKey = ''; renderReportWindow(); }).observe(transformListEl);
+new ResizeObserver(() => renderReportWindow(true)).observe(transformListEl);
 wireReportFilter();
-reportScopeEl?.addEventListener('change', () => { transformListEl.scrollTop = 0; applyReportFilter(); });
+reportScopeEl?.addEventListener('change', () => { transformListEl.scrollTop = 0; void applyReportFilter(); });
 listenFormatWorker();
 // 2026-12-06 jianyu360 实测：停过以后只继续不刷新，页面的进程照样占满 CPU、20 秒涨到 2 GB（页面按耗时发现自己被停过）；勾上设置再刷新才正常
 document.getElementById('antidebug-hold-reload')?.addEventListener('click', () => {
@@ -307,7 +311,6 @@ for (const [id, state] of Object.entries(searchStates)) {
     const v = state.input.value;
     if (v.length === 1 && paneLineCount(state.pre) > 20000) {
       clearSearch(id);
-      searchedQuery.delete(id);
       state.countEl.textContent = '';
       return;
     }
@@ -322,7 +325,7 @@ for (const [id, state] of Object.entries(searchStates)) {
       if (e.isComposing) return;
       e.preventDefault();
       clearTimeout(timer);
-      if (state.matches.length === 0 || !state.matches[0].isConnected || searchedQuery.get(id) !== state.input.value) doSearch(id);
+      if (searchStale(id)) doSearch(id);
       else navigateSearch(id, e.shiftKey ? 'prev' : 'next');
     }
     if (e.key === 'Escape') {
@@ -348,7 +351,6 @@ for (const [id, state] of Object.entries(searchStates)) {
       if (!st.input.closest('.code-panel')?.classList.contains('searching')) continue;
       st.input.value = '';
       clearSearch(id);
-      searchedQuery.delete(id);
       st.countEl.textContent = '';
       closeSearchBox(id, false);
     }
@@ -432,6 +434,9 @@ ctxCopy.addEventListener('click', () => {
 rtTabIdEl.textContent = String(inspectedTabId);
 connectPort();
 (window as any).__obShown = () => { checkAfterIdle(); autoConnect(); };
+// 2027-01-01 实测：DevTools 开着，中途打开过浏览器自己的页面（新标签页、扩展管理页……，扩展不能调试），Chrome 就把插件断开；再去下一个网站，
+// 原来一直是「未连接」。到了网站上自己连回来；用户自己断开的不连（autoConnect 里看 connectOff）
+chrome.devtools?.network?.onNavigated?.addListener((url: string) => { if (/^https?:/i.test(url)) autoConnect(); });
 window.addEventListener('focus', checkAfterIdle);
 document.addEventListener('visibilitychange', checkAfterIdle);
 // 面板关闭：终止分析 Worker，拒绝全部在飞行与排队任务
@@ -507,6 +512,7 @@ session.manualPanel = initManualPanel({
   getScript: (id) => discoveredScripts.get(id),
   isRetired: (id) => retiredScriptIds.has(id),
   getMinConfidence: () => minConfidence,
+  actedAt: () => session.actedAt,
   log: (level, message) => rtLog(level, message),
   // M 行：验证、预检、位置级替换（脚本身份、源码版本、当前绑定、唯一调用位置的核对都在 applyVerified 里），完成后返回结果说明
   revealPause: (frame) => revealPause(frame),
@@ -514,7 +520,7 @@ session.manualPanel = initManualPanel({
   // Phase 6：这次走了哪些分支
   analysing: (on) => holdRefresh(on),
   showBranches: (url, info) => { session.branchPause = { url, ...info }; decorateInline(); },
-  getConditionTexts: (url) => { const sc: any = scripts.find((x) => x.url === url && (x as any)._conditionTexts); return new Map(Object.entries(sc?._conditionTexts ?? {})); },
+  getConditionTexts: (url) => { const sc: any = scripts.find((x) => x.url === url && (x as any)._conditionTexts); return sc?._conditionTexts ?? {}; },
   // 第 3 项：断点时为 eval 字符串里的调用查到的值，按脚本 URL 记下，构建还原视图时带上
   setEvalEvidence: (url, list) => { evalEvidenceByUrl.set(url, list); },
   // Phase 5：断点处的变量值，与页面发出的请求对照
@@ -645,20 +651,22 @@ session.manualPanel = initManualPanel({
   },
   /** 只读：对当前全部观测做一次验证与预检，返回候选数与拒绝原因计数（供验收与排查，不应用任何替换） */
   async dryRunSummary() {
-    const scripts = currentValidationScripts();
-    const caps = allCaptures();
-    const { report, dry } = await validateAndDryRun(caps, scripts);
-    const codes: Record<string, number> = {};
-    const samples: string[] = [];
-    for (const r of dry.rejections) for (const x of r.reasons) { codes[x.code] = (codes[x.code] || 0) + 1; if (samples.length < 8) samples.push(x.code + ': ' + String((r as any).callText ?? '') + ' — ' + x.message); }
-    return { captures: caps.length, groups: report.summary.groups, byStatus: report.summary.byStatus, candidates: dry.candidates.length, rejections: dry.rejections.length, codes, samples };
+    const live = new Map(currentValidationScripts().map((s) => [s.scriptId, s])), codes: Record<string, number> = {}, byStatus: Record<string, number> = {}, samples: string[] = [];
+    const add = (to: Record<string, number>, from: Record<string, number>): void => { for (const [k, n] of Object.entries(from)) to[k] = (to[k] ?? 0) + n; };
+    const sum = { captures: 0, groups: 0, candidates: 0, rejections: 0 };
+    for (const s of valuedScripts()) {
+      const d = await dryRun(live.get(s.scriptId) ?? null, session.manualPanel!.values.of(s.scriptId));
+      sum.captures += s.count; sum.groups += d.groups; sum.candidates += spanCount(d.spans); sum.rejections += d.rejected;
+      add(codes, d.reasons); add(byStatus, d.byStatus); samples.push(...d.samples);
+    }
+    return { ...sum, byStatus, codes, samples: samples.slice(0, 8) };
   },
   /** 最近 20 次 onNavigated 的文档身份判定（只读，供验收与排查） */
   getNavigationLog() {
     return navLog.map((e) => ({ ...e }));
   },
   /** 验收用（只读）：当前脚本还原视图的全部转换（种类、原文、替换结果、行列），与转换报告同源、不截断 */
-  transforms: () => (session.activeScript?.transforms ?? []).map((t: any) => ({ kind: t.kind ?? '', rule: t.rule ?? '', original: String(t.original), replaced: String(t.replaced), line: t.line, column: t.column })),
+  transforms: () => unpackChanges(session.activeScript?.transforms),
   /** 选中的脚本是否已唯一对上当前文档的运行时脚本、静态分析是否完成（验收脚本等它就绪） */
   resolveSelected() {
     const r = resolveSelectedRuntimeScript(session.activeScript);

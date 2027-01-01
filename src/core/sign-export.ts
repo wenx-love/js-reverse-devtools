@@ -15,6 +15,7 @@ import { DIGESTS, hexOf, type ConstSwap, type DigestName } from './algo-kit.js';
 import type { CipherHit } from './cipher-search.js';
 import type { Atom, AtomHow, DigestMatch } from './field-verdict.js';
 import { CIPHER_FN, DIGEST_FN, runtimeFor } from './sign-runtime.js';
+import { decText, openedValue, openValue, styleOf, type DecStyle, type FieldDec } from './field-decode.js';
 
 export type SignAt = 'header' | 'query' | 'body';
 export interface SignField { name: string; at: SignAt; random?: true }
@@ -144,15 +145,25 @@ function inJson(o: unknown, path: string): unknown {
 const isGet = (s: Seen): boolean => /^(GET|HEAD)$/i.test(s.r.method);
 const encForm = (list: readonly Pair[]): string => list.map(([k, v]) => encodeURIComponent(k) + '=' + encodeURIComponent(v)).join('&').replace(/%20/g, '+');
 
-/** 签名里用到的一个字段。time：时间戳（ms 13 位；whole 末三位总是 000；s 10 位）；random：每次随机的；fixed：请求头里一直不变的值；param：参数，照 params 里的 */
-type Kind = { k: 'time'; unit: 'ms' | 'whole' | 's' } | { k: 'random'; form: 'uuid' | 'hex' | 'HEX' | 'digits'; len: number } | { k: 'fixed'; value: string } | { k: 'param' };
+/**
+ * 签名里用到的一个字段。time：时间戳（ms 13 位；whole 末三位总是 000；s 10 位）；random：每次随机的；fixed：请求头里一直不变的值；param：参数，照 params 里的。
+ * enc（2026-12-31，mashangpa 第 9 题的 tt = btoa(毫秒时间戳)）：时间戳编码过再发的，照原来的写法编码
+ */
+type Kind = { k: 'time'; unit: 'ms' | 'whole' | 's'; enc?: { dec: FieldDec; style: DecStyle } } | { k: 'random'; form: 'uuid' | 'hex' | 'HEX' | 'digits'; len: number } | { k: 'fixed'; value: string } | { k: 'param' };
 interface Used { at: SignAt; path: string; name: string; kind: Kind; v: string }
 const RANDOM_NAME = /nonce|random|(^|[-_.])(rand|rnd|noise|salt|uuid|guid)$|(request|req|trace)[-_]?id$/i;
 const NEAR = 60_000;
 function kindOf(values: string[], seen: Seen[], at: SignAt, name: string): Kind | null {
   const near = (ms: number, i: number): boolean => Math.abs(seen[i].r.time - ms) <= NEAR;
-  if (values.every((v, i) => /^1\d{12}$/.test(v) && near(Number(v), i))) return { k: 'time', unit: values.every((v) => v.endsWith('000')) ? 'whole' : 'ms' };
-  if (values.every((v, i) => /^1\d{9}$/.test(v) && near(Number(v) * 1000, i))) return { k: 'time', unit: 's' };
+  const unitOf = (l: readonly string[]): 'ms' | 'whole' | 's' | null => (l.every((v, i) => /^1\d{12}$/.test(v) && near(Number(v), i)) ? (l.every((v) => v.endsWith('000')) ? 'whole' : 'ms')
+    : l.every((v, i) => /^1\d{9}$/.test(v) && near(Number(v) * 1000, i)) ? 's' : null);
+  const unit = unitOf(values);
+  if (unit) return { k: 'time', unit };
+  const opened = values.map(openedValue), dec = opened[0]?.dec;
+  if (dec && opened.every((o) => o?.dec === dec)) {
+    const inner = unitOf(opened.map((o) => o!.text)), style = inner && styleOf(values, dec);
+    if (inner && style) return { k: 'time', unit: inner, enc: { dec, style } };
+  }
   const len = values[0].length, fresh = new Set(values).size === values.length, one = values.length === 1;
   const all = (re: RegExp): boolean => values.every((v) => v.length === len && re.test(v));
   const form = all(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i) ? 'uuid' : len >= 4 && all(/^\d+$/) ? 'digits' : len >= 8 && all(/^[0-9a-f]+$/) ? 'hex' : len >= 8 && all(/^[0-9A-F]+$/) ? 'HEX' : null;
@@ -261,13 +272,29 @@ class Writer {
     this.used.set(key, u);
     return u;
   }
-  field(at: SignAt, path: string): string {
+  /** dec：要的是它解开这层编码以后的文字 */
+  field(at: SignAt, path: string, dec?: FieldDec): string {
     const u = this.use(at, path);
-    if (u.kind.k === 'fixed') return lit(u.kind.value);
-    if (u.v) return u.v;
-    if (at === 'body' && NESTED.test(path) && !this.first().body.some((x) => x[0] === path)) return 'String(params' + [...path.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map((m) => '[' + (m[1] ?? lit(m[2])) + ']').join('') + ')';
+    if (u.kind.k === 'fixed') return this.opened(lit(u.kind.value), dec);
+    if (u.v) return u.kind.k === 'time' && u.kind.enc && u.kind.enc.dec === dec ? u.v : this.opened(this.sent(u), dec);
+    if (at === 'body' && NESTED.test(path) && !this.first().body.some((x) => x[0] === path)) return this.opened('String(params' + [...path.matchAll(/\[(\d+)\]|([^.[\]]+)/g)].map((m) => '[' + (m[1] ?? lit(m[2])) + ']').join('') + ')', dec);
     this.helpers.add('val');
-    return 'obVal(' + this.list(at as 'query' | 'body') + ', ' + lit(path) + ')';
+    return this.opened('obVal(' + this.list(at as 'query' | 'body') + ', ' + lit(path) + ')', dec);
+  }
+  private opened(c: string, dec?: FieldDec): string {
+    if (!dec) return c;
+    if (dec === 'url') return 'decodeURIComponent(' + c + ')';
+    const f = dec === 'hex' ? 'obUnhex' : 'obUnb64';
+    for (const x of ['obText', f] as const) this.runtime.add(x);
+    return 'obText(' + f + '(' + c + '))';
+  }
+  /** 时间戳、随机数发出去的写法：变量里是时间戳，编码过再发的照原来的写法编码 */
+  sent(u: Used): string {
+    const enc = u.kind.k === 'time' ? u.kind.enc : undefined;
+    if (!enc) return u.v;
+    const f = enc.dec === 'hex' ? 'obHex' : 'obB64';
+    for (const x of ['obUtf8', f] as const) this.runtime.add(x);
+    return f + '(obUtf8(' + u.v + '), ' + (enc.dec === 'hex' ? enc.style.upper : enc.style.url + ', ' + enc.style.pad) + ')';
   }
   /** 参数的列表：里面的时间戳、随机数也要认出来（它们由这个函数给） */
   list(at: 'query' | 'body'): string {
@@ -296,7 +323,7 @@ class Writer {
       case 'path': return { c: n.drop > 0 ? "('/' + path.split('/').slice(" + (1 + n.drop) + ").join('/'))" : 'path' };
       case 'params': { const l = this.both(n.from); if (n.order === 'given') this.given = true; return { c: l + '.map(function (x) { return x[1]; })' + (n.order === 'sorted' ? '.sort()' : ''), arr: true }; }
       case 'pairs': return { c: this.sorted(this.both(n.from), n.order) + '.map(function (x) { return x[0] + ' + lit(n.eq) + ' + x[1]; })', arr: true };
-      case 'field': return { c: this.field(this.first().query.some((x) => x[0] === n.name) ? 'query' : 'body', n.name) };
+      case 'field': return { c: this.field(this.first().query.some((x) => x[0] === n.name) ? 'query' : 'body', n.name, n.dec) };
       case 'time': {
         this.clocked = true;
         const off = n.minus + n.runtime, t = off ? '(time - ' + (off < 0 ? '(' + off + ')' : off) + ')' : 'Number(time)';
@@ -358,6 +385,7 @@ class Writer {
     switch (h.k) {
       case 'path': return 'path';
       case 'method': return 'method.toUpperCase()';
+      case 'now': throw new No('签名里用到的时间戳没有出现在请求里，没法用抓到的请求核对');
       case 'list': {
         this.helpers.add('join');
         const [eq, sep] = h.join === 'k=v&' ? ["'='", "'&'"] : h.join === 'k=v' ? ["'='", "''"] : h.join === 'kv' ? ["''", "''"] : ['null', "''"];
@@ -391,7 +419,7 @@ class Writer {
     }
     if (a.kind === 'field' && a.name && a.where) {
       if (a.where === 'cookie') throw new No('用到了 Cookie ' + a.name + ' 的值');
-      return this.field(a.where === 'form' ? 'body' : (a.where as SignAt), a.name);
+      return this.field(a.where === 'form' ? 'body' : (a.where as SignAt), a.name, a.dec);
     }
     if (!a.how) throw new No('用到的「' + a.label + '」换一个请求拼不出来');
     return this.how(a.how);
@@ -468,6 +496,7 @@ function textOfHow(h: AtomHow, s: Seen, self: { at: SignAt; path: string }): str
   const search = s.rawQuery.filter((p) => !(self.at === 'query' && nameOf(p) === self.path)).join('&');
   switch (h.k) {
     case 'path': return s.path;
+    case 'now': return null;
     case 'method': return s.r.method.toUpperCase();
     case 'search': return search;
     case 'path+search': return s.path + (search ? '?' + search : '');
@@ -490,12 +519,13 @@ const HOWS: AtomHow[] = [
  * 字段换成写死的值排在最后
  */
 function sameAtoms(a: Atom, s: Seen, self: { at: SignAt; path: string }): Atom[] {
-  const key = (x: Atom): string => (x.how ? JSON.stringify([x.how.k, 'from' in x.how ? [x.how.from, x.how.order, x.how.join, !!x.how.skipEmpty] : 0]) : x.kind + ' ' + (x.name ?? '') + ' ' + (x.where === 'form' ? 'body' : x.where ?? ''));
+  const key = (x: Atom): string => (x.how ? JSON.stringify([x.how.k, 'from' in x.how ? [x.how.from, x.how.order, x.how.join, !!x.how.skipEmpty] : 0]) : x.kind + ' ' + (x.name ?? '') + ' ' + (x.where === 'form' ? 'body' : x.where ?? '') + ' ' + (x.dec ?? ''));
   const out = [a], seen = new Set([key(a)]);
   const add = (x: Atom): void => { if (out.length < 10 && !seen.has(key(x))) { seen.add(key(x)); out.push(x); } };
   if (a.kind === 'field' && a.where === 'cookie') return out;
   const fields: [SignAt, Pair[]][] = [['query', s.query], ['body', s.body], ['header', [...s.headers].map(([k, h]): Pair => [k, h.value])]];
   for (const [at, list] of fields) for (const [name, v] of list) if (v === a.text && !(at === self.at && name === self.path)) add({ label: name, text: v, kind: 'field', name, where: at });
+  for (const [at, list] of fields) for (const [name, v] of list) { const o = at === self.at && name === self.path ? null : openedValue(v); if (o?.text === a.text) add({ label: name, text: o.text, kind: 'field', name, where: at, dec: o.dec }); }
   for (const how of HOWS) {
     // 一个参数也没有、只有一个参数时，去不去空值、排不排序写出来都一样：照简单的写
     const { skipEmpty, ...plain } = how as Extract<AtomHow, { k: 'list' }>;
@@ -522,10 +552,10 @@ function sameRecipes(r: DigestRecipe, s: Seen, self: { at: SignAt; path: string 
 }
 const sum = (l: number[]): number => l.reduce((a, b) => a + b, 0);
 function nameIt(a: Atom): string {
-  if (a.kind === 'field') return '字段 ' + a.name;
+  if (a.kind === 'field') return '字段 ' + a.name + (a.dec ? decText(a.dec) : '');
   if (a.kind === 'salt') return '写死的值';
   const h = a.how;
-  return !h ? a.label : h.k === 'list' ? (h.from === 'query' ? '地址参数' : h.from === 'body' ? '请求体字段' : '地址参数加请求体字段') + (h.skipEmpty ? '（去掉空值）' : '') + '拼的串' : { body: '请求体原文', search: '查询串', path: '路径', 'path+search': '路径加查询串', url: '完整地址', method: '请求方法' }[h.k];
+  return !h ? a.label : h.k === 'list' ? (h.from === 'query' ? '地址参数' : h.from === 'body' ? '请求体字段' : '地址参数加请求体字段') + (h.skipEmpty ? '（去掉空值）' : '') + '拼的串' : { body: '请求体原文', search: '查询串', path: '路径', 'path+search': '路径加查询串', url: '完整地址', method: '请求方法', now: '当前时间' }[h.k];
 }
 
 /** 管线里时间那一步减去的偏移 */
@@ -567,11 +597,13 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
   // 每个请求签名时的时间：参数、请求头里写着的照它；没写着的用管线核对时的时钟
   const times = [...w.used.values()].filter((u) => u.kind.k === 'time');
   const fine = times.find((u) => u.kind.k === 'time' && u.kind.unit === 'ms') ?? times[0];
+  /** 时间戳字段的值：编码过的先解开 */
+  const plain = (v: string, k: Kind): string => (k.k === 'time' && k.enc ? openValue(v, k.enc.dec) ?? v : v);
   const valueAt = (s: Seen, u: Pick<Used, 'at' | 'path'>): string => (u.at === 'header' ? s.headers.get(u.path)!.value : s[u.at].find((x) => x[0] === u.path)![1]);
   const clock = (s: Seen): number => {
     if (w.clocked && s.r.clock !== undefined) return s.r.clock - shift;
     if (!fine) return s.r.time;
-    const t = Number(valueAt(s, fine));
+    const t = Number(plain(valueAt(s, fine), fine.kind));
     return fine.kind.k === 'time' && fine.kind.unit === 's' ? t * 1000 : t;
   };
   if (w.clocked) {
@@ -581,7 +613,7 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
       if ((x.at === at && x.path === target.path) || w.used.has(x.at + ' ' + x.path)) continue;
       const has = seen.every((s) => (x.at === 'header' ? s.headers.has(x.path) : s[x.at].some((y) => y[0] === x.path)));
       const kind = has ? kindOf(seen.map((s) => valueAt(s, x)), seen, x.at, x.path) : null;
-      if (kind?.k === 'time' && seen.every((s) => valueAt(s, x) === stampText(clock(s), kind.unit))) w.use(x.at, x.path);
+      if (kind?.k === 'time' && seen.every((s) => plain(valueAt(s, x), kind) === stampText(clock(s), kind.unit))) w.use(x.at, x.path);
     }
   }
   const fresh = [...w.used.values()].filter((u) => u.v);
@@ -628,7 +660,7 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
   };
   const puts = (k: 'query' | 'body', list: string, num: boolean): string[] => fresh.filter((u) => u.at === k).map((u) => {
     w.helpers.add('put');
-    return 'obPut(' + list + ', ' + lit(u.name) + ', ' + (num && typeof first.json![u.path] === 'number' ? 'Number(' + u.v + ')' : u.v) + ', ' + before(k, u.path) + ');';
+    return 'obPut(' + list + ', ' + lit(u.name) + ', ' + (num && typeof first.json![u.path] === 'number' ? 'Number(' + w.sent(u) + ')' : w.sent(u)) + ', ' + before(k, u.path) + ');';
   });
   if (strays.length) { w.helpers.add('raw'); w.helpers.add('object'); L.push('var given = obObject(obRaw(params).filter(function (x) { return ' + JSON.stringify(strays) + '.indexOf(x[0]) < 0; }));'); }
   if (w.lists.has('query')) {
@@ -642,7 +674,7 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
     if (w.rawBody && first.kind === 'json') L.push('var whole = obRaw(' + from + ');', ...puts('body', 'whole', true));
   }
   const out = (u: { at: SignAt; path: string }, c: string): string => (typeof typed(u, first, '0') === 'number' ? 'Number(' + c + ')' : c);
-  L.push('return {', '  ' + [lit(selfName) + ': ' + out({ at, path: target.path }, value), ...fresh.map((u) => lit(u.name) + ': ' + out(u, u.v))].join(',\n  '), '};');
+  L.push('return {', '  ' + [lit(selfName) + ': ' + out({ at, path: target.path }, value), ...fresh.map((u) => lit(u.name) + ': ' + out(u, w.sent(u)))].join(',\n  '), '};');
   const code = [runtimeFor(w.runtime), ...[...w.helpers].map((h) => HELPERS[h].code), ...L].filter(Boolean).join('\n');
   const js = 'function (url, path, params, time, secret, method) {\n' + code.split('\n').map((x) => '  ' + x).join('\n') + '\n}';
   for (const u of w.used.values()) {

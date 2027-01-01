@@ -34,12 +34,17 @@ export type Mode = 'code' | 'block-comment' | 'template' | 'string-dq' | 'string
 export interface HighlightState { mode: Mode; prevEndsExpr: boolean; prevWasDot: boolean }
 export const HIGHLIGHT_START: HighlightState = { mode: 'code', prevEndsExpr: false, prevWasDot: false };
 
-/** 代码栏大文件每块多少行（panel.ts 按块显示、按块上色） */
+/** 代码栏大文件每块多少行（code-panes.ts 按块显示、按块上色） */
 export const CODE_CHUNK_ROWS = 200;
+/**
+ * n 行多高（没画出来的块按这个占位）。--row-h 是量到的一行（code-reading.ts 的 measure）：1.6em 是 22.4 像素，浏览器取整成 22.390625，
+ * 2026-12-30 实测：按 1.6em 占位每 200 行多 1.9 像素，按「行号 × 行高」摆的行号覆盖层、竖线越往下偏得越多，3 千多行处已经差一整行
+ */
+export const rowsHeight = (n: number): string => `calc(${n} * var(--row-h, 1.6em))`;
 /** 超过这么多行的代码才按块显示：少的整份一次画好 */
 export const HIGHLIGHT_MAX_LINES = 20000;
 const MODES: Mode[] = ['code', 'block-comment', 'template', 'string-dq', 'string-sq'];
-const packState = (s: HighlightState): number => MODES.indexOf(s.mode) * 4 + (s.prevEndsExpr ? 2 : 0) + (s.prevWasDot ? 1 : 0);
+export const packState = (s: HighlightState): number => MODES.indexOf(s.mode) * 4 + (s.prevEndsExpr ? 2 : 0) + (s.prevWasDot ? 1 : 0);
 export const unpackState = (n: number): HighlightState => ({ mode: MODES[n >> 2] ?? 'code', prevEndsExpr: (n & 2) !== 0, prevWasDot: (n & 1) !== 0 });
 /**
  * 每块（CODE_CHUNK_ROWS 行）开头的高亮状态（2026-12-17 用户：「主题渲染后的……你看看速度能不能加快」）。上色有跨行的状态，只能从头按顺序算，

@@ -10,7 +10,7 @@ import { formatBytes, shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
 import { discoveredScripts } from './script-store.js';
-import { lineForOffset } from './semantic-store.js';
+import { lineForOffset } from '../line-map.js';
 import { FMT_PREFETCH_MAX_CHARS, type FormatResult, callSandbox, fmtInFlight, fmtJobs, pumpFormatJobs, simpleFormat } from './format-worker.js';
 import { clearLocate, ensurePaneVisible, markLocate } from './locate.js';
 import { formattedPosOf, originalRangeInPane, selectionOriginalRange } from './selection.js';
@@ -46,10 +46,10 @@ function formatScript(script: Script, urgent: boolean): void {
   }).then((res) => {
     (script as any)._formatted = res.code;
     (script as any)._formattedOrigins = Array.isArray(res.lineOrigins) ? res.lineOrigins : undefined;
-    (script as any)._formattedHl = res.hl;
+    (script as any)._formattedFacts = res.facts;
     if (res.posMap) formattedPosOf.set(script, res.posMap);
     if (session.activeScript === script) {
-      renderCodeWithLineNumbers(codeOriginal, res.code, { key: script.url + '|orig', origins: (script as any)._formattedOrigins ?? null }, res.hl);
+      renderCodeWithLineNumbers(codeOriginal, res.code, { key: script.url + '|orig', origins: (script as any)._formattedOrigins ?? null }, res.facts);
       statsOriginal.textContent = `${formatBytes(res.code.length)} (已格式化)`;
       applyPauseMark(script, true);
       rejumpAfterFormat(script);

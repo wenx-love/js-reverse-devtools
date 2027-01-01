@@ -1,9 +1,9 @@
 /**
  * 记录加密调用：开始、停止、往上追调用者
  */
-import { type RecGone } from '../rec-gone.js';
+import { type RecGone, needsReplan } from '../rec-gone.js';
 import { cipherName, type SecretSource } from '../../../core/cipher-search.js';
-import type { CallSearch, TraceFn } from '../../../core/crypto-calls.js';
+import { type CallSearch, skipsWhenFar, type TraceFn } from '../../../core/crypto-calls.js';
 import type { RecordScan } from '../../../core/local-analysis.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
 import type { CallRecordRow, CallRecordFound, CallRecordClimbed, CallRecordPlan, CallRecordPoint, CallRecordWatch } from '../../debugger/types.js';
@@ -12,7 +12,7 @@ import { inspectedTabId } from './dom.js';
 import { shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
-import { scripts } from './script-store.js';
+import { docUrls, parsedAt, scripts } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
 import { actionLink, provLine, whyUnsure } from './detail-lines.js';
 import { type LocalOwner, localLanes, localTry, stopLocalWorker } from './local-worker.js';
@@ -80,6 +80,8 @@ export function onCallRecordEvent(ev: CallRecordEvent): void {
     const m = recPoints[ev.point];
     if (m) m.muted = ev.why;
     return;
+  } else if (ev.kind === 'call-record-unwatched') {
+    if (!callRec.tooOften.includes(ev.what)) callRec.tooOften.push(ev.what);
   } else if (ev.kind === 'call-record-climbed') {
     void onClimbed(ev.points);
     return;
@@ -95,9 +97,33 @@ export function onCallRecordEvent(ev: CallRecordEvent): void {
     // 2026-12-15 点了「在这个页面上重新开始记录」：停下来了，接着开始（10 秒内没停下来的不算）
     const again = restartRecAt > 0 && Date.now() - restartRecAt < 10_000;
     restartRecAt = 0;
-    if (again) void startCallRecording();
+    if (again) void startCallRecording(restartFollow);
   }
   updateCallRecBar();
+}
+/** 开始记录时看过哪些脚本：地址，和去掉参数的地址加长度（每次带不同参数的是同一个） */
+const plannedScripts = new Set<string>();
+const scriptMarks = (sc: Script): string[] => [...(sc.url ? [sc.url] : []), sc.url.split(/[?#]/)[0] + '|' + sc.source.length];
+const samePath = (a: string, b: string): boolean => !!a && a.split(/[?#]/)[0] === b.split(/[?#]/)[0];
+const pageHref = (): string => session.documentIdentity?.href ?? '';
+/** 换了网页自动重新开始以后，还什么都没记到 */
+const justFollowed = (): boolean => callRec.followed > 0 && ![...cryptoCalls, ...nativeCalls].some((c) => c.time > callRec.followed);
+let followTimer = 0;
+/** 选中了一个请求：记录是在上一个网页上开始的，要不要按这个网页重新来（rec-gone.ts 的 needsReplan）。已经记到的留着 */
+function followPage(): void {
+  // 已经按这个网页来过的：什么都没记到、脚本又多了几个（网页加载得慢），再来一次
+  const again = callRec.doc === session.docStartedAt;
+  if (followTimer || !callRec.active || callRec.starting || (again && !justFollowed()) || session.rtIsPaused || !selectedRequest()) return;
+  // 脚本还在一个个加载：停下来半秒再看，最多等到打开网页后 5 秒
+  if (Date.now() - parsedAt < 500 && Date.now() - session.docStartedAt < 5000) {
+    followTimer = window.setTimeout(() => { followTimer = 0; followPage(); updateCallRecBar(); }, 250);
+    return;
+  }
+  const fresh = scripts.some((sc) => !!scanWants(sc) && !!runtimeOf(sc) && !scriptMarks(sc).some((m) => plannedScripts.has(m)));
+  const covered = recPoints.filter((m) => m?.ok && !!m.url && docUrls.has(m.url)).length;
+  if (again ? !fresh : !needsReplan({ samePage: samePath(callRec.page, pageHref()), cut: callRec.cut, fresh, covered })) return;
+  rtLog('info', '网页换过了，记录着的函数' + (covered ? '只有 ' + covered + ' 个在这个网页里' : '都不在这个网页里') + '：按这个网页重新找函数、重新开始记录（已经记到的留着）');
+  restartCallRecording(true);
 }
 /**
  * 一个函数里调用的函数求出来了（后台在它第一次返回时求的）：对回各自的脚本，看是哪个函数、它又调用了谁。
@@ -128,6 +154,8 @@ async function onCallFound(index: number, found: CallRecordFound[], tried: numbe
     list.forEach((x, k) => {
       const fn = fns?.[k] ?? null;
       if (!fn) { meta.unlisted++; return; }
+      // 混淆器的字符串解码、只转手的函数：返回的不是它算的，停在上面只会让页面一闪一闪（见 plain-functions.ts）
+      if (fn.plain) return;
       const tp = tracedPoint(sc, d, fn, '函数 ' + (fn.name || x.expr) + '（' + shortUrl(sc.url) + '）');
       if (!tp) return;
       const known = recKeyTo.get(tp.key);
@@ -316,17 +344,26 @@ export function expandOnPath(): void {
     })();
   }
 }
-export async function startCallRecording(): Promise<void> {
+/** follow：换了网页自动重新开始的（followPage），不是用户点的 */
+export async function startCallRecording(follow = false): Promise<void> {
   if (callRec.starting || callRec.active) return;
+  callRec.followed = follow ? Date.now() : 0;
   if (session.rtStatus !== 'connected' || !session.rtPort) { callRec.note = '要先点「连接」'; updateCallRecBar(); return; }
   callRec.starting = true;
   callRec.note = '';
+  const doc = session.docStartedAt, page = pageHref();
+  // 太频繁的可能在后台答复「开始了」之前就报来：先清掉上一次记录的
+  callRec.watches = [];
+  callRec.tooOften = [];
   updateCallRecBar();
   try {
     interface Planned { point: CallRecordPoint; key: string; depth: number; pre?: CallRecordFound[]; chain?: ChainArm[]; score?: number; sc?: Script; asked?: true }
     const say = (text: string): void => { callRec.note = text; updateCallRecBar(); };
+    const selReq = selectedRequest();
+    // 看字段时记下的起点、要盯的函数，只有选中的还是那个接口的请求才用：试过上一个网站、在这个网站上没点字段就开始记录的，按选中的请求来
+    const own = !selReq || session.fieldOf === requestPlace(selReq);
     // ① 往里追的起点：写这个字段的函数
-    const sf = session.traceSeedsFor;
+    const sf = own ? session.traceSeedsFor : null;
     const seedList: TraceSeed[] = [...(sf?.seeds ?? [])];
     let seedField = sf?.field ?? '';
     const kept = session.hookSeedsKept;
@@ -421,12 +458,11 @@ export async function startCallRecording(): Promise<void> {
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     // ③ 盯浏览器自带的函数：最近点的是请求参数、请求头、Cookie，源码里又没找到写它的位置（瑞数那种：页面换掉了 XMLHttpRequest 的方法，名字是运行时算的）
-    const selReq = selectedRequest();
     // 2026-12-07 gdtv.cn：选了请求、没点字段就开始记录时，原来认出了加密函数就不盯 setRequestHeader，签名头是谁写的一直是「没找到」。现在都盯
-    const wf = session.watchFor ?? (selReq ? { field: '', watches: watchesFor(selReq) } : null);
+    const wf = (own ? session.watchFor : null) ?? (selReq ? { field: '', watches: watchesFor(selReq) } : null);
     const watches: CallRecordWatch[] = wf && !(sf && sf.field === wf.field && sf.seeds.length) ? [...wf.watches] : [];
     // 有写字段的函数时 btoa 在它执行期间记（原语记录）；同一个函数上只能下一个断点，这里就不全局盯
-    if (session.btoaWanted && !seeds.length && !watches.some((w) => w.what === 'btoa')) watches.push({ what: 'btoa' });
+    if (own && session.btoaWanted && !seeds.length && !watches.some((w) => w.what === 'btoa')) watches.push({ what: 'btoa' });
     // 2026-12-14 S5：浏览器自带的 crypto.subtle（加密、签名、摘要，和导入原始密钥）都盯：加密交给浏览器做的，脚本里挑不出加密函数
     // 2026-12-17 用户（剑鱼标讯）：解密也盯，收到的就是返回内容里那段密文的，调用它的那一行是解密位置
     for (const what of ['subtle-encrypt', 'subtle-decrypt', 'subtle-sign', 'subtle-digest', 'subtle-import'] as const) if (!watches.some((w) => w.what === what)) watches.push({ what });
@@ -445,7 +481,9 @@ export async function startCallRecording(): Promise<void> {
     const entryList = points.filter((x) => !seedKeys.has(x.key));
     const shapeList = shapes.filter((x) => !seedKeys.has(x.key));
     // 2026-12-18 lark（见 SHAPE_PER_SCRIPT）：和这次请求有关的脚本：写字段的函数所在的、看字段时看过的调用栈上的、选中的请求调用栈上的
-    const near = new Set<Script>([...seedScs, ...(sf?.scan ?? [])]);
+    // 看字段是在刷新以前的：那时的脚本换成这个网页里同一份的（2027-01-01），不然有关的也当成无关的
+    const now = (sc: Script): Script => (scripts.includes(sc) ? sc : scripts.find((x) => x.url === sc.url && x.source === sc.source) ?? sc);
+    const near = new Set<Script>([...seedScs, ...(sf?.scan ?? [])].map(now));
     for (const fr of selReq?.frames ?? []) { const at = frameScriptOffset(fr); if (at) near.add(at.sc); }
     const nearShapes = shapeList.filter((x) => !!x.sc && near.has(x.sc));
     const perScript = new Map<Script | undefined, number>();
@@ -459,7 +497,8 @@ export async function startCallRecording(): Promise<void> {
     const allCount = seeds.length + entryList.length + shapeList.length;
     const sent = all.slice(0, CALL_POINTS_MAX);
     // 2026-12-18 lark：和这次请求无关的脚本里的（见 CallRecordPoint.far）：用户正在按键、按鼠标时不停
-    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}), ...(selReq?.target ? { target: selReq.target.n } : {}) };
+    const sealed = !!selReq && selReq.requestId === session.reqSealed;
+    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) && skipsWhenFar(x.point, sealed) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}), ...(selReq?.target ? { target: selReq.target.n } : {}), ...(selReq ? { want: selReq.url } : {}) };
     say(plan.points.length ? '正在 ' + plan.points.length + ' 个函数上下断点…' : watches.length ? '正在浏览器自带的 ' + watchText(watches) + ' 上下断点…' : '正在 WASM 导出函数上下断点…');
     const data = await new Promise<any>((resolve) => {
       callRecReply = resolve;
@@ -489,11 +528,16 @@ export async function startCallRecording(): Promise<void> {
     recKeyTo.clear();
     nativeSeedAsked.clear();
     session.recentValuesKept = null;
-    const now = Date.now();
-    sent.forEach((x, i) => { recPoints.push({ label: x.point.label, kind: x.point.kind, ok: !!armed[i]?.ok, depth: x.depth, key: x.key, armedAt: now, kids: [], unlisted: 0, ...(x.point.url ? { url: x.point.url } : {}) }); recKeyTo.set(x.key, i); });
+    const began = Date.now();
+    sent.forEach((x, i) => { recPoints.push({ label: x.point.label, kind: x.point.kind, ok: !!armed[i]?.ok, depth: x.depth, key: x.key, armedAt: began, kids: [], unlisted: 0, ...(x.point.url ? { url: x.point.url } : {}) }); recKeyTo.set(x.key, i); });
     const seedOk = sent.filter((x, i) => x.point.kind === 'traced' && armed[i]?.ok).length;
     const shapeOk = sent.filter((x, i) => x.point.kind === 'shape' && armed[i]?.ok).length;
     callRec.active = true;
+    callRec.doc = doc;
+    callRec.page = page;
+    callRec.cut = doc !== session.docStartedAt;
+    plannedScripts.clear();
+    for (const sc of list) for (const m of scriptMarks(sc)) plannedScripts.add(m);
     callRec.points = ok - seedOk - shapeOk;
     callRec.shapes = shapeOk;
     callRec.climbed = 0;
@@ -502,14 +546,14 @@ export async function startCallRecording(): Promise<void> {
     callRec.seedField = seedOk && sf ? seedField : '';
     callRec.seedOn = seedOk && selReq ? requestPlace(selReq) : '';
     callRec.scripts = withEntries;
-    callRec.startedAt = now;
+    callRec.startedAt = began;
     callRec.stoppedAt = 0;
     callRec.note = '';
     // 只看选中的脚本和当前请求关联的脚本，不在每一批调用到达时重复计算。
     if (session.activeScript) restoreRecordingDispatch(session.activeScript);
     for (const sc of near) if (sc !== session.activeScript && scripts.includes(sc)) restoreRecordingDispatch(sc);
     // 后台按同样的次序一个个下（同一个函数只有一项）
-    callRec.watching = watchText(watches.filter((_, i) => wArmed[i]?.ok));
+    callRec.watches = watches.filter((_, i) => wArmed[i]?.ok);
     callRec.hooked = watches.filter((_, i) => wArmed[i]?.ok && wArmed[i]?.native === false).map((w) => WATCH_TEXT[w.what]).join('、');
     callRec.wasm = wsOk.length > 3 ? wsOk.length + ' 个 WASM 导出函数' : wsOk.map((x) => x.label).join('、');
     // 2026-12-06 同花顺：起点调用的函数已经在它的闭包里求出来了（找写入位置时）：现在就加进来，第一次请求就记得到它们的返回值
@@ -528,19 +572,22 @@ export async function startCallRecording(): Promise<void> {
       }
     })();
     rtLog('info', '开始记录加密调用：' + (callRec.points ? '在 ' + withEntries + ' 个脚本的 ' + callRec.points + ' 个加密函数上' : '没认出加密函数') + (callRec.shapes ? '；在按代码写法挑出的 ' + callRec.shapes + ' 个函数上（停下时往上找调用它的函数）' : '') + (callRec.wasm ? '；在 ' + callRec.wasm + ' 上' : '')
-      + (callRec.watching ? '；盯着浏览器自带的 ' + callRec.watching + (callRec.hooked ? '（' + callRec.hooked + ' 页面已经换成了自己的函数，盯的是换上去的那个；刷新页面后盯浏览器自带的）' : '') : '')
+      + (callRec.watches.length ? '；盯着浏览器自带的 ' + watchText(callRec.watches) + (callRec.hooked ? '（' + callRec.hooked + ' 页面已经换成了自己的函数，盯的是换上去的那个；刷新页面后盯浏览器自带的）' : '') : '')
       + (seedOk ? '；从写「' + seedField + '」的 ' + seedOk + ' 个函数往里追' : '') + (ok < plan.points.length ? '（另外 ' + (plan.points.length - ok) + ' 个没设上断点）' : '')
       + (allCount > sent.length ? '（共 ' + allCount + ' 个，只记录前 ' + sent.length + ' 个）' : '') + '。让页面再发一次请求，再点新请求里的加密字段');
   } finally {
     callRec.starting = false;
     updateCallRecBar();
+    // 找函数的时候网页换了，新网页的请求已经选中了
+    if (callRec.cut) followPage();
   }
 }
 /** 2026-12-15「在这个页面上重新开始记录」：记录着的先停，后台答复停了（call-record-stopped）以后接着开始，按这个页面加载的脚本重新找函数 */
-let restartRecAt = 0;
-function restartCallRecording(): void {
-  if (!callRec.active) { void startCallRecording(); return; }
+let restartRecAt = 0, restartFollow = false;
+function restartCallRecording(follow = false): void {
+  if (!callRec.active) { void startCallRecording(follow); return; }
   restartRecAt = Date.now();
+  restartFollow = follow;
   stopCallRecording();
 }
 /** 写出哪些脚本这个页面没有加载、所以看不出是谁算的；记录着时给重新开始记录的入口（停着时下面本来就有开始记录的入口） */
@@ -548,7 +595,7 @@ export function goneLines(g: RecGone, verb: string): HTMLElement[] {
   const names = g.urls.slice(0, 3).map(shortUrl).join('、') + (g.urls.length > 3 ? ' 等 ' + g.urls.length + ' 个脚本' : '');
   const out: HTMLElement[] = [whyUnsure('这次请求是记录期间发的，但' + (g.all ? '记录着的 ' + g.n + ' 个函数都在 ' : '记录着的函数里有 ' + g.n + ' 个在 ') + names + ' 里，'
     + '这个页面（刷新或跳转后）没有加载' + (g.urls.length > 1 ? '这些脚本' : '它') + '：' + (g.all ? '它们这次不会被调用，看不出是谁' : '这些函数这次不会被调用，看不出是不是它们') + verb)];
-  if (callRec.active) out.push(actionLink('点这里在这个页面上重新开始记录，再让页面发一次这个请求', '先停止记录，再在这个页面加载的脚本里重新找函数、下断点', restartCallRecording));
+  if (callRec.active) out.push(actionLink('点这里在这个页面上重新开始记录，再让页面发一次这个请求', '先停止记录，再在这个页面加载的脚本里重新找函数、下断点', () => { restartCallRecording(); }));
   return out;
 }
 /** 「加密字段」上面的一行：记录的状态和开关 */
@@ -556,6 +603,7 @@ export function callRecBarEl(): HTMLElement {
   const bar = document.createElement('div');
   bar.className = 'req-rec-bar';
   callRecBar = bar;
+  followPage();
   updateCallRecBar();
   return bar;
 }
@@ -580,19 +628,32 @@ export function updateCallRecBar(): void {
   }
   if (callRec.active) {
     const tracedOk = recPoints.filter((m) => m.kind === 'traced' && m.depth >= 1 && m.ok).length;
-    text.textContent = '正在记录加密调用（' + [callRec.points ? callRec.scripts + ' 个脚本里的 ' + callRec.points + ' 个加密函数' : '', callRec.shapes ? '按代码写法挑出的 ' + callRec.shapes + ' 个函数' + (callRec.climbed ? '，往上找到 ' + callRec.climbed + ' 个调用它们的函数' : '') : '', callRec.wasm, callRec.seeds ? '从写「' + callRec.seedField + '」的 ' + callRec.seeds + ' 个函数往里追' + (tracedOk ? '，已追到 ' + tracedOk + ' 个函数' : '') : ''].filter(Boolean).join('；')
-      + (callRec.watching ? (callRec.points || callRec.seeds || callRec.shapes ? '；' : '') + '盯着浏览器自带的 ' + callRec.watching : '')
+    const still = callRec.watches.filter((w) => !callRec.tooOften.includes(w.what)), dropped = callRec.watches.filter((w) => callRec.tooOften.includes(w.what));
+    const moved = justFollowed() || followTimer > 0;
+    text.textContent = (followTimer ? '网页换过了，正在等它的脚本加载完，再重新找函数。' : moved ? '网页换过了，已经按现在这个网页重新找过函数。' : '') + '正在记录加密调用（' + [callRec.points ? callRec.scripts + ' 个脚本里的 ' + callRec.points + ' 个加密函数' : '', callRec.shapes ? '按代码写法挑出的 ' + callRec.shapes + ' 个函数' + (callRec.climbed ? '，往上找到 ' + callRec.climbed + ' 个调用它们的函数' : '') : '', callRec.wasm, callRec.seeds ? '从写「' + callRec.seedField + '」的 ' + callRec.seeds + ' 个函数往里追' + (tracedOk ? '，已追到 ' + tracedOk + ' 个函数' : '') : ''].filter(Boolean).join('；')
+      + (still.length ? (callRec.points || callRec.seeds || callRec.shapes ? '；' : '') + '盯着浏览器自带的 ' + watchText(still) : '')
       + '），已记录 ' + n + ' 次' + (nativeCalls.length ? '，停在浏览器自带的函数上 ' + nativeCalls.length + ' 次' : '') + '。'
       + (callRec.hooked ? '页面已经把 ' + callRec.hooked + ' 换成了自己的函数：要看是哪段代码调用浏览器自带的那个，记录着的时候刷新页面。' : '')
+      + (dropped.length ? '页面一直在频繁调用浏览器自带的 ' + watchText(dropped) + '，再盯会拖慢页面，已经不盯了：后面是哪段代码调用的记不到。刷新页面会重新盯，刚加载那一会儿的记得到。' : '')
       + '让页面再发一次请求（重新搜索、翻页或刷新页面），再点新请求里的加密字段；返回内容是加密的，点新的那条请求看「返回内容」。'
       // 2026-12-07 93：记录着的时候刷新页面，DevTools 会自己切到「源代码」面板
       + '刷新页面后 DevTools 可能自己切到「源代码」面板：切回 OB-Recover 再点；「源代码」右边栏的「OB-Recover 记录」标签页里也能继续执行、停止记录';
     btn.textContent = '停止记录';
-    btn.addEventListener('click', stopCallRecording);
+    btn.addEventListener('click', () => { clearTimeout(followTimer); followTimer = 0; restartRecAt = 0; stopCallRecording(); });
+    // 换了网页自动重新开始的，还没记到什么以前，原来「记录加密调用」的位置放「重新记录」：照习惯在新网页上点一下那个位置，不会把记录关掉
+    const redo = moved ? document.createElement('button') : null;
+    if (redo) {
+      redo.className = 'req-rec-btn';
+      redo.title = '按现在选中的请求和这个网页加载的脚本再找一遍函数、重新下断点；已经记到的留着';
+      redo.textContent = '重新记录';
+      redo.addEventListener('click', () => { restartCallRecording(); });
+    }
+    const btns = redo ? [btn, redo] : [btn];
     // 页面停着：记录器自己的断点读完会立刻继续，交到面板的暂停都不是它的。写清是谁停的，给「继续执行」
     recBarText = '正在记录加密调用，已记录 ' + n + ' 次' + (nativeCalls.length ? '，停在浏览器自带的函数上 ' + nativeCalls.length + ' 次' : '');
     publishRecState();
-    if (session.rtIsPaused && session.rtPauseInfo) { bar.replaceChildren(text, btn, pauseNotice(session.rtPauseInfo)); return; }
+    bar.replaceChildren(text, ...btns, ...(session.rtIsPaused && session.rtPauseInfo ? [pauseNotice(session.rtPauseInfo)] : []));
+    return;
   } else {
     text.textContent = (n ? '已记录 ' + n + ' 次加密调用。' : '') + (nativeCalls.length ? '停在浏览器自带的函数上 ' + nativeCalls.length + ' 次。' : '') + (callRec.note ? callRec.note : n ? '' : '加密方式、加密位置核对不出来时：点右边开始记录，再让页面发一次请求');
     btn.textContent = n ? '再记录' : '记录加密调用';
@@ -609,10 +670,13 @@ export function publishRecState(): void {
   const pause = session.rtIsPaused && session.rtPauseInfo && (callRec.active || callRec.starting) ? pauseWhyText(session.rtPauseInfo) : null;
   try { recChannel.postMessage({ type: 'ob-rec-state', tabId, active: callRec.active, starting: callRec.starting, text: recBarText, calls: cryptoCalls.length, pause }); } catch { /* 面板正在关 */ }
 }
-/** 没有记录到这次调用时：怎么把解密位置确定下来 */
-export function recordHintLine(): HTMLElement {
+/**
+ * 没有记录到这次调用时：怎么把解密位置确定下来。why：还没解出来的，先写为什么（2026-12-30 邮储：原来只说能确定「经过的是哪几层」，
+ * 看不出记录之后就解得开）
+ */
+export function recordHintLine(why?: string): HTMLElement {
   const again = '让页面再发一次这个请求（重新搜索、翻页或刷新页面），再点新的那条请求';
-  if (!callRec.active) return actionLink('要确定这次返回内容实际经过的是哪几层：点这里开始记录加密、解密调用', '在脚本里认出的加密、解密、摘要、签名函数上记录页面的调用（只读，不改页面）。开始以后' + again, () => { void startCallRecording(); });
+  if (!callRec.active) return actionLink(why ? why + '。要解开：点这里开始记录加密、解密调用，' + again : '要确定这次返回内容实际经过的是哪几层：点这里开始记录加密、解密调用', '在脚本里认出的加密、解密、摘要、签名函数上记录页面的调用（只读，不改页面）。开始以后' + again, () => { void startCallRecording(); });
   const l = provLine('info', '正在记录加密、解密调用：让页面再发一次这个请求，再点新的那条请求');
   l.title = again + '：记录到的那次解密调用的调用栈就是确定的解密位置';
   return l;

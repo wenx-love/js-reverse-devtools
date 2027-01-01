@@ -303,11 +303,19 @@ function byPosition(g: Group, hits: Lit[], spare: Lit[], missing: number[], take
  * 2026-12-25：只由数字算成的式子（0xd76aa400 + 0x78、-0x5 * 0x2 + 0x1a3、x ^ MASK）的值，按 JS 的算法算；有别的东西的 null。
  * 先看右边：长的字符串拼接、变量相加马上就看得出不是。names：只赋过一个大数的变量（掩码），用到了就把 used 设成 true
  */
-function numOf(n: t.Node | null | undefined, names?: { at: Map<string, number | null>; used: boolean }, depth = 0): number | null {
+interface BigNames { at: Map<string, { value: number | null; from: number; to: number }[]>; used: boolean }
+/** 这个位置上叫这个名字的是哪个：声明它的函数里面才算（压缩过的代码里到处都是 a、b、c、d），套着的取最里面的 */
+function bigNameAt(names: BigNames | undefined, n: t.Identifier): number | null {
+  let best: { value: number | null; from: number; to: number } | null = null;
+  const at = n.start ?? -1;
+  for (const x of names?.at.get(n.name) ?? []) if (x.from <= at && at < x.to && (!best || x.from >= best.from)) best = x;
+  return best ? best.value : null;
+}
+function numOf(n: t.Node | null | undefined, names?: BigNames, depth = 0): number | null {
   if (!n || depth > 40) return null;
   if (n.type === 'NumericLiteral') return n.value;
   if (n.type === 'ParenthesizedExpression') return numOf(n.expression, names, depth + 1);
-  if (n.type === 'Identifier') { const v = names?.at.get(n.name); if (typeof v !== 'number') return null; names!.used = true; return v; }
+  if (n.type === 'Identifier') { const v = bigNameAt(names, n); if (v === null) return null; names!.used = true; return v; }
   if (n.type === 'UnaryExpression') {
     if (n.operator !== '-' && n.operator !== '~' && n.operator !== '+') return null;
     const v = numOf(n.argument, names, depth + 1);
@@ -348,7 +356,7 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
   const sines: number[] = [];
   /** 已经并进外层式子里算过的数；从外层看过一遍的字符串拼接 */
   const folded = new Set<t.Node>(), joinedAt = new Set<t.Node>();
-  const names = { at: new Map<string, number | null>(), used: false };
+  const names: BigNames = { at: new Map(), used: false };
   const known = KNOWN();
   const strings: { value: string; start: number; fn: CryptoFinding['fn'] }[] = [];
   const homes = new Map<t.Node, { key: number; fn: CryptoFinding['fn'] }>();
@@ -368,9 +376,12 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
   const beside: { i: number; args: t.Node[] }[] = [];
   const smallVars = new Map<string, number | null>();
   const shiftTables: number[][] = [];
+  /** 被减去的数（… + k[3] - 1044525330，和加上 0xc1bdceee 一样）：按负的算；它自己就是标准值的不动 */
+  const minus = (value: number, p: NodePath): number => (p.parentPath?.isBinaryExpression({ operator: '-' }) && p.parentPath.node.right === p.node && !known.has(value >>> 0) ? -value : value);
   /** 认出来的一个数（node：它整个的写法，含负号、算式） */
-  const addLit = (value: number, node: t.Node, p: NodePath): void => {
+  const addLit = (raw: number, node: t.Node, p: NodePath): void => {
     if (node.start == null) return;
+    const value = minus(raw, p);
     const { key, fn } = fnOf(p);
     lits.push({ value: value >>> 0, start: node.start, node, fnKey: key, fn });
     const i = MD5_T.indexOf(value >>> 0), up = p.parentPath;
@@ -384,7 +395,10 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
       if (!init || !t.isIdentifier(id)) return;
       const v = numOf(init);
       if (v === null || !Number.isInteger(v)) return;
-      if (Math.abs(v) >= 0x10000) names.at.set(id.name, (names.at.get(id.name) ?? v) === v ? v : null);
+      if (Math.abs(v) >= 0x10000) {
+        const { fn } = fnOf(p), from = fn?.start ?? -Infinity, l = names.at.get(id.name) ?? [], had = l.find((x) => x.from === from);
+        if (had) { if (had.value !== v) had.value = null; } else { l.push({ value: v, from, to: fn?.end ?? Infinity }); names.at.set(id.name, l); }
+      }
       if (isShift(v)) smallVars.set(id.name, (smallVars.get(id.name) ?? v) === v ? v : null);
     },
     BinaryExpression(p: NodePath<t.BinaryExpression>) {
@@ -407,7 +421,7 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
       const inside: t.Node[] = [];
       const collect = (x: any): void => { inside.push(x); for (const c of [x.left, x.right, x.argument, x.expression]) if (c) collect(c); };
       collect(top.node);
-      const std = known.has(v >>> 0), whole = Number.isInteger(v) && v >= -0x80000000 && v <= 0xffffffff, parts = inside.some((x) => t.isNumericLiteral(x) && known.has(x.value >>> 0));
+      const std = known.has(minus(v, top) >>> 0), whole = Number.isInteger(v) && v >= -0x80000000 && v <= 0xffffffff, parts = inside.some((x) => t.isNumericLiteral(x) && known.has(x.value >>> 0));
       if (!whole || (Math.abs(v) < 0x10000 && !std)) {
         // 全是数字、算出来是个小数（循环左移的 5 写成 -0x44f + -0x1a9 + …）：里面的一段段不是常量，不要再各看一遍
         if (!names.used && !parts) for (const x of inside) folded.add(x);
@@ -427,7 +441,7 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
       if (folded.has(p.node)) return;
       // 小的数既不是哪一组的标准值，也不当改过的常量
       const v = p.node.value;
-      if (v < 0x10000 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: '-' })) return;
+      if (v < 0x10000 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: '-' }) && !known.has(minus(v, p) >>> 0)) return;
       const iv = intValue(p);
       if (!iv) {
         const w = wideValue(p);
@@ -550,8 +564,9 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
     for (const tb of TABLES) {
       if (a.values.length < tb.values.length) continue;
       let same = 0;
-      const modified: CryptoFinding['modified'] = [];
-      tb.values.forEach((v, i) => { const x = a.values[i]; if (x === null) return; if ((x >>> 0) === v) same++; else modified.push({ expected: v, found: x >>> 0, start: a.start }); });
+      const modified: CryptoFinding['modified'] = [], bytes = tb.values.every((v) => v < 256);
+      // 字节写成有符号的（-43 就是 0xd5）
+      tb.values.forEach((v, i) => { const n = a.values[i]; if (n === null) return; const x = bytes && n < 0 && n >= -128 ? n + 256 : n; if ((x >>> 0) === v) same++; else modified.push({ expected: v, found: x >>> 0, start: a.start }); });
       if (same < tb.values.length / 2) continue;
       out.push({ algo: tb.algo, part: tb.part + '（' + tb.values.length + ' 项）', status: modified.length ? 'modified' : 'standard', matched: same, total: tb.values.length, modified: modified.slice(0, 8), fn: a.fn, anchor: a.start, ...(a.usedIn.length ? { usedIn: a.usedIn } : {}) });
     }
@@ -624,7 +639,7 @@ export function aesBoxes(ast: File): string[] {
     if (!out.includes(h)) out.push(h);
   };
   traverseLight(ast, {
-    ArrayExpression(p: NodePath<t.ArrayExpression>) { const e = p.node.elements; if (e.length === 256) add(e.map((x) => numOf(x) ?? -1)); },
+    ArrayExpression(p: NodePath<t.ArrayExpression>) { const e = p.node.elements; if (e.length !== 256) return; const v = e.map((x) => numOf(x) ?? NaN); add(v.every((x) => x >= -128 && x < 128) ? v.map((x) => x & 255) : v); },
     StringLiteral(p: NodePath<t.StringLiteral>) { const v = p.node.value; if (v.length === 512 && /^[0-9a-f]+$/i.test(v)) add((v.match(/../g) ?? []).map((x) => parseInt(x, 16))); },
   });
   return out;

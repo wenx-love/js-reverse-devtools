@@ -19,7 +19,7 @@ import type { File } from '@babel/types';
 // 仅类型引用：core 不依赖扩展运行时代码
 import type { DecoderCapture, RuntimeValue } from './capture-types.js';
 import type { CdpPosition } from './capture-plan.js';
-import { parseCode } from './parser.js';
+import { scriptTree, type ScriptTree } from './script-tree.js';
 import { findCallPathsAt, findFunctionPathsByEntry, resolveFunctionName } from './ast-locate.js';
 import { analyzeFunctionFeatures, type FunctionFeatures, type FunctionFeature } from './function-features.js';
 import { checkArg, checkArgValues, fmtValue, helperReportFor, MAX_HELPER_DEPTH, outerMutableReadsFor, replacementOf, type HelperReport } from './replacement-safety.js';
@@ -127,7 +127,6 @@ export interface ValidationReport {
 
 const DEFAULT_MIN_OBSERVATIONS = 2;
 const SAMPLE_LIMIT = 5;
-const CACHE_MAX = 16;
 
 export function groupKey(c: Pick<DecoderCapture, 'scriptId' | 'functionLocation' | 'functionName' | 'arguments'>): string {
   return [c.scriptId, c.functionLocation.lineNumber, c.functionLocation.columnNumber, c.functionName, JSON.stringify(c.arguments)].join('|');
@@ -169,7 +168,7 @@ function findReturnProblem(success: DecoderCapture[]): ValidationReason | null {
   return null;
 }
 
-// ── 脚本分析缓存（解析和静态特征都比较贵，按脚本内容缓存）──
+// ── 函数的静态特征（比较贵，跟着语法树缓存，见 script-tree.ts）──
 
 export interface FunctionInfo {
   found: 'found' | 'not-found' | 'ambiguous';
@@ -177,68 +176,19 @@ export interface FunctionInfo {
   features: FunctionFeatures | null;
 }
 
-interface ScriptAnalysis {
-  ast: File | null;
-  error?: string;
-  fns: Map<string, FunctionInfo>;
-}
-
-const analysisCache = new Map<string, ScriptAnalysis>();
-// 同一脚本反复验证时（面板捕获期间每秒刷新），避免每次都对整份源码重新计算哈希：源码字符串相同就直接复用上次的键
-const keyMemo = new Map<string, { source: string; key: string }>();
-
-function hashString(s: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) {
-    h ^= s.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16);
-}
-
-function analysisOf(script: ValidationScript): ScriptAnalysis {
-  let memo = keyMemo.get(script.scriptId);
-  if (!memo || memo.source !== script.source) {
-    if (keyMemo.size >= CACHE_MAX * 2) {
-      const oldestKey = keyMemo.keys().next().value;
-      if (oldestKey !== undefined) keyMemo.delete(oldestKey);
-    }
-    memo = { source: script.source, key: script.scriptId + ':' + script.source.length + ':' + hashString(script.source) };
-    keyMemo.set(script.scriptId, memo);
-  } else {
-    // 2026-12-06 nhsa：内容相同、但不是同一个字符串（Worker 里每条消息收到的是新复制的一份源码）时，上面的比较每次都从头比到尾
-    // （3.4 MB 一次约 2 毫秒，验证 6 万个解码值就是 117 秒）。记下这一份：同一条消息里后面的比较只看是不是同一个字符串
-    memo.source = script.source;
-  }
-  const key = memo.key;
-  const cached = analysisCache.get(key);
-  if (cached) return cached;
-  let ast: File | null = null;
-  let error: string | undefined;
-  try {
-    ast = parseCode(script.source);
-  } catch (e: any) {
-    error = e && e.message ? e.message : String(e);
-  }
-  const a: ScriptAnalysis = { ast, error, fns: new Map() };
-  if (analysisCache.size >= CACHE_MAX) {
-    const oldest = analysisCache.keys().next().value;
-    if (oldest !== undefined) analysisCache.delete(oldest);
-  }
-  analysisCache.set(key, a);
-  return a;
-}
+const fnsOf = new WeakMap<ScriptTree, Map<string, FunctionInfo>>();
 
 /** 供 dry-run 复用同一份解析结果；调用方不得修改返回的 AST */
 export function getScriptAst(script: ValidationScript): { ast: File | null; error?: string } {
-  const a = analysisOf(script);
-  return { ast: a.ast, error: a.error };
+  return scriptTree(script.source);
 }
 
 export function getFunctionInfo(script: ValidationScript, entry: CdpPosition): FunctionInfo {
-  const a = analysisOf(script);
+  const a = scriptTree(script.source);
+  let fns = fnsOf.get(a);
+  if (!fns) { fns = new Map(); fnsOf.set(a, fns); }
   const k = entry.lineNumber + ':' + entry.columnNumber;
-  const cached = a.fns.get(k);
+  const cached = fns.get(k);
   if (cached) return cached;
   let info: FunctionInfo;
   if (!a.ast) {
@@ -250,7 +200,7 @@ export function getFunctionInfo(script: ValidationScript, entry: CdpPosition): F
     // I2 第 3 条：可证明的私有取值缓存写入由阻塞降为备注（src/core/private-cache.ts）
     else info = { found: 'found', name: resolveFunctionName(hits[0]), features: applyPrivateCache(hits[0], analyzeFunctionFeatures(hits[0])) };
   }
-  a.fns.set(k, info);
+  fns.set(k, info);
   return info;
 }
 

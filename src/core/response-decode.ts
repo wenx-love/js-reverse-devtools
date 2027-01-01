@@ -12,6 +12,7 @@ import { traverse } from './transforms/_common.js';
 import { guessByShape, publishedNames } from './crypto-detect.js';
 import { base64Canonical } from './algo-kit.js';
 import { randomWords } from './request-secrets.js';
+import { keyTextOf, splitKeyOf, type KeyField } from './key-text.js';
 
 export interface EncodedField {
   /** JSON 里的路径（a.b、list[0]）；整个返回内容是 (正文) */
@@ -26,6 +27,8 @@ export interface PayloadInfo {
   kind: 'json' | 'encoded' | 'text' | 'empty';
   /** 看起来加密或编码过的部分：kind 为 encoded 时是整段，json 时是其中的字符串字段 */
   encoded: EncodedField[];
+  /** 是一把密钥（公钥、私钥）的部分：看着也像密文，但不用解，不放进 encoded（key-text.ts）。没有就不带 */
+  keys?: KeyField[];
 }
 
 const WHOLE = '(正文)';
@@ -61,20 +64,33 @@ export function classifyPayload(text: string): PayloadInfo {
   if (s.startsWith('{') || s.startsWith('[')) {
     try {
       const json = JSON.parse(s);
-      const encoded: EncodedField[] = [];
+      const encoded: EncodedField[] = [], keys: KeyField[] = [];
       const walk = (v: unknown, path: string, depth: number) => {
         if (depth > 6 || encoded.length >= 20) return;
-        if (typeof v === 'string') { if (looksEncoded(v)) encoded.push({ path: path || WHOLE, value: v, guess: guessByShape(v) ?? '编码过的数据' }); return; }
+        if (typeof v === 'string') {
+          const key = keys.length < 20 ? keyTextOf(v) : null;
+          if (key) { keys.push({ ...key, path: path || WHOLE }); return; }
+          if (looksEncoded(v)) encoded.push({ path: path || WHOLE, value: v, guess: guessByShape(v) ?? '编码过的数据' });
+          return;
+        }
         if (Array.isArray(v)) { v.slice(0, 50).forEach((x, i) => walk(x, path + '[' + i + ']', depth + 1)); return; }
-        if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, path ? path + '.' + k : k, depth + 1);
+        if (!v || typeof v !== 'object') return;
+        // 模和指数分开写的公钥：模单独看就是一段够长的 Base64、十六进制
+        const split = splitKeyOf(v as Record<string, unknown>);
+        for (const [k, x] of Object.entries(v)) {
+          const at = path ? path + '.' + k : k;
+          if (split?.name === k) keys.push({ ...split.key, path: at }); else walk(x, at, depth + 1);
+        }
       };
       walk(json, '', 0);
       // 长的在前（多半是业务数据）
       encoded.sort((a, b) => b.value.length - a.value.length);
-      return { kind: 'json', encoded };
+      return { kind: 'json', encoded, ...(keys.length ? { keys } : {}) };
     } catch { /* 不是 JSON */ }
   }
   const unq = s.length > 1 && s.startsWith('"') && s.endsWith('"') ? s.slice(1, -1) : s;
+  const key = keyTextOf(unq);
+  if (key) return { kind: 'text', encoded: [], keys: [{ ...key, path: WHOLE }] };
   if (looksEncoded(unq)) return { kind: 'encoded', encoded: [{ path: WHOLE, value: unq, guess: guessByShape(unq) ?? '编码过的数据' }] };
   return { kind: 'text', encoded: [] };
 }

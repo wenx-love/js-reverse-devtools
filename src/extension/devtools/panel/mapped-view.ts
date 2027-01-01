@@ -8,7 +8,8 @@ import { btnMapped, codeMapped, codeOriginal, codeRecovered, mappedBox, mappedFi
 import { shortUrl } from './text.js';
 import { setStatus } from './log.js';
 import { session } from './session.js';
-import { clearSearch, doSearch, renderCodeWithLineNumbers, rowOrigin, searchStates } from './code-panes.js';
+import { renderCodeWithLineNumbers } from './code-panes.js';
+import { clearSearch, rowOrigin, searchAgain, searchStates } from './pane-search.js';
 import { applyPauseMark, isPauseScript } from './pause-rows.js';
 import { flashRow, revealOffset } from './jump.js';
 import { turnToPane } from './locate.js';
@@ -114,7 +115,7 @@ function moveSearch(pre: HTMLPreElement): void {
   if (st.pre === pre) return;
   clearSearch('recovered');
   st.pre = pre;
-  if (st.input.value && st.input.closest('.code-panel')?.classList.contains('searching')) doSearch('recovered', false);
+  searchAgain(pre);
 }
 
 function paintButton(sc: Script | null): void {

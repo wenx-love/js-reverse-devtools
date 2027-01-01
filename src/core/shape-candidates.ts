@@ -15,6 +15,8 @@
 import type { File } from '@babel/types';
 import { traverseLight } from './quick-walk.js';
 import { fnName } from './crypto-detect.js';
+import { deadBranches, inSpans } from './dead-branches.js';
+import { plainFunctions } from './plain-functions.js';
 
 export interface ShapeCandidate {
   /** 显示用：函数 h（循环里有异或、名字藏起来的调用） */
@@ -139,42 +141,44 @@ function whyOf(f: Tally): string {
 
 /** 脚本里按写法挑出的做计算的函数，分数高的在前，最多 max 个 */
 export function shapeCandidates(ast: File, max = SHAPE_PER_SCRIPT): ShapeCandidate[] {
-  const out: (ShapeCandidate & { size: number })[] = [];
+  const out: (ShapeCandidate & { size: number; node: any })[] = [];
   const stack: Tally[] = [];
+  // 2026-12-30：混淆器抄来塞在死分支里的代码（别处的 MD5、Base64）不算在这个函数头上
+  const dead = deadBranches(ast), off = (p: any): boolean => dead.length > 0 && inSpans(dead, p.node.start);
   const top = (): Tally | undefined => stack[stack.length - 1];
   traverseLight(ast, {
     Function: {
       enter(p: any) {
         const f = p.node;
-        if (f.start == null || f.end == null || f.body?.start == null) { stack.push({ start: -1, end: -1, bodyStart: -1, name: '', bit: 0, xor: 0, imul: 0, chr: 0, radix: 0, enc: 0, loop: 0, hidden: 0 }); return; }
+        if (f.start == null || f.end == null || f.body?.start == null || off(p)) { stack.push({ start: -1, end: -1, bodyStart: -1, name: '', bit: 0, xor: 0, imul: 0, chr: 0, radix: 0, enc: 0, loop: 0, hidden: 0 }); return; }
         // 传给 map / forEach / reduce / replace… 的回调：逐个处理，当成循环
         const pp = p.parentPath;
         const callback = !!pp?.isCallExpression?.() && pp.node.arguments.includes(f) && ITER.has(callName(pp.node.callee));
         stack.push({ start: f.start, end: f.end, bodyStart: f.body.start, name: fnName(p), bit: 0, xor: 0, imul: 0, chr: 0, radix: 0, enc: 0, loop: callback ? 1 : 0, hidden: 0 });
       },
-      exit() {
+      exit(p: any) {
         const f = stack.pop();
         if (!f || f.start < 0) return;
         const score = scoreOf(f);
-        if (score > 0) out.push({ label: '函数 ' + (f.name || '(匿名函数)') + '（' + whyOf(f) + '）', start: f.start, end: f.end, bodyStart: f.bodyStart, score, size: f.end - f.start });
+        if (score > 0) out.push({ label: '函数 ' + (f.name || '(匿名函数)') + '（' + whyOf(f) + '）', start: f.start, end: f.end, bodyStart: f.bodyStart, score, size: f.end - f.start, node: p.node });
       },
     },
     BinaryExpression(p: any) {
       const f = top();
-      if (!f || !BIT_BIN.has(p.node.operator) || (p.node.operator === '&' && flagAnd(p))) return;
+      if (!f || !BIT_BIN.has(p.node.operator) || (p.node.operator === '&' && flagAnd(p)) || off(p)) return;
       f.bit++;
       if (p.node.operator === '^') f.xor++;
     },
     AssignmentExpression(p: any) {
       const f = top();
-      if (!f || !BIT_ASG.has(p.node.operator) || flagAssign(p.node)) return;
+      if (!f || !BIT_ASG.has(p.node.operator) || flagAssign(p.node) || off(p)) return;
       f.bit++;
       if (p.node.operator === '^=') f.xor++;
     },
-    UnaryExpression(p: any) { const f = top(); if (f && p.node.operator === '~' && !idiomNot(p)) f.bit++; },
+    UnaryExpression(p: any) { const f = top(); if (f && p.node.operator === '~' && !idiomNot(p) && !off(p)) f.bit++; },
     CallExpression(p: any) {
       const f = top();
-      if (!f) return;
+      if (!f || off(p)) return;
       const callee = p.node.callee;
       const n = callName(callee);
       if (hiddenCall(callee)) f.hidden++;
@@ -185,9 +189,12 @@ export function shapeCandidates(ast: File, max = SHAPE_PER_SCRIPT): ShapeCandida
       else if (ENC.has(n)) f.enc++;
       else if (n === 'toString' && p.node.arguments.length === 1 && p.node.arguments[0].type === 'NumericLiteral' && RADIX.has(p.node.arguments[0].value)) f.radix++;
     },
-    'ForStatement|WhileStatement|DoWhileStatement|ForInStatement|ForOfStatement'() { const f = top(); if (f) f.loop++; },
+    'ForStatement|WhileStatement|DoWhileStatement|ForInStatement|ForOfStatement'(p: any) { const f = top(); if (f && !off(p)) f.loop++; },
   } as any);
+  // 2026-12-30：混淆器自己的字符串解码里也有循环、异或（Base64、RC4），解的是代码里的字符串，不是请求里的值（见 plain-functions.ts）
+  const plain = out.length ? plainFunctions(ast) : null;
+  const list = plain?.size ? out.filter((c) => !plain.has(c.node)) : out;
   // 分数相同的，小的在前（按块、按轮的内部函数常常也挑得出来，外面那一层更大）
-  out.sort((a, b) => b.score - a.score || a.size - b.size || a.start - b.start);
-  return out.slice(0, max).map(({ size: _size, ...c }) => c);
+  list.sort((a, b) => b.score - a.score || a.size - b.size || a.start - b.start);
+  return list.slice(0, max).map(({ size: _size, node: _node, ...c }) => c);
 }

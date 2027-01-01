@@ -26,31 +26,11 @@ import { session } from './session.js';
 import { discoveredScripts, scripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
 import { provEvidence, provHead, provLine } from './detail-lines.js';
-import { localJob, localTry } from './local-worker.js';
+import { localJob, localShared, localTry } from './local-worker.js';
 import { restoredPosOf } from './selection.js';
 import { codeKey, liveScriptId } from './decrypt-sites.js';
-import { viewEvidenceCheck, viewPrefetchFailed } from './view-workers.js';
-import { cryptoVectorsBy, cryptoVectorsFor, cvKey, ensureRestoredViews, viewInFlight } from './restored-view.js';
+import { cryptoVectorsBy, cryptoVectorsFor, cvKey } from './restored-view.js';
 import { callRec, cryptoCalls, requestValuesKept } from './recording-store.js';
-
-/**
- * 打开一个有加密字段的请求时：调用栈上已经有解码值的脚本，还原视图先在后台生成起来，点字段时就不用等或者少等（与字段溯源看的是同样几个脚本）。
- * 没有解码值的脚本不在这里生成：点字段时先在原文上看一遍（viewNeed），多数用不着还原视图。
- * 2026-12-06 chng：原来把调用栈上的脚本全生成一遍，2.4 MB 的打包文件一个就要 40 秒，里面既没有那个字段名、还原视图也变不出来
- */
-export function prefetchStackViews(r: NetworkRequestInfo): void {
-  const seen = new Set<Script>();
-  for (const fr of r.frames) {
-    const at = frameScriptOffset(fr);
-    if (at) seen.add(at.sc);
-    if (seen.size >= PROV_SCRIPT_MAX) break;
-  }
-  const evidence = viewEvidenceCheck();
-  const todo = [...seen].filter((sc) => typeof sc.recovered !== 'string' && !viewPrefetchFailed.has(sc) && !viewInFlight.has(sc) && !!evidence(sc));
-  if (!todo.length) return;
-  rtLog('info', '这个请求有加密字段：先在后台生成调用栈上 ' + todo.length + ' 个有解码值的脚本的还原视图（点字段时不用再等）');
-  ensureRestoredViews(todo);
-}
 
 // ── 2026-12-02 路线第 2 项（docs/ROADMAP.md）：字段溯源 ──
 // 点请求里的一个字段：①同一接口记录到的值按形状分组（两种长度时可能有不止一条写入路径）；②断点时哪个变量的值就是它；
@@ -242,14 +222,24 @@ export function definesWanted(sc: Script, wanted: WantedTarget[]): boolean {
   // 88077: function (n, t, r) {、88077: (n, t, r) => {、88077(n, t, r) {、"abc1": function
   return new RegExp('(?:^|[,{\\s])["\']?(?:' + ids.join('|') + ')["\']?\\s*(?::\\s*(?:function\\b|\\(|[A-Za-z_$][\\w$]*\\s*=>)|\\([\\w$,\\s]*\\)\\s*\\{)').test(sc.source);
 }
-function capturedDocuments(): Promise<{ docs: PageDoc[]; missing: string[] }> {
+/** 正在读的那一次（打开请求时先读，点字段时接着等它，不读两遍）；换了页面就不算 */
+let docsReading: { load: string; got: Promise<{ docs: PageDoc[]; missing: string[] }> } | null = null;
+export function capturedDocuments(): Promise<{ docs: PageDoc[]; missing: string[] }> {
   if (session.pageDocsKept) return Promise.resolve(session.pageDocsKept);
+  const load = session.pageLoadId;
+  if (docsReading?.load === load) return docsReading.got;
+  const mine = { load, got: readDocuments(load) };
+  docsReading = mine;
+  void mine.got.then(() => { if (docsReading === mine) docsReading = null; });
+  return mine.got;
+}
+function readDocuments(load: string): Promise<{ docs: PageDoc[]; missing: string[] }> {
   return new Promise((resolve) => {
     const docs: PageDoc[] = [];
     const missing: string[] = [];
     let done = false;
     // 读到了的留着：同一次页面加载里文档的原文不变（页面刷新、跳转时清掉）
-    const finish = (): void => { if (!done) { done = true; const got = { docs, missing }; if (docs.length) session.pageDocsKept = got; resolve(got); } };
+    const finish = (): void => { if (!done) { done = true; const got = { docs, missing }; if (docs.length && load === session.pageLoadId) session.pageDocsKept = got; resolve(got); } };
     setTimeout(finish, 6000);
     try {
       const iw: any = inspectedWindow;
@@ -325,11 +315,11 @@ export const cryptoBy = new Map<string, CryptoResult>();
 export function modifiedFindings(): CryptoFinding[][] {
   return [...cryptoBy.values()].map((c) => c.findings.filter(isChanged)).filter((x) => x.length);
 }
-export async function cryptoOf(sc: Script, restored: boolean, code: string): Promise<CryptoResult | null> {
+export async function cryptoOf(sc: Script, restored: boolean, code: string, early = false): Promise<CryptoResult | null> {
   const key = codeKey(sc, restored, code);
   let got = cryptoBy.get(key) ?? null;
   if (!got) {
-    got = await localTry<CryptoResult>({ job: 'crypto', code }, 'field', '加密方式核对：分析 ' + shortUrl(sc.url) + ' 出错');
+    got = await localShared<CryptoResult>('crypto:' + key, 'field', '加密方式核对：分析 ' + shortUrl(sc.url) + ' 出错', early, () => ({ job: 'crypto', code }));
     if (got) { if (cryptoBy.size >= 24) cryptoBy.delete(cryptoBy.keys().next().value as string); cryptoBy.set(key, got); }
   }
   return got;

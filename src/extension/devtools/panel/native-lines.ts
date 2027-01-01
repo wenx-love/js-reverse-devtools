@@ -16,8 +16,9 @@ import { ONE_SCRIPT_MAX, type RecPoint, cryptoCalls, mixedUp, nestedIn, recPoint
 import { riverRound } from './rounds.js';
 import { cryptoOf, frameScriptOffset } from './field-origin.js';
 import { cookieLifeText, cookieSetBy } from './requests.js';
-import { type StackMark, WATCH_TEXT, frameShown, holderBeyond, hookedAs, matchCookie, matchHeader, matchQuery, nativeFrameText, outermostHolder, sameParam, stackFrames, vmBelow, vmText } from './native-calls.js';
+import { type StackMark, WATCH_TEXT, frameShown, holderBeyond, hookedAs, matchCookie, matchHeader, matchQuery, nativeFrameText, outermostHolder, packedScripts, sameParam, stackFrames, vmBelow, vmText } from './native-calls.js';
 import { callFrameRow, jumpToFunction, nativeFrameRow } from './code-links.js';
+import { takeCachedViews } from './restored-view.js';
 import { riverMarkers } from './round-section.js';
 
 /**
@@ -142,6 +143,9 @@ export async function callStackRows(c: CallRecordRow, marks: { what: string; ver
   const out: HTMLElement[] = [];
   const first = c.frames[0];
   if (!first) return { rows: out, place: null };
+  // 压成一行的脚本，右栏有现成的（刷新页面之前生成过的）先换上：下面每一层写还原后的行。本来就分行的照旧写原文的行号（和「源代码」面板一样），点了才换
+  await takeCachedViews(packedScripts(c.frames.slice(0, 16)));
+  if (!alive()) return null;
   if (at) {
     out.push(provHead('info', at.title, '', { hint: '点一行在代码里定位' }));
     const mark = at.index > 0 ? frameShown(c.frames, at.index) : at.index;

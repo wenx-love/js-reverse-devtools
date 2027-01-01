@@ -21,7 +21,9 @@
  */
 import type { CallRecordPlan, CallRecordPoint, CallRecordRow, CallRecordValue, CallRecordLong, CallRecordFind, CallRecordFrame, CallRecordFound, CallRecordWatch, CallRecordHooked, CallRecordClimbed } from './types.js';
 import { longText, sameLong } from '../../core/long-text.js';
-import { wasmBreakpoints, wasmModuleName, wasmFrameUrl, wasmParams, wasmStackTop, wasmMemory, wasmPauseAt, noHits, isWasmFrame, WasmLeftovers, WASM_RUNTIME, type WasmModuleFuncs } from './wasm-frames.js';
+import { asCondition, CHECK_WINDOW_MS, ConditionChecks } from './condition-checks.js';
+import { madeFrom, NEAR_MS, OFTEN_MS, SelfCalls, YOUNG_MS, type Due } from './self-calls.js';
+import { wasmBreakpoints, wasmModuleName, wasmFrameUrl, wasmParams, wasmStackTop, wasmMemory, wasmPauseAt, noHits, isWasmFrame, onlyIn, pageOrigin, WasmLeftovers, WASM_RUNTIME, type WasmModuleFuncs } from './wasm-frames.js';
 
 /**
  * 在页面里只读执行（this 是 WASM 模块的 WebAssembly.Memory）：从 start 起扫 len 个字节，连续的可见字符（不含空格）拆成像密钥的片段
@@ -67,14 +69,14 @@ const MEM_EVERY_MS = 1000;
 const MEM_CHUNK = 4 * 1024 * 1024;
 /** 一个模块一共最多发几个片段 */
 const MEM_PER_MODULE = 30000;
-import { assignedAt, asyncOnly, bareArrow, callArgsAt, codeFrom, calledOnce, comesBack, firstPlace, functionAt, lineStarts, mayAssign, movedTo, ownArguments, ownReturns, paramNames, paramsOf, pickReturns, placeAt, returnsFrom, sameFunction, scriptOffset, suspends, type OwnReturns, type ScriptText } from './call-site.js';
+import { assignedAt, asyncOnly, bareArrow, callArgsAt, codeFrom, calledOnce, comesBack, directCall, firstPlace, functionAt, lineStarts, mayAssign, movedTo, ownArguments, ownReturns, paramNames, paramsOf, passesOn, pickReturns, placeAt, returnsFrom, sameFunction, scriptOffset, staysSame, suspends, type OwnReturns, type ScriptText } from './call-site.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
 export interface CallRecorderHooks {
   emit(ev: { kind: 'call-record-rows'; rows: CallRecordRow[] } | { kind: 'call-record-stopped'; reason: string; total: number }
     | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
-    | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] }): void;
+    | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] } | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] }): void;
   /** 继续运行（resumed 事件不交给面板）。stop：要放行的是哪一次（暂停参数里的 obStop）；那一次已经不在了的不发，报错（见 cdp-client 的 stopNow） */
   quiet(method: 'Debugger.resume', stop?: number): Promise<void>;
   log(level: 'info' | 'warn', message: string): void;
@@ -84,6 +86,10 @@ export interface CallRecorderHooks {
   script?(scriptId: string): { source: string | null; startLine: number; startColumn: number; hash?: string; url?: string; from?: { scriptId: string; lineNumber: number; columnNumber: number } } | null;
   /** 2026-12-16：现在这份文档里，这个地址的脚本（写在网页里的几段共用网页的地址），给编号 */
   scriptsAt?(url: string): string[];
+  /** 用户是不是刚在页面上点过、按过键（五秒内；主页面的，点在 iframe 里的也算） */
+  acting?(): Promise<boolean>;
+  /** 插件自己的只读调用（面板在页面里试解密函数）发出去了、还没返回：这时下不了断点（见 call-gate.ts） */
+  calling?(): boolean;
   /** 2026-12-26：在 Worker 里。没有 Page 域，「新文档的第一句」由 recorder-group.ts 让新建的 Worker 停在它的第一句代替 */
   worker?: boolean;
 }
@@ -97,13 +103,15 @@ const WORKER_FIRST = 'worker';
  * 有地址的模块按地址下：刷新页面后 V8 在新加载的同一个模块里重新放上
  */
 /** sid、col：下在哪个 WASM 脚本的哪个字节位置（刷新后调试器报不出这个断点的编号时按位置认，见 wasm-frames.ts 的 WasmLeftovers） */
-interface WasmBp { fn: number; role: 'entry' | 'exit' | 'both'; byUrl: boolean; sid: string; col: number }
+interface WasmBp { fn: number; role: 'entry' | 'exit' | 'both'; /** 按地址下的（没有的按脚本编号） */ url?: string; sid: string; col: number; /** 条件里写的是哪一份网页（见 wasmOrigin） */ here?: number | null }
 /** 最多记录几个 WASM 导出函数（名字像签名、加解密的排在前面）：大的模块导出几百个函数，一个个下断点要好几秒 */
 const WASM_FNS_MAX = 160;
+/** 数停了几轮、判断了几次条件的时候，WASM 导出函数是这个数减第几个（盯着的浏览器自带函数是 -1 减第几个） */
+const WASM_KEY = -1000;
 const WASM_SIGNER = /sign|encrypt|decrypt|crypt|hash|md5|sha|hmac|aes|sm[234]|token|encode|digest|nonce|cipher|key/i;
 interface WasmFnRec { key: string; label: string; name: string; url: string; params: number; results: number; recent: number[]; muted: boolean }
 
-interface Bp { point: number; role: 'entry' | 'return'; byUrl: boolean; /** 要停在哪里 */ at?: { lineNumber: number; columnNumber: number }; /** 下断点时给的是前一个字符（见 Late） */ early?: boolean; /** 下的时候放对了地方的那几份（脚本编号）；按编号下的就是那一份 */ in?: string[]; /** 停错了几次（见 wrongStop） */ wrong?: number; /** 撤掉又下回来时，有一份里没放对：以后加载的里面也说不准（见 putEntry） */ stray?: boolean; /** 只认一模一样的位置（见 setAt） */ exact?: boolean; /** 按地址下的：下的时候已经加载了的那几份脚本（编号） */ old?: string[]; /** 按地址下的入口：在哪几份脚本里停对过 */ right?: Set<string>; /** 往上找到的调用者多下的返回处（见 pickReturns 的 extra、moreReturns）：用不上的只撤它们（见 spare） */ extra?: boolean; /** 撤掉了、过一会儿还要下回来（见 entryOff） */ off?: boolean; /** 和别的点合用一个断点：它的编号（见 usesOf） */ via?: string }
+interface Bp { point: number; role: 'entry' | 'return'; byUrl: boolean; /** 现在不带条件（见 swap） */ loud?: boolean; /** 要停在哪里 */ at?: { lineNumber: number; columnNumber: number }; /** 下断点时给的是前一个字符（见 Late） */ early?: boolean; /** 下的时候放对了地方的那几份（脚本编号）；按编号下的就是那一份 */ in?: string[]; /** 停错了几次（见 wrongStop） */ wrong?: number; /** 撤掉又下回来时，有一份里没放对：以后加载的里面也说不准（见 putEntry） */ stray?: boolean; /** 只认一模一样的位置（见 setAt） */ exact?: boolean; /** 按地址下的：下的时候已经加载了的那几份脚本（编号） */ old?: string[]; /** 按地址下的入口：在哪几份脚本里停对过 */ right?: Set<string>; /** 往上找到的调用者多下的返回处（见 pickReturns 的 extra、moreReturns）：用不上的只撤它们（见 spare） */ extra?: boolean; /** 撤掉了、过一会儿还要下回来（见 entryOff） */ off?: boolean; /** 和别的点合用一个断点：它的编号（见 usesOf） */ via?: string }
 /** 一帧的局部变量里记下的：现成的值，或者要读的对象（objects 里第几个） */
 type LocalSlot = CallRecordValue[] | { obj: number; name: string; frame: number; pos: { at?: number } };
 /** 要读的一个页面对象（CDP 的 RemoteObject 里用到的两项） */
@@ -152,6 +160,8 @@ const capReturns = (locs: any[]): any[] => { const r = locs.filter((l) => l?.typ
 const placeKey = (l: any): string => (l?.scriptId ?? '') + ':' + (l?.lineNumber ?? 0) + ':' + (l?.columnNumber ?? 0);
 const placeOf = (l: any): { scriptId: string; lineNumber: number; columnNumber: number } => ({ scriptId: String(l?.scriptId ?? ''), lineNumber: Number(l?.lineNumber ?? 0), columnNumber: Number(l?.columnNumber ?? 0) });
 const samePlace = (a: any, b: any): boolean => a?.lineNumber === b?.lineNumber && (a?.columnNumber ?? 0) === (b?.columnNumber ?? 0);
+/** a 在 b 前面（同一份脚本里的位置） */
+const earlier = (a: any, b: any): boolean => a?.lineNumber < b?.lineNumber || (a?.lineNumber === b?.lineNumber && (a?.columnNumber ?? 0) < (b?.columnNumber ?? 0));
 /**
  * V8 说这段代码是谁排的（asyncStackTrace 的 description）：写着 Promise.then、catch、finally 的是它们调用的，刚进去。别的说明不了：定时器、事件的回调里排的微任务、打开异步调用栈
  * 以前就停下的 await，写的都是那个定时器、事件（2026-12-16 7b 在 Chrome 159 里测的；Node 里看不到）；停过以后接着执行的 async 函数写的是 await
@@ -159,6 +169,21 @@ const samePlace = (a: any, b: any): boolean => a?.lineNumber === b?.lineNumber &
 const isFresh = (by: any): boolean => /^Promise\.(?:then|catch|finally)$/.test(String(by ?? ''));
 /** 调用栈上的一帧，照调用位置分不清是开着的哪一次（见 underOf）：rows 是可能的几条，at 是 under 里的第几项 */
 interface CallerAsk { index: number; frame: any; rows: CallRecordRow[]; at: number; lost: boolean }
+/** 要找的请求页面自己又发了：安静下来的都恢复，等它下一次发，最多等这么久（见 selfSent） */
+const HOLD_MS = 120_000;
+/** 是不是同一个接口：看路径，里面的数字不管（/list/2、/list/3） */
+function samePath(a: string, b: string): boolean {
+  const of = (u: string): string => { try { const x = new URL(u); return x.host + x.pathname.replace(/\d+/g, '0'); } catch { return u; } };
+  return of(a) === of(b);
+}
+/** 一个参数是不是这个地址（完整的，只有路径的，路径里后面一段的） */
+function isUrlOf(text: string, want: string): boolean {
+  if (text.length < 4 || text.length > 4000) return false;
+  let path = want;
+  try { path = new URL(want).pathname; } catch { /* 不是完整的地址 */ }
+  const own = text.split(/[?#]/)[0].replace(/^[a-z]+:\/\/[^/]+/i, '');
+  return path.length > 3 && own.length > 3 && (own === path || (path.endsWith(own) && (own[0] === '/' || path[path.length - own.length - 1] === '/')));
+}
 /** 调用栈第 from 帧起往外，每一层停在哪里（最近的 64 层；一共几层另外比） */
 const callersOf = (stack: any[], from = 1): string => stack.slice(from, from + 64).map((f) => placeKey(f?.location)).join(' ');
 /** 地址写成正则，只认它自己（见 Late） */
@@ -251,6 +276,25 @@ const STALL_POINT_HITS = 4;
  * awaitPromise 时 V8 在微任务里才答复：页面正在执行的那段脚本没执行完，就一直不答复
  */
 const PROBE_EXPR = '(async () => {})()';
+/**
+ * 2026-12-30 用户（码上爬第 10 题：点「记录加密调用」再翻页，开发者工具一直闪）：参数全是数、返回的也是数的函数（MD5 里的加法、循环左移），一次摘要要调用几百次。
+ * 原来数也算返回了值，要停满 HOT_HITS_TRACED 次才撤。猜的函数两秒里（页面自己运行的时间）这样返回了几次就撤；一次请求只算一次的数字签名到不了，照记
+ */
+const ARITH_HITS = 4;
+/**
+ * 2026-12-30 用户（剑鱼标讯：点「记录加密调用」再翻页，数据出不来）。解密用的密钥是页面用 RSA 现解的，大数乘法的内层循环一次要转十万圈上下，猜的函数正好下在里面：
+ * 每一圈 V8 都要判断一次「要不要停」，一次约 0.1 毫秒，页面 11.9 秒没有答复。判断了几次的消息要等这段脚本执行完才报上来（实测十万次的循环，第 201 次的消息在循环结束时才到），
+ * 按次数撤（condition-checks.ts）在一段长脚本中间不起作用；下断点、撤断点的命令却马上就生效，停下来的时候积着的消息也会先报上来。
+ * 所以每隔 ASK_EVERY_MS 问一次页面，BUSY_MS 还不答复，把猜的断点换成不带条件的：是断点拖慢的，下一圈就停下来，次数跟着报上来，太频繁的撤掉，别的换回去；
+ * 页面自己在忙的，碰不到它们，不会停，也什么都不漏（先撤下来、等它忙完再放回去的话，忙完接着算签名的那一次就没记到）。没有停下的，下一次多等一倍，最多 BUSY_MAX_MS
+ */
+const ASK_EVERY_MS = 200;
+const BUSY_MS = 250;
+const BUSY_MAX_MS = 4000;
+/** 插件自己的只读调用还没返回的时候，页面不答复多半是正在执行它。又过了这么久还不答复，当成网页的脚本排在它前面 */
+const CALL_MS = 1500;
+/** 几个函数一起下断点（见 armAll） */
+const ARM_LANES = 6;
 /** 一个点在哪个脚本（见 SCRIPT_NOISE_TASKS）：有地址的按地址（刷新后、iframe 里的那一份算同一个），eval 出来的按哈希 */
 const scriptKeyOf = (p: CallRecordPoint): string => p.url || (p.hash ? 'h:' + p.hash : 's:' + p.scriptId);
 /** 写给人看的脚本名字 */
@@ -302,7 +346,7 @@ const BUDGET_MIN_HITS = 10;
  * 取过的源码留着（见 rawSource，原来每往上找到一批调用者都重新取一遍几百 KB 的源码）、加上这条以后，同样的操作停三百次，页面没有超过 0.4 秒的空档。
  * 真实页面上 et_f.js 是把鼠标数据攒起来一段执行里一起编码的（3 秒里 200 次停在 5 段执行里），不够这条的段数，按 SCRIPT_BATCH_TASKS 那条撤；
  * 这条管的是每个事件里都调用一回的写法（每下鼠标停十几次、分在几个脚本里）：一秒移几下鼠标就整组撤掉，不用一个个撤。
- * 按脚本看：SCRIPT_NOISE_MS 里同一个脚本里猜的函数停了 SCRIPT_NOISE_HITS 次以上，分在 SCRIPT_NOISE_TASKS 段以上不同的脚本执行里（鼠标、键盘事件，定时器，各是一段），
+ * 按脚本看：SCRIPT_NOISE_MS（页面自己运行的时间，停着的不算）里同一个脚本里猜的函数停了 SCRIPT_NOISE_HITS 次以上，分在 SCRIPT_NOISE_TASKS 段以上不同的脚本执行里（鼠标、键盘事件，定时器，各是一段），
  * 停到的有 SCRIPT_NOISE_FNS 个以上，就是这个脚本一直在跑：停到的都撤掉，这个脚本记成停得密的，以后它里面猜的函数停一次就撤。
  * 一次请求里算加密是一段（或 await 隔开的几段）执行，停得再多也不按这条撤；用户连着点几次、页面加载时一连发十几个请求、每次调用一回签名函数的（几秒里十来段，每段停在签名函数和它的几层调用者上）也不撤。
  * 分段靠 watchStall 的探测：页面执行完一段脚本时它答复。
@@ -526,26 +570,66 @@ const INPUT_EVENTS = ['keydown', 'keypress', 'keyup', 'beforeinput', 'input', 'c
  * 打的字全落在页面上。鼠标停在页面上（documentElement 处在 :hover，只读）也算用户在用：马上就要按。鼠标在开发者工具里、在窗口外时照旧都停
  */
 const DONE_EVENTS = ['click', 'auxclick', 'dblclick', 'contextmenu', 'submit', 'change', 'reset', 'paste', 'cut', 'copy', 'drop'];
-export const USER_IDLE = '(() => { try { const g = globalThis; if (!g.document) return true;'
-  + ' const act = (w) => { try { return w.navigator.userActivation.isActive === true } catch { return false } };'
+const ACT = ' const act = (w) => { try { return w.navigator.userActivation.isActive === true } catch { return false } };';
+/** idle：用户没在用页面时停不停 */
+const userIdle = (idle: boolean): string => '(() => { try { const g = globalThis; if (!g.document) return true;' + ACT
   + ' const over = (w) => { try { const d = w.document.documentElement; return !!d && d.matches(":hover") } catch { return false } };'
-  + ' if (!act(g) && !(g.top !== g && act(g.top)) && !over(g) && !(g.top !== g && over(g.top))) return true;'
-  + ' const done = (w) => { try { const e = w.event; return !!e && e.eventPhase > 0 && (e.isTrusted !== true || ' + JSON.stringify(DONE_EVENTS) + '.indexOf(e.type) >= 0) } catch { return false } };'
-  + ' if (done(g) || (g.parent !== g && done(g.parent)) || (g.top !== g.parent && done(g.top))) return true;'
-  + ' for (let i = 0; i < g.length && i < 8; i++) if (done(g[i])) return true;'
+  + ' if (!act(g) && !(g.top !== g && act(g.top)) && !over(g) && !(g.top !== g && over(g.top))) return ' + idle + ';'
+  + ' const ours = (w) => { try { const e = w.event; return !!e && e.eventPhase > 0 && (e.isTrusted !== true || ' + JSON.stringify(DONE_EVENTS) + '.indexOf(e.type) >= 0) } catch { return false } };'
+  + ' if (ours(g) || (g.parent !== g && ours(g.parent)) || (g.top !== g.parent && ours(g.top))) return true;'
+  + ' for (let i = 0; i < g.length && i < 8; i++) if (ours(g[i])) return true;'
   + ' return false } catch { return true } })()';
+export const USER_IDLE = userIdle(true);
 export const UNLESS_REFOCUS = unless(false), UNLESS_PRESS = unless(true), UNLESS_INPUT = unless(true, true) + ' && ' + USER_IDLE;
+/** typing()：焦点在能打字的地方（看不了的 iframe 也算） */
+const TEXT_INPUTS_NOT = ['button', 'submit', 'reset', 'checkbox', 'radio', 'image', 'file', 'range', 'color'];
+const TYPING = ' const typing = () => { let a = null; try { a = g.top.document.activeElement } catch { a = g.document.activeElement }'
+  + ' for (let i = 0; a && i < 8; i++) { let b = null; try { b = a.shadowRoot ? a.shadowRoot.activeElement : a.contentDocument ? a.contentDocument.activeElement : null } catch {} if (!b) break; a = b }'
+  + ' const t = a ? a.tagName : "";'
+  + ' return t === "TEXTAREA" || t === "IFRAME" || (!!a && a.isContentEditable === true) || (t === "INPUT" && ' + JSON.stringify(TEXT_INPUTS_NOT) + '.indexOf(a.type) < 0) };';
+/**
+ * 2027-01-01 用户：「点击记录加密调用点下一页触发的时候不会触发断点了，插件毫无变化，要再去重新加载才行」。签名放在定时器（防抖）、网络回调（先取令牌）里算的，
+ * 点了「下一页」五秒以内都算用户在用页面，猜的函数一次也不停；刷新网页时没有人点页面，反而停得到。
+ * USER_WAITS：五秒内点过页面，焦点又不在能打字的地方：点的是「下一页」「搜索」这类，正在等结果，不会接着打字，这时定时器、网络回调里也停。
+ * 正在打字的、只把鼠标放在页面上的照旧不停（见 USER_IDLE）；和这次请求无关的脚本里按写法猜的（安全、上报脚本里的）也照旧
+ */
+export const USER_WAITS = '(() => { try { const g = globalThis; if (!g.document) return true;' + ACT
+  + ' if (!act(g) && !(g.top !== g && act(g.top))) return false;' + TYPING + ' return !typing() } catch { return false } })()';
+export const UNLESS_TYPING = unless(true, true) + ' && (' + USER_IDLE + ' || ' + USER_WAITS + ')';
+/**
+ * 2026-12-30：页面自己反复调用、和要找的请求没有关系的（见 self-calls.ts、judge），用户没在用页面时不停：
+ *   - 本来用 UNLESS_INPUT 的换成 UNLESS_OWN，用户在用页面时两个一样；
+ *   - 别的（认出的加密函数、写字段的函数、可能停在半路的）加上 USER_ACTS：五秒内点过、按过键的照样都停。跨站 iframe 里看不到外面那一层有没有人在操作，照样停
+ */
+export const UNLESS_OWN = unless(true, true) + ' && ' + userIdle(false);
+/** 2027-01-01：安静下来的里面，一直在给别的请求签名的（心跳、轮询）：多半就是要找的那个签名函数，调用得也不密，点「下一页」以后在回调里照样停（同 UNLESS_TYPING） */
+export const OWN_SIGNS = unless(true, true) + ' && (' + userIdle(false) + ' || ' + USER_WAITS + ')';
+
+export const USER_ACTS = '(() => { try { const g = globalThis; if (!g.document) return true;' + ACT
+  + ' if (act(g)) return true; if (g.top === g) return false; try { if (!g.top.document) return true } catch { return true } return act(g.top) } catch { return true } })()';
+/**
+ * 2026-12-31：写字段的函数进去时看一眼（在它那一帧里求，只读）：它调用的那些平时少停的函数，这一次要不要放开（见 widen）。
+ *   own：UNLESS_INPUT 这时成立，它们自己就会停（用户没在用页面、在点击里）；
+ *   typing：用户正在打字（五秒内按过键、点过，焦点在输入框里，不是刚按了回车）：多停一会儿就可能丢一个键。焦点在看不了的 iframe 里的也算；
+ *   all：都要放开（刷新页面、定时器、网络回调里发的请求，鼠标又停在页面上的）
+ */
+export const WIDE_NEED = '(() => { try { const g = globalThis; if (!g.document || ' + UNLESS_INPUT + ') return "own";' + ACT
+  + ' const e = g.event; if (!(act(g) || (g.top !== g && act(g.top))) || (e && e.key === "Enter")) return "all";' + TYPING
+  + ' return typing() ? "typing" : "all" } catch { return "all" } })()';
+/** 连着这么多次都放开了、没有停到新的函数：以后只放开停到过的那几个（见 widen）。一次放开、收回几十个断点，页面要多停约 0.1 秒 */
+const WIDE_RUNS = 3;
 /** 地址（第 arg 个实参）里有这几段之一；不是字符串的（URL、Request 对象）当成有 */
 const urlHas = (arg: number, urls: string[]): string => '((s) => { if (typeof s !== "string") return true;'
   + ' const has = (p) => { const n = s.length, m = p.length; for (let i = 0; i + m <= n; i++) { let j = 0; while (j < m && s[i + j] === p[j]) j++; if (j === m) return true } return false };'
   + ' return ' + urls.map((u) => 'has(' + JSON.stringify(u) + ')').join(' || ') + ' })(arguments[' + arg + '])';
-/** 盯着的浏览器自带函数的断点什么时候停（见 USER_IDLE） */
-function watchStop(w: CallRecordWatch): string {
-  const only = watchCondition(w), parts = only ? ['(' + only + ')'] : [];
+/** 盯着的浏览器自带函数的断点什么时候停（见 USER_IDLE）。quiet：页面自己反复调用的（见 UNLESS_OWN） */
+function watchStop(w: CallRecordWatch, quiet = false): string {
+  const only = watchCondition(w), parts = only ? ['(' + only + ')'] : [], idle = userIdle(!quiet);
   const urls = (w.urls ?? []).filter((u) => u.length > 0 && u.length <= 300).slice(0, 4);
-  if ((w.what === 'xhr-open' || w.what === 'fetch') && urls.length) parts.push('(' + urlHas(w.what === 'fetch' ? 0 : 1, urls) + ' || ' + USER_IDLE + ')');
-  else if (w.what === 'ws-send') { if (urls.length) parts.push('(' + urlHas(0, urls) + ' || ' + USER_IDLE + ')'); }
-  else if (w.what === 'xhr-open' || w.what === 'fetch' || w.what === 'set-header' || w.what === 'cookie') parts.push(USER_IDLE);
+  if ((w.what === 'xhr-open' || w.what === 'fetch') && urls.length) parts.push('(' + urlHas(w.what === 'fetch' ? 0 : 1, urls) + ' || ' + idle + ')');
+  else if (w.what === 'ws-send' && urls.length) parts.push('(' + urlHas(0, urls) + ' || ' + idle + ')');
+  else if (w.what === 'xhr-open' || w.what === 'fetch' || w.what === 'set-header' || w.what === 'cookie') parts.push(idle);
+  else if (quiet) parts.push(USER_ACTS);
   parts.push(UNLESS_REFOCUS);
   return parts.join(' && ');
 }
@@ -702,7 +786,7 @@ export class CallRecorder {
   private evalLogs = 0;
   /** 开始时跟进 eval 的日志写了几行（见 ARM_LOGS） */
   private armLogs = 0;
-  private evalSites = new Map<string, { from: { scriptId: string; lineNumber: number; columnNumber: number }; id?: string; tpl: Map<number, { src: string; fn: number; body: number; end: number }> }>();
+  private evalSites = new Map<string, { from: { scriptId: string; lineNumber: number; columnNumber: number }; /** 断点下在哪里；是不是带着条件（见 renewEvals） */ at?: { scriptId: string; lineNumber: number; columnNumber: number }; quiet?: boolean; id?: string; tpl: Map<number, { src: string; fn: number; body: number; end: number }> }>();
   /** eval 那一处的断点编号 → evalSites 的 key */
   private ebps = new Map<string, string>();
   /** 设着的「脚本开始执行前」的断点：在哪一处 eval 时设的、什么时候（到时没停下就撤，见 EVAL_WAIT_MS） */
@@ -810,7 +894,10 @@ export class CallRecorder {
   /** 盯着的浏览器自带函数（见 CallRecordWatch） */
   private watches: CallRecordWatch[] = [];
   /** 盯着的函数上的断点：哪一个、断点下在浏览器自带的函数上还是页面换上去的函数上 */
-  private wbps = new Map<string, { watch: number; native: boolean }>();
+  /** fn：下在哪个函数上（调试器里的句柄，留到停止记录、换网页，见 renewWatches） */
+  private wbps = new Map<string, { watch: number; native: boolean; fn: string }>();
+  /** 那些句柄各在哪一组 */
+  private watchGroups: string[] = [];
   /** 当前文档里已经下好（页面刷新后要在新文档的第一段脚本前重新下） */
   private watchArmed = false;
   /** 加在新文档最前面的那句 debugger（Page.addScriptToEvaluateOnNewDocument 给的编号），没加为 null */
@@ -818,6 +905,8 @@ export class CallRecorder {
   /** 停在盯着的函数上的次数（按函数，算「太频繁」） */
   private watchRecent = new Map<number, number[]>();
   private watchMuted = new Set<number>();
+  /** 断点带的条件各判断了几次（见 condition-checks.ts）：函数按下标，盯着的浏览器自带函数是 -1、-2…… */
+  private checks = new ConditionChecks();
   /** 这一份文档里 XMLHttpRequest 的方法、fetch 现在是谁（停下时读一次，之后读到的一样就不再读） */
   private hookedNow: { list: CallRecordHooked[]; reads: number } | null = null;
   /**
@@ -858,6 +947,32 @@ export class CallRecorder {
   private missed = new Set<number>();
   /** 有过收尾也不等了的：它停在的那一处可能没记上，会停在半路的函数以后返回的不一定是记着的（见 fromStart） */
   private skipped = false;
+  /** 页面不答复，猜的断点正换成不带条件的（见 BUSY_MS）；nextStop：下一次停下时叫它 */
+  private loud = false;
+  /** 正在执行的写字段的调用；wide：为它们把断点的条件都去掉了（见 widen） */
+  private writing: { point: number; fn: string; row: CallRecordRow }[] = [];
+  private wide = false;
+  /** 写字段的函数（第几个）执行期间停到过哪几个函数；dry：连着几次都放开了、没有停到新的；upto：那时一共有几个函数（后加进来的还没试过）。run：现在这一次 */
+  private met = new Map<number, { points: Set<number>; dry: number; upto: number }>();
+  private run: { point: number; full: boolean; fresh: boolean } | null = null;
+  private nextStop: ((points: Set<number>) => void) | null = null;
+  /**
+   * 页面自己反复调用的（见 self-calls.ts；第几个函数，盯着的浏览器自带函数是 -1 减第几个）：各停了几轮；已经安静下来的（见 UNLESS_OWN）；judging：过一会儿来看；
+   * hold：到什么时候以前不再让谁安静（见 selfSent）；bornAt：这个网页什么时候开始的（记录时已经开着的不知道，当成早就开着了）；lastRet：最近一次返回的字符串
+   */
+  private turns = new SelfCalls();
+  private quiet = new Set<number>();
+  /** 其中一直在给别的请求签名的（见 OWN_SIGNS） */
+  private signs = new Set<number>();
+  private judging: ReturnType<typeof setTimeout> | null = null;
+  private hold = 0;
+  private bornAt = -Infinity;
+  private lastRet = new Map<number, string>();
+  /** 进去的不全是数、或者返回过别的，不是做算术的（见 ARITH_HITS）；返回了数的那几次的时间 */
+  private notArith = new Set<number>();
+  private arith = new Map<number, number[]>();
+  /** 现在这次停下记完了的（见 took） */
+  private gave = new Map<number, CallRecordRow>();
   /** 一条的第 0 帧读到了哪些变量、是不是对象（this 是对象的不记，见 atReturn） */
   private locals = new WeakMap<CallRecordRow, Map<string, boolean>>();
   /** WASM 导出函数上的断点、函数、进了还没返回的调用（出口要对上同一次调用：同一个函数、调用栈一样深） */
@@ -871,6 +986,9 @@ export class CallRecorder {
   private wasmAt = new Map<string, WasmBp>();
   /** 页面刷新之后调试器还没重新报上来的 WASM 脚本（上面的断点调试器不认：报不出编号、撤不掉）；报上来时在同一处重新下 */
   private wasmStale = new Set<string>();
+  /** WASM 断点的条件里写的是哪一份网页（开始的时间，读不到的是 null，见 onlyIn），是给第几份文档读的 */
+  private wasmOrigin: number | null = null;
+  private wasmDoc = -1;
   /** 下过断点的 WASM 脚本（编号）：记录着的时候新报上来的别的模块也下上 */
   private wasmArmed = new Set<string>();
   /** 这一份文档里调试器报过的 WASM 脚本（编号） */
@@ -1059,6 +1177,15 @@ export class CallRecorder {
     this.planned.clear();
     this.copies.clear();
     this.strays = [];
+    this.loud = false;
+    this.writing = [];
+    this.wide = false;
+    this.met.clear();
+    this.calmAll();
+    this.hold = 0;
+    this.bornAt = -Infinity;
+    this.notArith.clear();
+    this.arith.clear();
     this.assigns.clear();
     this.checked.clear();
     this.once.clear();
@@ -1080,9 +1207,13 @@ export class CallRecorder {
     this.heapVia = undefined;
     this.primArmedAt = 0; this.primsSlow = false; this.primsOff = false; this.heapMin = null; this.heapAt = 0; this.heapSoft = false; this.heapOver = 0; this.heapHard = 0;
     this.wbps.clear();
+    this.watchGroups = [];
     this.watchRecent.clear();
     this.watchMuted.clear();
+    this.checks.clear();
     this.wasmBps.clear();
+    this.wasmOrigin = null;
+    this.wasmDoc = -1;
     this.wasmFns = [];
     this.wasmOpen = [];
     this.wasmAt.clear();
@@ -1099,7 +1230,7 @@ export class CallRecorder {
     this.active = true;
     this.starting = true;
     const points: { ok: boolean; entry?: boolean; ret?: boolean; error?: string }[] = [], doc = this.docs;
-    for (let i = 0; i < plan.points.length; i++) points.push(await this.arm(i, plan.points[i], doc));
+    points.push(...await this.armAll(0, plan.points, doc));
     const noted = this.noteOthers(0, doc);
     // 不等它：页面忙着的时候要等它忙完才有答复
     void this.deferReturns();
@@ -1129,6 +1260,7 @@ export class CallRecorder {
     if (!this.active) await this.dropFirstStmt();
     if (this.active) this.stopTimer = setTimeout(() => { void this.stop('到了时间上限（' + Math.round(plan.maxMs / 60000) + ' 分钟）'); }, plan.maxMs);
     if (this.active) await this.setCache(true);
+    if (this.active) void this.watchAnswer(plan);
     await noted;
     return { points, watches, wasm };
   }
@@ -1150,11 +1282,14 @@ export class CallRecorder {
     const order = cands.filter((x) => !known(x.m, x.f.index))
       .sort((a, b) => Number(WASM_SIGNER.test(b.f.name)) - Number(WASM_SIGNER.test(a.f.name))).slice(0, Math.max(0, WASM_FNS_MAX - this.wasmFns.length));
     const keep = new Set([...order, ...cands.filter((x) => known(x.m, x.f.index))].map((x) => x.f));
+    await this.wasmHere();
     for (const m of mods) {
       const sid = String(m.scriptId);
       this.wasmArmed.add(sid);
       this.wasmLive.add(sid);
-      const byUrl = /^https?:/i.test(m.url);
+      // 有地址的按地址下，刷新后 V8 一报出这个脚本就放上，页面一编译好就调用的也停得到。没有网址的模块 V8 按字节给一个（wasm://wasm/…），刷新后一样。
+      // data: 地址就是整个模块，太长，按脚本编号下
+      const url = /^(?:https?|wasm):/i.test(m.url) ? m.url : undefined;
       for (const b of wasmBreakpoints(m, (f) => keep.has(f))) {
         // 有地址的按地址下：同一个地址的模块（字节相同、编译了几次）只算一份
         const key = keyOf(m, b.f.index);
@@ -1162,10 +1297,9 @@ export class CallRecorder {
         if (fi < 0) fi = this.wasmFns.push({ key, label: 'WASM 导出函数 ' + b.f.name + '（' + wasmModuleName(m.url) + '）', name: b.f.name, url: wasmFrameUrl(m.url), params: b.f.params.length, results: b.f.results.length, recent: [], muted: false }) - 1;
         const st = state.get(fi) ?? { entry: false };
         state.set(fi, st);
-        const bp: WasmBp = { fn: fi, role: b.role, byUrl, sid, col: b.at };
+        const bp: WasmBp = { fn: fi, role: b.role, url, sid, col: b.at };
         try {
-          const r = byUrl ? await this.put('Debugger.setBreakpointByUrl', { url: m.url, lineNumber: 0, columnNumber: b.at })
-            : await this.put('Debugger.setBreakpoint', { location: { scriptId: sid, lineNumber: 0, columnNumber: b.at } });
+          const r = await this.putWasm(bp);
           const id = String(r?.breakpointId ?? '');
           if (!id) continue;
           this.wasmBps.set(id, bp);
@@ -1181,11 +1315,51 @@ export class CallRecorder {
         }
       }
     }
+    // 下的时候换了网页，换好条件以后才答复的那几个
+    await this.renewOld();
     return [...state].map(([fi, st]) => ({ label: this.wasmFns[fi].label, ok: st.entry, ...(st.entry ? {} : { error: st.error ?? '设不上断点' }) }));
   }
 
+  /** 在 WASM 的一处下断点。只在这一份网页里算数（见 wasm-frames.ts 的 onlyIn）；页面自己反复调用的见 USER_ACTS */
+  private putWasm(b: WasmBp): Promise<any> {
+    b.here = this.wasmOrigin;
+    const pos = { lineNumber: 0, columnNumber: b.col }, key = WASM_KEY - b.fn;
+    const text = [...(this.wasmOrigin === null ? [] : [onlyIn(this.wasmOrigin)]), ...(this.quiet.has(key) ? [USER_ACTS] : [])].join(' && '), when = text ? { condition: this.checks.name(key, text) } : {};
+    return b.url ? this.put('Debugger.setBreakpointByUrl', { url: b.url, ...pos, ...when }) : this.put('Debugger.setBreakpoint', { location: { scriptId: b.sid, ...pos }, ...when });
+  }
+
+  /** 这几个 WASM 导出函数的断点换成现在的条件：撤和下连着发，中间不会漏；编号不变。刷新后还没重新报的脚本，按编号下的等报上来再下（见 readoptWasm） */
+  private async renewWasm(fns: Set<number>): Promise<void> {
+    await Promise.all([...this.wasmBps].filter(([, b]) => fns.has(b.fn) && (b.url || !this.wasmStale.has(b.sid))).map(async ([id, b]) => {
+      void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+      const now = String((await this.putWasm(b).catch(() => null))?.breakpointId ?? '');
+      if (!now || now === id || this.wasmBps.get(id) !== b) return;
+      this.wasmBps.delete(id);
+      this.retire(id);
+      this.wasmBps.set(now, b);
+    }));
+  }
+
+  /** 换了网页：断点里写的还是旧网页的开始时间，换成这一份的。页面的脚本执行以前就换好（停在第一条语句前时等着它，见 onFirstStatement、reset） */
+  private async wasmHere(again = false): Promise<void> {
+    // 问的时候又换了网页的，再问
+    for (let k = 0; k < 5 && this.active && (again || this.wasmDoc !== this.docs); k++) {
+      const doc = this.docs, origin = await pageOrigin(this.send);
+      if (doc !== this.docs) continue;
+      this.wasmDoc = doc;
+      this.wasmOrigin = origin;
+      return this.renewOld();
+    }
+  }
+
+  /** 条件里写的不是这一份网页的，换掉 */
+  private async renewOld(): Promise<void> {
+    const old = new Set([...this.wasmBps.values()].filter((b) => b.here !== this.wasmOrigin).map((b) => b.fn));
+    if (old.size && this.active) await this.renewWasm(old);
+  }
+
   /**
-   * 后台：调试器报了一个 WASM 脚本（字节已经取好）。页面刷新后 V8 沿用同一个脚本时会用同一个编号再报一次：
+   * 后台：调试器报了一个 WASM 脚本（报上来时、字节取好以后各说一次）。页面刷新后 V8 沿用同一个脚本时会用同一个编号再报一次：
    * 记录着的、刷新前按脚本编号下的断点在同一处重新下（之后停下报得出编号，停止时撤得掉）；没下过的模块下上；
    * 留在模块里的旧断点清掉
    */
@@ -1194,6 +1368,7 @@ export class CallRecorder {
     this.wasmLive.add(sid);
     this.busy = this.busy.then(() => this.bounded(async () => {
       try {
+        if (this.active) await this.wasmHere();
         if (this.active && this.wasmStale.has(sid)) await this.readoptWasm(sid);
         else if (this.active && !this.wasmArmed.has(sid)) {
           const got = await this.armWasm(true);
@@ -1211,10 +1386,9 @@ export class CallRecorder {
   private async readoptWasm(sid: string): Promise<void> {
     this.wasmStale.delete(sid);
     for (const bp of [...this.wasmAt.values()]) {
-      if (bp.sid !== sid || bp.byUrl || this.wasmFns[bp.fn]?.muted) continue;
+      if (bp.sid !== sid || bp.url || this.wasmFns[bp.fn]?.muted) continue;
       try {
-        const r = await this.put('Debugger.setBreakpoint', { location: { scriptId: sid, lineNumber: 0, columnNumber: bp.col } });
-        const id = String(r?.breakpointId ?? '');
+        const id = String((await this.putWasm(bp))?.breakpointId ?? '');
         if (id) this.wasmBps.set(id, bp);
       } catch { /* 已经有了 */ }
     }
@@ -1275,11 +1449,12 @@ export class CallRecorder {
   }
 
   private async armWatches(callFrameId: string | null): Promise<{ ok: boolean; native?: boolean; error?: string }[]> {
-    const out: { ok: boolean; native?: boolean; error?: string }[] = [], doc = this.docs;
+    const doc = this.docs;
     // 求到的函数自己一组：正在读值的那次暂停、换了网页以后另一边正在下的那一轮，各放各的
     const group = GROUP + '-watch-' + ++this.groupNo;
-    for (let i = 0; i < this.watches.length; i++) {
-      const w = this.watches[i];
+    this.watchGroups.push(group);
+    // 几个一起下：停在新网页最前面下的时候，页面少等一会
+    return Promise.all(this.watches.map(async (w, i): Promise<{ ok: boolean; native?: boolean; error?: string }> => {
       const exprs = [WATCH_EXPR[w.what]];
       if (w.what === 'cookie') exprs.push("(Object.getOwnPropertyDescriptor(document, 'cookie') || {}).set");
       let ok = false, native: boolean | undefined, error: string | undefined;
@@ -1293,13 +1468,12 @@ export class CallRecorder {
           const loc = await this.locationOf(o.objectId);
           // 又换了网页：不下了，新网页最前面那次停下时下。接着下的话，这里求到的可能已经是新网页里的，两边抢着下同一处
           if (doc !== this.docs) break;
-          const condition = watchStop(w);
-          const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, condition });
+          const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, condition: this.checks.name(-1 - i, watchStop(w, this.quiet.has(-1 - i))) });
           const id = String(bp?.breakpointId ?? '');
           if (!id) continue;
           // 等答复的时候网页换了：它随旧网页没了（见 reset），不用撤
           if (doc !== this.docs) break;
-          this.wbps.set(id, { watch: i, native: !loc });
+          this.wbps.set(id, { watch: i, native: !loc, fn: String(o.objectId) });
           ok = true;
           if (native === undefined || !loc) native = !loc;
         } catch (e: any) {
@@ -1308,10 +1482,30 @@ export class CallRecorder {
           if (had) { ok = true; native ??= had.native; } else error = String(e?.message ?? e).slice(0, 160);
         }
       }
-      out.push(ok ? { ok, native } : { ok: false, error: error ?? '拿不到 ' + WATCH_LABEL[w.what] });
-    }
-    void this.send('Runtime.releaseObjectGroup', { objectGroup: group }).catch(() => undefined);
-    return out;
+      return ok ? { ok, native } : { ok: false, error: error ?? '拿不到 ' + WATCH_LABEL[w.what] };
+    }));
+  }
+
+  /**
+   * 盯着的这几个换成现在的条件，还下在原来那个函数上：页面这时可能已经把它换成自己的了，再求一次求到的是换上去的那个。
+   * 撤和下连着发；同一个函数上的断点编号不变，答复回来以前停下的照原来的认
+   */
+  private async renewWatches(list: number[]): Promise<void> {
+    const doc = this.docs;
+    await Promise.all([...this.wbps].filter(([, b]) => list.includes(b.watch) && !this.watchMuted.has(b.watch)).map(async ([id, b]) => {
+      void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+      const r = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: b.fn, condition: this.checks.name(-1 - b.watch, watchStop(this.watches[b.watch], this.quiet.has(-1 - b.watch))) }).catch(() => null);
+      const now = String(r?.breakpointId ?? '');
+      if (now === id || doc !== this.docs) return;
+      const on = this.wbps.get(id) === b;
+      if (on) this.wbps.delete(id);
+      this.retire(id);
+      if (now && on) this.wbps.set(now, b); else if (now) this.discard(now);
+    }));
+  }
+
+  private dropWatchGroups(): void {
+    for (const objectGroup of this.watchGroups.splice(0)) void this.send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => undefined);
   }
 
   /** 页面脚本里的函数：V8 给的位置；浏览器自带的（没有位置）：null。bind 过的看目标函数 */
@@ -1348,11 +1542,24 @@ export class CallRecorder {
     // 按位置下、断点已经没了的不算（见 gone）
     const take = points.slice(0, Math.max(0, POINTS_MAX - (base - this.gone.size)));
     plan.points.push(...take);
-    const out: { ok: boolean; entry?: boolean; ret?: boolean; error?: string }[] = [];
-    for (let j = 0; j < take.length; j++) out.push(await this.arm(base + j, take[j], doc));
+    const out = await this.armAll(base, take, doc);
     await this.noteOthers(base, doc);
     for (let j = take.length; j < points.length; j++) out.push({ ok: false, error: '记录的函数已经到上限（' + POINTS_MAX + ' 个）' });
     return { base, points: out };
+  }
+
+  /**
+   * 一批函数，几个一起下（2026-12-30）：每个要两三个来回，一百多个一个个下，先下好的已经让页面一停一停的，后面的更慢。
+   * 从同一处开始的（同一个地址的脚本有几份）排在一起，后一个要看前一个下没下上（见 hasPoint）；没有地址的都排在一起：跟进 eval 的那一处是共用的
+   */
+  private async armAll(base: number, points: CallRecordPoint[], doc: number): Promise<{ ok: boolean; entry?: boolean; ret?: boolean; error?: string }[]> {
+    const out: { ok: boolean; entry?: boolean; ret?: boolean; error?: string }[] = new Array(points.length), queues = new Map<string, number[]>();
+    points.forEach((p, i) => { const k = p.url ? p.start.lineNumber + ':' + p.start.columnNumber : '', l = queues.get(k); if (l) l.push(i); else queues.set(k, [i]); });
+    const todo = [...queues.values()];
+    let next = 0;
+    const lane = async (): Promise<void> => { while (next < todo.length) for (const i of todo[next++]) out[i] = await this.arm(base + i, points[i], doc); };
+    await Promise.all(Array.from({ length: Math.min(ARM_LANES, todo.length) }, lane));
+    return out;
   }
 
   /**
@@ -1379,11 +1586,38 @@ export class CallRecorder {
     if (!site) {
       site = { from, tpl: new Map() };
       this.evalSites.set(key, site);
-      const r = await this.put('Debugger.setBreakpoint', { location: await this.callStart(from) }).catch(() => null);
+      site.at = await this.callStart(from);
+      const r = await this.put('Debugger.setBreakpoint', { location: site.at }).catch(() => null);
       if (r?.breakpointId) { site.id = String(r.breakpointId); this.ebps.set(site.id, key); }
     }
     site.tpl.set(index, { src, fn, body, end });
+    this.renewEvals();
     return !!site.id;
+  }
+
+  /**
+   * eval 那一处的断点只为里面的几个函数下：它们都安静了（见 judge），这一处也只在有人操作的时候停；又有要照常停的，换回来。
+   * 都不再记录了的撤掉：原来还停着，页面定时 eval 的，每次白停一下
+   */
+  private renewEvals(): void {
+    for (const [key, site] of this.evalSites) {
+      if (!site.id || !site.at) continue;
+      const left = [...site.tpl.keys()].filter((i) => !this.muted.has(i) && !this.gone.has(i)), quiet = left.every((i) => this.quiet.has(i));
+      if (left.length && quiet === !!site.quiet) continue;
+      const id = site.id;
+      void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+      if (!left.length) { this.evalSites.delete(key); this.ebps.delete(id); this.retire(id); continue; }
+      site.quiet = quiet;
+      // 同一处的编号不变；答复回来以前停下的照原来的认
+      void this.put('Debugger.setBreakpoint', { location: site.at, ...(quiet ? { condition: asCondition(USER_ACTS) } : {}) }).catch(() => null).then((r) => {
+        const now = String(r?.breakpointId ?? '');
+        if (!now || now === id || this.evalSites.get(key) !== site) return;
+        site.id = now;
+        this.ebps.delete(id);
+        this.retire(id);
+        this.ebps.set(now, key);
+      });
+    }
   }
 
   /**
@@ -1475,6 +1709,7 @@ export class CallRecorder {
     try {
       const s = await this.sourceOf(p.scriptId);
       if (doc !== this.docs) return left;
+      if (!this.active) return off;
       const from = s ? scriptOffset(s, p.start) : -1;
       // 不带大括号的箭头函数（(e) => f(e)；e => ({…}) 返回的是对象，不是函数体）：V8 给的返回位置在表达式后面一个字符，正好是这个函数结束的地方，end 不含它
       // ——原来一直问不到，这种函数只记参数、没有返回值（2026-12-15 在 Chrome 159 里实测）。不给 end，问到这个函数为止（restrictToFunction）。从 => 那里问：
@@ -1790,6 +2025,13 @@ export class CallRecorder {
     const key = this.docs + ':' + scriptId + ':' + (at?.hash ?? '');
     const kept = this.raws.get(key);
     if (kept !== undefined) return kept;
+    // 几个函数一起下断点时，同一份只取一次
+    let got = this.rawAsks.get(key);
+    if (!got) { got = this.askRaw(scriptId, key); this.rawAsks.set(key, got); void got.then(() => { this.rawAsks.delete(key); }); }
+    return got;
+  }
+  private rawAsks = new Map<string, Promise<string | null>>();
+  private async askRaw(scriptId: string, key: string): Promise<string | null> {
     try {
       const r = await this.send('Debugger.getScriptSource', { scriptId });
       const src = typeof r?.scriptSource === 'string' ? r.scriptSource : null;
@@ -1808,10 +2050,10 @@ export class CallRecorder {
    * 返回放进了哪几份脚本（编号）；没下上的给 null。exact：放进别的份时不能挪的；early：给前一个字符的位置（都见 Late）。
    * p.doc：脚本编号是第几个网页里的（见 docs）。按编号下的，换了网页就不下了：那个编号可能给了别的脚本
    */
-  private async setAt(index: number, p: { scriptId: string; url?: string; hash?: string; doc?: number }, loc: any, role: Bp['role'], how: { early?: boolean; exact?: boolean; extra?: boolean } = {}): Promise<string[] | null> {
+  private async setAt(index: number, p: { scriptId: string; url?: string; hash?: string; doc?: number }, loc: any, role: Bp['role'], how: { early?: boolean; exact?: boolean; extra?: boolean; /** 换条件的（见 renew）：下好了，原来的登记这时才去掉；它身上记着的接着用 */ drop?: () => void; keep?: Pick<Bp, 'stray' | 'wrong'> } = {}): Promise<string[] | null> {
     const at = { lineNumber: Number(loc.lineNumber), columnNumber: Number(loc.columnNumber ?? 0) };
     const pos = how.early ? { ...at, columnNumber: at.columnNumber - 1 } : at;
-    const byUrl = !!(p.url || p.hash), doc = this.docs;
+    const byUrl = !!(p.url || p.hash), doc = this.docs, usual = this.usual(index), loud = !!usual && !this.stopWhen(index).condition;
     if (!byUrl && p.doc !== undefined && p.doc !== doc) return null;
     if (!byUrl) this.dropSite(placeKey({ scriptId: p.scriptId, ...pos }));
     let r: any, via: string | undefined;
@@ -1837,12 +2079,34 @@ export class CallRecorder {
       return null;
     }
     const there = byUrl ? placed.map((x) => String(x?.scriptId ?? '')).filter(Boolean) : [p.scriptId];
-    this.bps.set(via ? via + ' + ' + index : id, { point: index, role, byUrl, at, ...(via ? { via } : {}), ...(how.early ? { early: true } : {}), ...(how.exact ? { exact: true } : {}), ...(how.extra ? { extra: true } : {}), ...(byUrl ? { old: there } : {}), in: byUrl ? placed.filter((x) => doc === this.docs && samePlace(x, at)).map((x) => String(x?.scriptId ?? '')) : [p.scriptId] });
+    how.drop?.();
+    this.bps.set(via ? via + ' + ' + index : id, { point: index, role, byUrl, at, ...(via ? { via } : {}), ...(how.early ? { early: true } : {}), ...(how.exact ? { exact: true } : {}), ...(how.extra ? { extra: true } : {}), ...(loud ? { loud } : {}), ...how.keep, ...(byUrl ? { old: there } : {}), in: byUrl ? placed.filter((x) => doc === this.docs && samePlace(x, at)).map((x) => String(x?.scriptId ?? '')) : [p.scriptId] });
     return there;
   }
 
-  /** 这个函数的断点什么时候停（见 UNLESS_REFOCUS、UNLESS_INPUT）：肯定不会停在半路的才加条件，看不出来的每次都停 */
-  private stopWhen(index: number): { condition?: string } { return (this.planned.get(index)?.waits ?? this.waiting.get(index)) === false ? { condition: this.guessed(index) || this.plan?.points[index]?.far ? UNLESS_INPUT : UNLESS_REFOCUS } : {}; }
+  /** 肯定不会停在半路的 */
+  private staysPut(index: number): boolean { return (this.planned.get(index)?.waits ?? this.waiting.get(index)) === false; }
+
+  /** 这个函数的断点平时什么时候停（见 UNLESS_REFOCUS、UNLESS_TYPING、UNLESS_INPUT）：肯定不会停在半路的才加条件，看不出来的每次都停（null）。页面自己反复调用的见 UNLESS_OWN */
+  private usual(index: number): string | null {
+    const quiet = this.quiet.has(index), p = this.plan?.points[index];
+    if (!this.staysPut(index)) return quiet ? USER_ACTS : null;
+    // 安静了的里面，只有给别的请求签名的才放开：定时器一直在调用的，放开五秒要多停几十次，再点的那一下会丢，函数也会当成太频繁撤掉（实测）
+    if (this.unsure(index)) { const far = p?.far && p.kind === 'shape'; return quiet ? (this.signs.has(index) && !far ? OWN_SIGNS : UNLESS_OWN) : far ? UNLESS_INPUT : UNLESS_TYPING; }
+    return quiet ? UNLESS_REFOCUS + ' && ' + USER_ACTS : UNLESS_REFOCUS;
+  }
+
+  /** 现在用什么条件：平时的（usual）；页面不答复时猜的函数（见 swap）、写字段的函数正在执行时比它停得少的（见 widen）每次都停 */
+  private stopWhen(index: number): { condition?: string } {
+    const usual = this.usual(index);
+    return !usual || (this.wide && this.picky(index)) || (this.loud && this.staysPut(index) && this.unsure(index)) ? {} : { condition: this.checks.name(index, usual) };
+  }
+
+  /** 猜的函数，和与这次请求无关的脚本里的 */
+  private unsure(index: number): boolean { return this.guessed(index) || !!this.plan?.points[index]?.far; }
+
+  /** 停的时候比写字段的函数少的：条件不只是 UNLESS_REFOCUS */
+  private picky(index: number): boolean { return this.quiet.has(index) || (this.staysPut(index) && this.unsure(index)); }
 
   /**
    * V8 在同一处只让下一个按编号的断点。往上找到的调用者（见 climb）本来就是要记的函数时，返回处两边都要：一边记参数和返回值，一边告诉面板、接着往里追它调用的函数。
@@ -1906,19 +2170,22 @@ export class CallRecorder {
    * 开始记录时下好的断点里，返回处的撤掉，等停在入口时再下（见 Late）：之后进去的每一次都先停在入口，返回时都停得到。下断点的那一刻正在执行、还没返回的
    * 停不到入口，所以返回处的先都下好，确认那些调用都执行完了再撤。确认的办法：下断点的命令 V8 会插在正在执行的代码中间处理，这一条（求一个不存在的
    * 调用帧）要等代码执行完；停着时也会处理，报的错不同。报「没有停着」就是这时没有代码在执行（Chrome 159 实测：页面一段 1.5 秒的脚本执行到一半时，
-   * 下断点 2 毫秒就好，这一条等到它停下才有答复）。停在 await、yield 上的不算在执行，async 函数、生成器的这时不撤
+   * 下断点 2 毫秒就好，这一条等到它停下才有答复）。停在 await、yield 上的不算在执行，async 函数、生成器的这时不撤。
+   * 2026-12-29 网易云音乐：刚开始记录时页面一段代码里接连停几十次，原来隔 200 毫秒问一次、问 5 次都正停着就不撤了，四百多个断点一直留着，每次停下检查副作用的求值
+   * 从 0.4 毫秒涨到 4.6 毫秒（见 GROUP 后面的说明）。现在正停着的，等停着的这一段执行完（见 taskOver）
    */
   private async deferReturns(): Promise<void> {
     const list = [...this.late].filter(([, l]) => l.sure);
     if (!list.length) return;
-    for (let tries = 1; ; tries++) {
+    for (;;) {
       const idle = await this.pageIdle();
-      if (!this.active) return;
-      if (idle) break;
-      // 正停着（多半是记录自己的暂停）：过一会儿再问，问几次还停着就不撤了
-      if (idle === null || tries >= 5) return;
+      if (idle === null) return;
+      // 停着的这一段里面、它外面几层的调用都执行完了，就和页面闲着一样
+      if (idle || await this.taskOver()) break;
       await new Promise<void>((r) => setTimeout(r, 200));
+      if (!this.active) return;
     }
+    if (!this.active) return;
     for (const [i, l] of list) if (this.late.get(i) === l && l.sure && !l.waits && !l.entered) { l.ins.clear(); this.removeBps(i, 'return'); }
   }
 
@@ -1926,6 +2193,7 @@ export class CallRecorder {
   onPaused(params: any): boolean {
     const gen = ++this.pauseGen;
     this.stopNo = params?.obStop;
+    this.nextStop?.(new Set((Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints : []).flatMap((id: any) => this.usesOf(String(id)).map((b) => b.point))));
     const mine = this.route(params, gen);
     // 2026-12-15：记录造成、要放行的暂停，到时一定放行（见 PAUSE_GUARD_MS）。交给面板的（同一处有用户的断点）不管
     if (mine) { this.since = Date.now(); this.guard(gen); }
@@ -1960,6 +2228,7 @@ export class CallRecorder {
       return true;
     }
     let hits: string[] = Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints.map(String) : [];
+    for (const h of hits) { const w = this.wbps.get(h), b = this.bps.get(h); if (w) this.checks.stopped(-1 - w.watch); else if (b) this.checks.stopped(b.point); else if (this.wasmBps.has(h)) this.checks.stopped(WASM_KEY - this.wasmBps.get(h)!.fn); }
     const evalHit = hits.find((h) => this.ebps.has(h));
     if (evalHit) {
       hits = hits.filter((h) => !this.ebps.has(h));
@@ -2162,6 +2431,8 @@ export class CallRecorder {
     const later: Promise<void>[] = [];
     /** 这次返回，函数自己的那个点（不是往上找到的）记在了哪一条里，返回的值不值得往里追；没有 row：没记上，不另记 */
     let kept: { row?: CallRecordRow; worth: boolean } | undefined;
+    /** 这次停下记完了的（每个函数最后那一条） */
+    const gave = this.gave = new Map<number, CallRecordRow>();
     try {
       const top = params.callFrames?.[0];
       if (!plan || !top) return;
@@ -2233,6 +2504,7 @@ export class CallRecorder {
             if (l.length > 64) { this.push(l.shift()!); this.doubt.add(bp.point); }
             this.open.set(bp.point, l);
             if (call) call.row = row;
+            if (p.prims && !deep && !this.heapSoft) later.push(this.widen(bp.point, row, stack, gen));
             if (p.prims && !deep && this.primsWanted()) { this.primOpen.push({ fn: frameFn(top), row }); if (this.primOpen.length === 1) { await this.armPrims(top.callFrameId, gen); this.primArmedAt = this.pbps.size ? Date.now() : 0; } }
           }
           else this.push(row);
@@ -2249,6 +2521,7 @@ export class CallRecorder {
             const long = sizeOf(top.returnValue) > LAZY_MAX_BYTES;
             if (kept.worth && !long) await this.resolveCallees(top, bp.point, p, gen);
             this.dulled(bp.point, p, long ? undefined : kept.row, gen, bp.extra);
+            await this.arithmetic(bp.point, p, top, gen);
             continue;
           }
           const pl = this.planned.get(bp.point), call = this.loops.find((c) => c.index === bp.point && !c.away && this.frameOf(c.at, stack) === 0);
@@ -2310,7 +2583,7 @@ export class CallRecorder {
           const worth = this.worthReading(back, row);
           // 多下的返回处，这一次没有开着、返回的又不是字符串或字节：原来也没有这一条
           if (bp.extra && made && !worth) { this.spare(bp.point); continue; }
-          if (this.lazyRows.has(row)) { this.lazyRows.delete(row); if (worth) await this.readAtReturn(top, row, gen, !made || row.in === twin?.in); }
+          if (this.lazyRows.has(row)) { this.lazyRows.delete(row); if (worth) await this.readAtReturn(top, row, gen, !made || row.in === twin?.in, stack[1]); }
           if (p.prims) {
             const k = this.primOpen.findIndex((x) => x.row === row);
             if (k >= 0) this.primOpen.splice(k, 1);
@@ -2321,7 +2594,12 @@ export class CallRecorder {
           this.push(row);
           if (!found) kept = { row, worth };
           this.dulled(bp.point, p, row, gen, bp.extra);
+          await this.arithmetic(bp.point, p, top, gen);
         }
+      }
+      if (this.wide) {
+        this.meet(hit.filter((b) => gave.has(b.point) || this.open.get(b.point)?.length).map((b) => b.point));
+        later.push(this.narrow(stack).then(() => undefined));
       }
     } catch (e: any) {
       for (const b of hit) this.doubt.add(b.point);
@@ -2339,6 +2617,7 @@ export class CallRecorder {
       this.releaseGroup(gen);
       if (resume && guessed.size) this.watchStall([...guessed]);
       if (resume) this.noteNoise(hit.filter((b) => !b.extra).map((b) => b.point));
+      if (resume) this.noteTurn(params, hit.filter((b) => !b.extra).map((b) => b.point), (i) => this.took(i, gave.get(i)));
       if (resume) this.checkHeap();
       if (this.active && plan && this.seq >= plan.maxRows) void this.stop('到了条数上限（' + plan.maxRows + ' 条）');
     }
@@ -2368,6 +2647,246 @@ export class CallRecorder {
     }
   }
 
+  /** 隔一会儿问一次页面，不答复就看是不是断点拖慢的（见 BUSY_MS）。停着的时候 V8 也会答复，不算 */
+  private async watchAnswer(plan: CallRecordPlan): Promise<void> {
+    const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms)), on = (): boolean => this.active && this.plan === plan;
+    for (let limit = BUSY_MS; ;) {
+      await wait(ASK_EVERY_MS);
+      if (!on()) return;
+      // 上次正停着、还没返回的，现在返回了
+      void this.restore(null);
+      if (!this.wide && ![...this.bps.values()].some((b) => b.loud || this.maySwap(b))) continue;
+      const stops = this.pauseGen;
+      let back = false, stopped: Set<number> | undefined;
+      const ask = this.pageIdle().then((idle) => { back = true; if (idle && on()) this.calmDown(); });
+      await Promise.race([ask, wait(limit)]);
+      // 后台自己忙：答复可能已经到了，排在后面
+      if (!back) await wait(0);
+      // 等着的时候又停下过：停着时 V8 也答复，还没答复的是这条命令自己来晚了
+      if (!back && on() && this.pauseGen === stops && this.hooks.calling?.()) {
+        // 多半正在执行插件自己的只读调用：断点这时不起作用，也不能下（见 call-gate.ts），不换。是网页的脚本排在它前面、被断点拖着的，先撤掉（撤不碍事），答复了再下回去
+        await Promise.race([ask, wait(CALL_MS)]);
+        const off = !back && on() && this.pauseGen === stops ? [...this.bps].filter(([, b]) => this.maySwap(b)) : [];
+        for (const id of new Set(off.map(([key, b]) => b.via ?? key))) void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+        await ask;
+        if (on()) void this.renew(off.filter(([id, b]) => this.bps.get(id) === b));
+      } else if (!back && on() && this.pauseGen === stops) {
+        this.swap(true);
+        await Promise.race([ask, new Promise<void>((r) => { this.nextStop = (points) => { stopped = points; r(); }; })]);
+        this.nextStop = null;
+        if (on()) this.swap(false, stopped);
+        limit = stopped ? BUSY_MS : Math.min(BUSY_MAX_MS, limit * 2);
+      }
+      await ask;
+    }
+  }
+
+  /** 猜的函数的带条件的断点：有入口的只看入口。正在执行、等它返回的那几个不动（一撤一下之间漏了入口，返回值会配到以前抛了异常的那一次上） */
+  private maySwap(b: Bp): boolean {
+    const i = b.point;
+    if (!this.unsure(i) || !b.at || !this.staysPut(i) || this.open.get(i)?.length) return false;
+    return b.role === 'entry' || ![...this.bps.values()].some((x) => x.point === i && x.role === 'entry');
+  }
+
+  /** 换成不带条件的（loud）、换回来。同一处只能有一个断点：撤和下连着发，V8 一起处理，中间不会漏。stopped：现在正停在这几个函数上，等它们返回了再换 */
+  private swap(loud: boolean, stopped?: Set<number>): void {
+    this.loud = loud;
+    if (loud) void this.renew([...this.bps].filter(([, x]) => !x.loud && this.maySwap(x)));
+    else void this.restore(null, stopped);
+  }
+
+  /** 去掉了条件的换回平时的。还开着的、正在执行的（stack：停着时的调用栈；null：不知道停没停着）等它们返回以后再换（见 watchAnswer） */
+  private restore(stack: any[] | null, stopped?: Set<number>): Promise<unknown> {
+    if (this.wide) return Promise.resolve();
+    return this.renew([...this.bps].filter(([, b]) => b.loud && !!b.at && !(this.loud && this.unsure(b.point)) && !stopped?.has(b.point) && !this.open.get(b.point)?.length && !(stack && this.onStack(b.point, stack))), !!stack);
+  }
+
+  /**
+   * 2026-12-31 用户（mashangpa 第 9 题）：刷新页面、定时器里发的请求，鼠标又停在页面上的，写字段的函数记到了，它调用的签名函数（按写法挑出的）和
+   * CryptoJS.HmacSHA1（单独的脚本里的，算和这次请求无关）都没停：它们平时只在点击、提交这类事件里停（见 USER_IDLE），记到的就全是浏览器自带的函数。
+   * 写字段的函数正在执行的时候，它调用的就是要找的：条件都去掉，每次都停，它返回了再换回来。一段脚本执行完了它还没返回（抛了异常、停在 await），也换回来（见 watchAnswer）。
+   * 自己就会停的不换，用户正在打字的不换（见 WIDE_NEED；写的就是要找的那个请求的照换）。连着几次没有停到新的函数以后，只换停到过的那几个（见 WIDE_RUNS）。
+   * 正在执行的外面几层不换：它们进去时没停，返回时也不用停
+   */
+  private async widen(point: number, row: CallRecordRow, stack: any[], gen: number): Promise<void> {
+    this.writing.push({ point, fn: frameFn(stack[0]), row });
+    if (this.wide) return;
+    const need = (await this.evalOne(String(stack[0].callFrameId ?? ''), WIDE_NEED, gen))?.value, want = this.plan?.want;
+    if (this.wide || !this.active || this.ended(gen) || (need === 'own' && !this.quiet.size) || (need === 'typing' && !(want && row.args.some((x) => typeof x.s === 'string' && isUrlOf(x.s, want))))) return;
+    const met = this.met.get(point) ?? { points: new Set<number>(), dry: 0, upto: 0 }, all = need !== 'own' && met.dry < WIDE_RUNS;
+    const now = (i: number): boolean => (need === 'own' ? this.quiet.has(i) : all || i >= met.upto || met.points.has(i));
+    const list = [...this.bps].filter(([, b]) => !b.loud && !!b.at && this.picky(b.point) && now(b.point) && !this.open.get(b.point)?.length && !this.onStack(b.point, stack));
+    this.met.set(point, met);
+    this.run = { point, full: all, fresh: false };
+    this.wide = true;
+    await this.renew(list, true);
+  }
+
+  /** 写字段的函数执行期间停在了这几个函数上，记下了的 */
+  private meet(points: number[]): void {
+    const run = this.run, met = run && this.met.get(run.point);
+    if (!run || !met) return;
+    for (const i of points) if (i !== run.point && !met.points.has(i)) { met.points.add(i); run.fresh = true; }
+  }
+
+  /** 写字段的那几次都不在执行了（返回了、抛了异常、停在 await）：条件换回平时的。stack：停着时的调用栈，页面闲着的是空的 */
+  private narrow(stack: any[]): Promise<unknown> {
+    this.writing = this.writing.filter((x) => this.open.get(x.point)?.includes(x.row) && stack.some((f) => frameFn(f) === x.fn));
+    if (!this.wide || this.writing.length) return Promise.resolve();
+    this.wide = false;
+    const run = this.run, met = run && this.met.get(run.point);
+    if (run?.full && met) { met.dry = run.fresh ? 0 : met.dry + 1; met.upto = this.plan?.points.length ?? 0; }
+    this.run = null;
+    return this.restore(stack);
+  }
+
+  /** 页面闲着：去掉了条件的都换回来。不会停在半路的，这时还开着的都是抛了异常的，先交出去 */
+  private calmDown(): void {
+    if (!this.wide && ![...this.bps.values()].some((b) => b.loud)) return;
+    for (const i of new Set([...this.bps.values()].filter((b) => b.loud && this.staysPut(b.point)).map((b) => b.point))) if (this.open.get(i)?.length) this.letGo(i);
+    void this.narrow([]);
+    void this.restore([]);
+  }
+
+  /** 停着的时候，这个函数（连同写在它里面的）是不是正在执行 */
+  private onStack(index: number, stack: any[]): boolean {
+    const p = this.plan?.points[index];
+    return !!p && stack.some((f) => {
+      const at = f?.location, sid = String(at?.scriptId ?? '');
+      return (p.url ? f.url === p.url : p.hash ? this.hooks.script?.(sid)?.hash === p.hash : sid === p.scriptId) && !earlier(at, p.start) && !earlier(p.end, at);
+    });
+  }
+
+  /**
+   * 条件变了：这几个断点换成现在的条件，还下在原来那几份脚本的原位置。撤和下连着发，中间不会漏；同一处的断点编号不变，答复回来以前停下的照原来的认
+   * （答复可能来得晚）。几个点合用一个的（见 mateAt）一起换，还要照常停的那个先下，用它的条件。still：这几个函数现在肯定都不在执行（见 settleEntry）
+   */
+  private renew(list: [string, Bp][], still = false): Promise<unknown> {
+    const all: Promise<unknown>[] = [];
+    for (const root of new Set(list.map(([id, b]) => b.via ?? id))) {
+      const had = [...this.bps].filter(([id, b]) => (b.via ?? id) === root), on = had.map(([, b]) => b).filter((b) => b.at && !b.off && this.plan?.points[b.point] && (b.byUrl || b.in?.[0]));
+      if (!on.length) continue;
+      const drop = (): void => { for (const [id, b] of had) if (this.bps.get(id) === b) this.bps.delete(id); };
+      void this.send('Debugger.removeBreakpoint', { breakpointId: root }).catch(() => undefined);
+      for (const b of on.sort((x, y) => Number(this.quiet.has(x.point)) - Number(this.quiet.has(y.point)))) {
+        const p = this.plan!.points[b.point], sid = b.byUrl ? '' : b.in![0], { early, exact, extra, stray, wrong } = b;
+        const put = this.setAt(b.point, b.byUrl ? { ...p, doc: this.docs } : { scriptId: sid, doc: this.docs }, b.at, b.role, { early, exact, extra, drop, keep: { ...(stray ? { stray } : {}), ...(wrong ? { wrong } : {}) } }).catch(() => null).then((there) => { drop(); if (!this.bps.has(root)) this.retire(root); return there; });
+        all.push(put);
+        if (!still && b.role === 'entry' && this.planned.get(b.point)?.loop) void this.settleEntry(b.point + ' ' + sid, put);
+      }
+    }
+    return Promise.all(all);
+  }
+
+  /**
+   * 停在记录的函数、盯着的浏览器自带函数、WASM 导出函数上，继续运行以后：算进它的哪一轮（见 self-calls.ts），过一会儿看要不要安静下来。
+   * what：这一次记到的内容。from：调用它的从第几层数起。Worker 里看不出有没有人在操作，不管
+   */
+  private noteTurn(params: any, keys: number[], what: (key: number) => unknown, from = 1): void {
+    if (!this.active || this.hooks.worker) return;
+    // 没有地址的脚本：同一处 eval 出来的算同一个（内容可能每次不一样）
+    const made = madeFrom(params, (sid) => { const s = this.hooks.script?.(sid), f = s?.from; return s?.url || (f ? 'eval@' + f.scriptId + ':' + f.lineNumber + ':' + f.columnNumber : s?.hash) || sid; }, from);
+    const now = this.pageTime(), task = this.probe ? this.probe.gen : -1 - ++this.looseTasks;
+    for (const k of new Set(keys)) {
+      if (this.quiet.has(k) || this.isOff(k)) continue;
+      this.turns.stop(k, now, task, made, JSON.stringify(what(k)) ?? '');
+      this.judgeSoon();
+    }
+  }
+
+  /** 第 i 个函数这一次记到的：它自己这一帧的值和返回值。row：停在返回处，已经记完的；没有的看还开着的那一条。调用它的那几层里的（当时的时间）、数字和布尔不算 */
+  private took(i: number, row?: CallRecordRow): unknown {
+    const at = row ?? this.open.get(i)?.slice(-1)[0], ret = row?.ret?.s ?? row?.ret?.h;
+    if (ret) this.lastRet.set(i, ret);
+    return at && [!!row, at.args.filter((x) => x.frame === 0).map((x) => [x.name, x.s ?? x.h]), at.longs, ret];
+  }
+
+  private judgeSoon(): void {
+    this.judging ??= setTimeout(() => { this.judging = null; void this.judge(); }, NEAR_MS + 50);
+  }
+
+  /** 该安静的（见 self-calls.ts），断点换成 UNLESS_OWN 那几个条件。没有脚本在执行的时候才换：正在执行的，换了以后它返回时停不到 */
+  private async judge(): Promise<void> {
+    const plan = this.plan, doc = this.docs, on = (): boolean => this.active && this.plan === plan && this.docs === doc, now = this.pageTime();
+    if (!plan || !on()) return;
+    let due = now < this.hold ? [] : this.turns.due(now, now - this.bornAt < YOUNG_MS);
+    const fresh = due.filter((x) => x.why !== 'same');
+    // 每次算出新的、存进了 Cookie、本地存储的（定时换的令牌）：后面的请求会用上，同时在算的几个都接着记
+    if (fresh.length && await this.isStored(fresh)) { for (const x of fresh) this.turns.keep(x.key); due = due.filter((x) => x.why === 'same'); }
+    const free = !due.length || await this.pageIdle() !== false;
+    if (!on()) return;
+    const list = free ? due.filter((x) => !this.isOff(x.key)) : [];
+    for (const { key: k, why } of list) {
+      this.quiet.add(k);
+      if (why === 'beside') this.signs.add(k); else this.signs.delete(k);
+      this.turns.forget(k);
+      // 不会停在半路的，这时还开着的都是抛了异常的
+      if (k >= 0 && this.staysPut(k)) this.letGo(k);
+    }
+    this.renewAll(list.map((x) => x.key));
+    if (list.length) {
+      const names = (why: Due['why']): string => { const l = list.filter((x) => x.why === why).map((x) => this.nameOf(x.key)); return l.slice(0, 3).join('、') + (l.length > 3 ? ' 等 ' + l.length + ' 个' : ''); };
+      const parts = ([['same', '每次记到的都一样'], ['beside', '都是给别的请求用的'], ['often', OFTEN_MS / 1000 + ' 秒里好几次']] as const).flatMap(([why, text]) => (names(why) ? [names(why) + '（' + text + '）'] : []));
+      this.hooks.log('info', '记录加密调用：页面自己一直在调用 ' + parts.join('；') + '，前后没有要找的请求。你没在操作页面的时候不再停在这里，免得开发者工具一直闪；你点页面、按键、刷新时照样记录');
+    }
+    if (!free || now < this.hold || this.turns.waiting(this.pageTime())) this.judgeSoon();
+  }
+
+  /** 安静了、又恢复了的，断点换成现在的条件 */
+  private renewAll(keys: Iterable<number>): void {
+    const set = new Set(keys), watches = [...set].filter((k) => k < 0 && k > WASM_KEY).map((k) => -1 - k), wasm = [...set].filter((k) => k <= WASM_KEY).map((k) => WASM_KEY - k);
+    void this.renew([...this.bps].filter(([, b]) => set.has(b.point)));
+    if (watches.length) void this.renewWatches(watches);
+    if (wasm.length) void this.renewWasm(new Set(wasm));
+    this.renewEvals();
+  }
+
+  /** 这几个函数最近返回的，有没有哪一个现在写在 Cookie、本地存储里（只读） */
+  private async isStored(due: Due[]): Promise<boolean> {
+    const vals = due.flatMap(({ key }) => { const v = this.lastRet.get(key); return v && v.length >= 6 && v.length <= 4000 ? [v, encodeURIComponent(v)] : []; });
+    if (!vals.length) return false;
+    try {
+      const r = await this.send('Runtime.evaluate', { expression: '((vals) => { const l = [document.cookie]; for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length && i < 200; i++) l.push(s.getItem(s.key(i))); return l.some((x) => typeof x === "string" && vals.some((v) => x.includes(v))) })(' + JSON.stringify(vals) + ')', returnByValue: true, throwOnSideEffect: true, silent: true, timeout: EVAL_TIMEOUT_MS });
+      return r?.result?.value === true;
+    } catch { return false; }
+  }
+
+  /** 页面发出了一个请求（sent）、收完了一个返回、收发了一条套接字消息。type：CDP 的资源类型。不知道要找的是哪个请求的，页面脚本发的都算 */
+  onTraffic(url: string, type: string, sent: boolean): void {
+    if (!this.active || !/^(?:XHR|Fetch|EventSource|WebSocket|Ping|Script|Document)$/.test(type)) return;
+    const want = this.plan?.want, now = this.pageTime(), wanted = want ? samePath(url, want) : !/^(?:Script|Document)$/.test(type);
+    if (wanted || type !== 'Document') this.turns.request(now, wanted ? 'wanted' : 'other');
+    if (wanted && want && sent && now - this.bornAt >= YOUNG_MS) void this.selfSent(now);
+  }
+
+  /**
+   * 要找的请求又发了。没有人点击、按键的，是页面自己发的（定时刷新的列表），或者滚动带出来的：这时调用的要一直记；已经安静了的刚才没停到，都恢复，等它下一次，
+   * 最多等 HOLD_MS
+   */
+  private async selfSent(now: number): Promise<void> {
+    const doc = this.docs;
+    if (!this.hooks.acting || await this.hooks.acting() || !this.active || doc !== this.docs) return;
+    this.turns.request(now, 'own');
+    this.hold = 0;
+    if (!this.quiet.size) return;
+    const had = this.quiet;
+    this.quiet = new Set();
+    this.hold = this.pageTime() + HOLD_MS;
+    this.renewAll(had);
+    this.judgeSoon();
+    this.hooks.log('info', '记录加密调用：你没有点击、按键，要找的请求又发了一次（页面自己发的，或者滚动、移动鼠标带出来的）。刚才安静下来的 ' + had.size + ' 处恢复记录，下一次发的时候就记得到');
+  }
+
+  /** 安静下来的都不算了：开始、停止、换了网页。给出原来有哪些 */
+  private calmAll(): Set<number> {
+    const had = this.quiet;
+    this.quiet = new Set();
+    this.turns.clear();
+    this.lastRet.clear();
+    if (this.judging) { clearTimeout(this.judging); this.judging = null; }
+    return had;
+  }
+
   /** 停在记录的函数上、继续运行以后：数这段时间里停了几次，猜的函数停得太多就撤掉（见 NOISE_WINDOW_MS 前的说明） */
   private noteNoise(points: number[]): void {
     const plan = this.plan;
@@ -2386,7 +2905,8 @@ export class CallRecorder {
       this.unarm(i, 'hot');
       this.hooks.log('info', '记录加密调用：' + plan.points[i].label + ' ' + NOISE_WINDOW_MS / 1000 + ' 秒里停了 ' + l.length + ' 次（页面一直在调用它，多半是广告、上报之类的代码），不再记录它，免得拖慢页面');
     }
-    this.noteScriptNoise(points, now);
+    // 按页面自己运行的时间算：停着的也算进去的话，电脑越慢、停得越久，几秒里停的次数反而越少，越撤不掉
+    this.noteScriptNoise(points, this.pageTime());
     const total = this.pauseTimes.length;
     if (total < PAUSE_BUDGET) return;
     const off: [number, number][] = [];
@@ -2419,15 +2939,16 @@ export class CallRecorder {
       const l = (this.scriptNoise.get(k) ?? []).filter((x) => now - x.t <= SCRIPT_NOISE_MS);
       l.push({ t: now, task, i });
       this.scriptNoise.set(k, l);
-      const fns = [...new Set(l.map((x) => x.i))].filter((j) => !this.muted.has(j));
+      // 停得最多的几个可能已经单独撤掉了（见 noteNoise）：判断时照样算上，不然剩下的不够数，还要零零散散停好几秒
+      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j));
       const tasks = new Set(l.map((x) => x.task)).size;
-      const spread = tasks >= SCRIPT_NOISE_TASKS && fns.length >= SCRIPT_NOISE_FNS;
-      const batch = tasks >= SCRIPT_BATCH_TASKS && l.length >= tasks * SCRIPT_BATCH_PER_TASK && fns.length >= SCRIPT_BATCH_FNS;
+      const spread = tasks >= SCRIPT_NOISE_TASKS && seen.length >= SCRIPT_NOISE_FNS;
+      const batch = tasks >= SCRIPT_BATCH_TASKS && l.length >= tasks * SCRIPT_BATCH_PER_TASK && seen.length >= SCRIPT_BATCH_FNS;
       if (l.length < SCRIPT_NOISE_HITS || (!spread && !batch)) continue;
       this.noisyScripts.add(k);
       this.scriptNoise.delete(k);
       for (const j of fns) this.unarm(j, 'hot');
-      this.hooks.log('info', '记录加密调用：' + scriptNameOf(plan.points[i]) + ' 里猜的 ' + fns.length + ' 个函数 ' + SCRIPT_NOISE_MS / 1000 + ' 秒里在 ' + new Set(l.map((x) => x.task)).size
+      this.hooks.log('info', '记录加密调用：' + scriptNameOf(plan.points[i]) + ' 里猜的 ' + seen.length + ' 个函数 ' + SCRIPT_NOISE_MS / 1000 + ' 秒里在 ' + new Set(l.map((x) => x.task)).size
         + ' 段不同的脚本执行里一共停了 ' + l.length + ' 次（这个脚本一直在跑：鼠标、键盘事件，定时器里都在调用，多半是安全、上报之类的代码），不再记录它们；这个脚本里别的猜的函数停一次就撤，免得拖慢页面');
     }
   }
@@ -2447,14 +2968,20 @@ export class CallRecorder {
   }
 
   /** 撤掉一个函数（见 noteDeep、onHeap；面板按 why 说为什么不再记录）：进了还没返回的那几次照样交给面板（入口读到的参数不丢），记成没等到返回；它进去时盯上的浏览器自带函数放掉 */
-  private muteNow(i: number, why: 'deep' | 'heap'): void {
+  private muteNow(i: number, why: 'hot' | 'deep' | 'heap'): void {
+    this.letGo(i);
+    this.unarm(i, why);
+  }
+
+  /** 进了还没返回的那几次，交给面板，不再等 */
+  private letGo(i: number): void {
     const rows = this.open.get(i) ?? [];
     for (const row of rows) this.push(this.noReturn(row));
     if (this.primOpen.some((x) => rows.includes(x.row))) {
       this.primOpen = this.primOpen.filter((x) => !rows.includes(x.row));
       if (!this.primOpen.length) void this.disarmPrims();
     }
-    this.unarm(i, why);
+    this.open.delete(i);
   }
 
   /** 写字段的函数进去时要不要盯浏览器自带的函数：外面一层进去时已经盯上的照样记；没在盯的，这份文档里盯的那一次太慢（见 PRIM_SLOW_MS）或页面的堆涨多了（见 onHeap）就不再盯 */
@@ -2565,6 +3092,8 @@ export class CallRecorder {
    * 停在出口：对上同一次调用（同一个函数、调用栈一样深），读表达式栈顶的返回值
    */
   private async handleWasm(params: any, hit: WasmBp[], resume: boolean, gen: number): Promise<void> {
+    /** 这一次记到的（见 noteTurn）；WASM 里面互相调用的也停，没有记到什么 */
+    const got = new Map<number, unknown>();
     try {
       const frames: any[] = Array.isArray(params.callFrames) ? params.callFrames : [];
       const top = frames[0];
@@ -2585,6 +3114,7 @@ export class CallRecorder {
           const vals = await wasmParams(ask, top, f.params).catch(() => []);
           if (this.missed.has(gen)) row.partial = CUT + '，参数没有记全';
           vals.forEach((v, i) => { if (v) row.args.push({ name: '参数 ' + (i + 1), frame: 0, s: v.text, at: i }); });
+          got.set(b.fn, row.args.map((x) => x.s));
           row.read = 1;
           row.paused = Date.now() - t0;
           if (b.role === 'both') { row.out = ++this.tick; this.push(row); continue; }
@@ -2604,6 +3134,7 @@ export class CallRecorder {
           // 2026-12-07 gdtv.cn：签名在 WASM 里用 HMAC-SHA256 算，密钥是模块解密后放在内存里的一个串，脚本里没有。返回时读一遍内存
           const mem = await this.wasmTokens(top, f, (m, q) => this.read(gen, m, q)).catch(() => null);
           if (mem?.length) o.row.mem = mem;
+          got.set(b.fn, [o.row.args.map((x) => x.s), o.row.ret?.s, mem]);
           o.row.paused = (o.row.paused ?? 0) + Date.now() - t0;
           this.push(o.row);
         }
@@ -2611,7 +3142,7 @@ export class CallRecorder {
     } catch (e: any) {
       this.hooks.log('warn', '记录加密调用：读 WASM 函数的调用时出错：' + String(e?.message ?? e).slice(0, 160));
     } finally {
-      if (resume) await this.resumeIf(gen);
+      if (resume) { await this.resumeIf(gen); this.noteTurn(params, hit.map((b) => WASM_KEY - b.fn), (k) => got.get(WASM_KEY - k)); }
       this.releaseGroup(gen);
       if (this.active && this.plan && this.seq >= this.plan.maxRows) void this.stop('到了条数上限（' + this.plan.maxRows + ' 条）');
     }
@@ -2648,7 +3179,16 @@ export class CallRecorder {
     f.recent = f.recent.filter((t) => now - t < HOT_WINDOW_MS);
     f.recent.push(now);
     if (f.recent.length <= HOT_HITS) return false;
-    f.muted = true;
+    this.unwasm(fi);
+    this.hooks.log('info', '记录加密调用：' + f.label + ' ' + (HOT_WINDOW_MS / 1000) + ' 秒里被调用了 ' + HOT_HITS + ' 多次，不再记录它');
+    return true;
+  }
+
+  /** 不再记录这个 WASM 导出函数 */
+  private unwasm(fi: number): void {
+    this.wasmFns[fi].muted = true;
+    this.quiet.delete(WASM_KEY - fi);
+    this.turns.forget(WASM_KEY - fi);
     this.wasmOpen = this.wasmOpen.filter((o) => o.fn !== fi);
     for (const [id, b] of [...this.wasmBps]) {
       if (b.fn !== fi) continue;
@@ -2662,14 +3202,14 @@ export class CallRecorder {
       this.wasmAt.delete(at);
       if (this.wasmStale.has(b.sid)) this.leftovers.add(b.sid, [b.col]);
     }
-    this.hooks.log('info', '记录加密调用：' + f.label + ' ' + (HOT_WINDOW_MS / 1000) + ' 秒里被调用了 ' + HOT_HITS + ' 多次，不再记录它');
-    return true;
   }
 
   /** 新文档里页面的脚本还没执行：盯着的函数还没下的，在这里下（这时都还是浏览器自带的） */
   private async onFirstStatement(params: any, gen: number): Promise<void> {
     try {
       const top = params?.callFrames?.[0];
+      // 换网页的通知一到就问过一次（见 reset），这时肯定已经是新网页，再问一次
+      if (this.active && this.wasmBps.size) await this.wasmHere(!this.watchArmed);
       if (this.active && this.watches.length && !this.watchArmed && top?.callFrameId) {
         this.watchArmed = true;
         this.hookedNow = null;
@@ -2771,9 +3311,10 @@ export class CallRecorder {
 
   private async handleWatch(params: any, hit: { watch: number; native: boolean }[], resume: boolean, gen: number): Promise<void> {
     const began = Date.now();
+    let kept: CallRecordRow | undefined;
+    const h = hit.find((x) => !this.watchMuted.has(x.watch));
     try {
       const top = params.callFrames?.[0];
-      const h = hit.find((x) => !this.watchMuted.has(x.watch));
       if (!this.active || !top || !h) return;
       const w = this.watches[h.watch];
       if (!w || this.watchTooHot(h.watch, w)) return;
@@ -2816,12 +3357,16 @@ export class CallRecorder {
       if (hk.length) row.hooked = hk;
       row.out = ++this.tick;
       row.paused = Date.now() - began;
-      this.push(row);
+      this.push(kept = row);
     } catch (e: any) {
       this.hooks.log('warn', '记录加密调用：读这次调用时出错：' + String(e?.message ?? e).slice(0, 160));
     } finally {
       if (resume) await this.resumeIf(gen);
       this.releaseGroup(gen);
+      // 写了要找的 Cookie（盯着的都是要找的那几个名字）：和收发要找的请求一样，算它的那几个函数是有用的
+      if (h && this.watches[h.watch]?.what === 'cookie') this.turns.request(this.pageTime(), 'wanted');
+      // 只比调用处写的实参；地址不比 ? 后面的（时间戳）
+      else if (resume && h) this.noteTurn(params, [-1 - h.watch], () => kept?.args.filter((x) => x.arg !== undefined).map((x) => (/^(?:xhr-open|fetch)$/.test(kept?.what ?? '') ? x.s?.replace(/\?.*/s, '') : x.s ?? x.h)), 0);
       const plan = this.plan;
       if (this.active && plan && this.seq >= plan.maxRows) void this.stop('到了条数上限（' + plan.maxRows + ' 条）');
     }
@@ -2905,15 +3450,37 @@ export class CallRecorder {
     l.push(now);
     this.watchRecent.set(index, l);
     if (l.length <= HOT_HITS) return false;
+    this.unwatch(index);
+    this.hooks.log('info', '记录加密调用：浏览器自带的 ' + WATCH_LABEL[w.what] + ' ' + (HOT_WINDOW_MS / 1000) + ' 秒里被调用了 ' + HOT_HITS + ' 多次，不再盯它，免得拖慢页面');
+    return true;
+  }
+
+  /** 不再盯这个浏览器自带的函数（换了网页再盯，见 reset）：撤掉它上面的断点 */
+  private unwatch(index: number): void {
     this.watchMuted.add(index);
+    this.hooks.emit({ kind: 'call-record-unwatched', what: this.watches[index].what });
     for (const [id, b] of [...this.wbps]) {
       if (b.watch !== index) continue;
       this.wbps.delete(id);
-      this.retire(id);
-      void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+      this.discard(id);
     }
-    this.hooks.log('info', '记录加密调用：浏览器自带的 ' + WATCH_LABEL[w.what] + ' ' + (HOT_WINDOW_MS / 1000) + ' 秒里被调用了 ' + HOT_HITS + ' 多次，不再盯它，免得拖慢页面');
-    return true;
+  }
+
+  /** 按编号（函数的下标；浏览器自带函数 -1 减第几个；WASM 导出函数 WASM_KEY 减第几个）：不再记录了没有；日志里怎么叫 */
+  private isOff(k: number): boolean { return k <= WASM_KEY ? !!this.wasmFns[WASM_KEY - k]?.muted : k < 0 ? this.watchMuted.has(-1 - k) : this.muted.has(k); }
+  private nameOf(k: number): string { return k <= WASM_KEY ? this.wasmFns[WASM_KEY - k].label : k < 0 ? '浏览器自带的 ' + WATCH_LABEL[this.watches[-1 - k].what] : this.plan?.points[k]?.label ?? '函数'; }
+
+  /** 后台：一个断点的条件又判断了一次（length：那段脚本的长度，见 condition-checks.ts）。判断得太频繁的撤掉，停没停下都算 */
+  onCheck(length: number): void {
+    const plan = this.plan;
+    if (!this.active || !plan) return;
+    const names: string[] = [];
+    for (const [k, times] of this.checks.hit(length, Date.now())) {
+      if (this.isOff(k)) continue;
+      names.push(this.nameOf(k) + ' ' + times + ' 次');
+      if (k <= WASM_KEY) this.unwasm(WASM_KEY - k); else if (k < 0) this.unwatch(-1 - k); else this.muteNow(k, 'hot');
+    }
+    if (names.length) this.hooks.log('info', '记录加密调用：页面调用得太频繁，' + CHECK_WINDOW_MS / 1000 + ' 秒里光是判断要不要停就有 ' + names.slice(0, 3).join('、') + (names.length > 3 ? ' 等 ' + names.length + ' 个' : '') + '，不再记录，免得拖慢页面');
   }
 
   private retire(id: string): void {
@@ -2924,6 +3491,8 @@ export class CallRecorder {
   private unarm(index: number, why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap'): void {
     this.hooks.emit({ kind: 'call-record-muted', point: index, why });
     this.muted.add(index);
+    this.quiet.delete(index);
+    this.turns.forget(index);
     this.open.delete(index);
     this.once.delete(index);
     this.late.delete(index);
@@ -2935,6 +3504,7 @@ export class CallRecorder {
     this.entered.delete(index);
     void this.keepSites();
     if (this.byLocation(index)) this.gone.add(index);
+    this.renewEvals();
   }
 
   /** 按位置（脚本编号）下断点的点：没有地址、也没有 CDP 的哈希（见 setAt）；刷新后随旧文档没了，不再下回来 */
@@ -3118,6 +3688,23 @@ export class CallRecorder {
     if (n < limit) return;
     this.unarm(index, 'dull');
     this.hooks.log('info', '记录加密调用：' + p.label + ' 连着 ' + limit + ' 次返回的都不是字符串或字节（取对象、取模块的工具函数），不再记录它');
+  }
+
+  /** 又返回了一次：参数全是数、返回的也是数的，两秒里有 ARITH_HITS 次就不再记它。参数只在返回了数的时候看一遍，不全是数的以后不看了 */
+  private async arithmetic(index: number, p: CallRecordPoint, top: any, gen: number): Promise<void> {
+    const type = top.returnValue?.type;
+    if (!type || type === 'undefined' || !this.guessed(index) || this.muted.has(index) || this.notArith.has(index)) return;
+    const objectId = (Array.isArray(top.scopeChain) ? top.scopeChain : []).find((s: any) => s?.type === 'local')?.object?.objectId;
+    const h = type === 'number' && objectId ? await this.headOf(top).catch(() => null) : null;
+    const r = h?.names.size ? await this.read(gen, 'Runtime.getProperties', { objectId, ownProperties: true }).catch(() => null) : null;
+    if (this.past(gen) || this.missed.has(gen)) return;
+    const own: any[] = (Array.isArray(r?.result) ? r.result : []).filter((x: any) => h!.names.has(String(x?.name)));
+    if (!own.length || own.some((x) => !/^(?:number|undefined)$/.test(String(x?.value?.type)))) { this.notArith.add(index); return; }
+    const now = this.pageTime(), l = [...(this.arith.get(index) ?? []).filter((t) => now - t < HOT_WINDOW_MS), now];
+    this.arith.set(index, l);
+    if (l.length < ARITH_HITS) return;
+    this.unarm(index, 'dull');
+    this.hooks.log('info', '记录加密调用：' + p.label + ' 的参数和返回值都是数（算法内部的加法、移位这类），' + HOT_WINDOW_MS / 1000 + ' 秒里已经返回了 ' + ARITH_HITS + ' 次，不再记录它');
   }
 
   /** 停在多下的返回处，没用上：连着几次的，撤掉它们。算「太频繁」「返回的不是字符串」都和原来那几处分开，不连累它们 */
@@ -3673,8 +4260,8 @@ export class CallRecorder {
     return v.type === 'bigint' || (v.type === 'object' && row.ret.h !== undefined);
   }
 
-  /** 进去时没读的函数返回了字符串或字节：读它这一帧的变量（参数和算出的中间值；太长的字节不读，不读 this，见 LAZY_MAX_BYTES）。seen：进去时停到了 */
-  private async readAtReturn(top: any, row: CallRecordRow, gen: number, seen: boolean): Promise<void> {
+  /** 进去时没读的函数返回了字符串或字节：读它这一帧的变量（参数和算出的中间值；太长的字节不读，不读 this，见 LAZY_MAX_BYTES）。seen：进去时停到了；up：调用它的那一层 */
+  private async readAtReturn(top: any, row: CallRecordRow, gen: number, seen: boolean, up?: any): Promise<void> {
     const t0 = Date.now();
     const lits: { name: string; text: string; at: number }[] = [];
     try {
@@ -3685,7 +4272,7 @@ export class CallRecorder {
         if (got.longs.length) row.longs = got.longs;
         row.read = 1;
       }
-      await this.asPassed(top, row, lits, gen, seen);
+      await this.asPassed(top, row, lits, gen, seen, up);
     } finally { row.paused = (row.paused ?? 0) + Date.now() - t0; }
   }
 
@@ -3695,7 +4282,7 @@ export class CallRecorder {
    * 2026-12-16 6d 核对：原来都当成传给它的。function sign(t) { var out = mix(t, SALT); return out; } 的 out 也成了「参数」，和返回值一样，加密过程里这一步当成
    * 只是换了写法收起来了；t = t + SALT 以后的 t 也说成是传给它的
    */
-  private async asPassed(top: any, row: CallRecordRow, lits: { name: string; text: string; at: number }[], gen: number, seen: boolean): Promise<void> {
+  private async asPassed(top: any, row: CallRecordRow, lits: { name: string; text: string; at: number }[], gen: number, seen: boolean, up?: any): Promise<void> {
     // 读完的时候网页换了：脚本编号是旧网页的，不拿去问（见 docs）
     const h = this.past(gen) ? null : await this.headOf(top).catch(() => null);
     const changed = (name: string): boolean => {
@@ -3703,25 +4290,65 @@ export class CallRecorder {
       if (yes === undefined) h!.set.set(name, yes = mayAssign(h!.src, h!.fn, h!.body, h!.end, name));
       return yes;
     };
-    // 参数重新赋值过的，arguments 里的可能也跟着变了
-    const set = !h || [...h.names].some(changed);
-    let lost = set;
+    // 参数重新赋值过的，arguments 里的可能也跟着变了。原来的值，调用它的那一层里也许还读得到（见 passedBy）
+    const reset = h ? [...h.names].filter(changed) : [], given = h && up && reset.length ? await this.passedBy(up, top, h, reset, gen) : null;
+    const set = !h || reset.length > 0;
+    let lost = !h || reset.some((x) => !given?.has(x));
+    if (given?.size) {
+      row.args = [...[...given].flatMap(([name, x]) => (x.s === undefined ? [] : [{ name, frame: 0, s: x.s, at: x.at }])), ...row.args.filter((x) => x.frame !== 0 || !given.has(x.name.split('.')[0]))]
+        .sort((a, b) => a.frame - b.frame || (a.at ?? 99) - (b.at ?? 99));
+      if (row.longs) row.longs = row.longs.filter((x) => x.frame !== 0 || !given.has(x.name));
+    }
     for (const x of row.args) {
       if (x.frame !== 0) continue;
       const name = x.name.split('.')[0];
       if (!h || !(h.names.has(name) || name === 'this' || name === 'arguments')) { x.local = 'own'; continue; }
-      if (x.name === name && x.s !== undefined) { if (changed(name)) x.local = 'changed'; continue; }
+      if (x.name === name && x.s !== undefined) { if (changed(name) && !given?.has(name)) x.local = 'changed'; continue; }
       const same = x.s !== undefined ? x.s === row.ret?.s : x.h === row.ret?.h;
       if ((name === 'arguments' && set) || changed(name) || changed(x.name === name ? name + '.0' : x.name) || same) { x.local = 'changed'; lost = true; } else x.held = true;
     }
     for (const x of row.longs ?? []) if (!h?.names.has(x.name)) x.local = 'own'; else if (changed(x.name)) x.local = 'changed';
-    const own = h ? lits.filter((x) => h.names.has(x.name) && !changed(x.name)).slice(0, 8) : [];
+    const own = h ? [...lits.filter((x) => h.names.has(x.name) && !changed(x.name)), ...[...given ?? []].flatMap(([name, x]) => (x.text === undefined ? [] : [{ name, text: x.text, at: x.at }]))].sort((a, b) => a.at - b.at).slice(0, 8) : [];
     if (own.length) row.lits = own; else delete row.lits;
     // 进去时没停到的：不会停在半路的照调用栈认它里面的调用（见 CallRecordRow.late），会停在半路的认不出
     if (!seen) { if (h && suspends(h.src, h.fn) === false) row.late = true; else lost = true; }
     // 已经写着没读完的（见 CUT）不改
     if (lost) row.partial ??= '返回时才读的，参数只记了没改过的';
     if (row.partial && seen) row.late = false;
+  }
+
+  /**
+   * 参数（lost）到返回时已经改掉了的：调用它的那一层（up）还停在那一句上，从那里读传给它的。
+   * 2026-12-30 码上爬第 10 题：t 的消息是 xooo(s) 返回的，xooo 一开始就把 s 转成 UTF-8、再拿去当循环变量（自己改过的 MD5 多半这样写）。原来是从外面转手的那一层
+   * f(a) 看到的，那一层不再停了（见 passesOn）；往上找到的函数第一次都没停到进去，用户又多半只翻一页。
+   * 要拿得准：那里直接调用的就是它（经过 map、call、bind 的不是），实参写的是变量名、字面量和它们相加，变量是那一层自己的字符串、数字，它停着的时候没有谁能改
+   */
+  private async passedBy(up: any, top: any, h: Head, lost: string[], gen: number): Promise<Map<string, { at: number; s?: string; text?: string }>> {
+    const out = new Map<string, { at: number; s?: string; text?: string }>(), names = paramNames(h.src, h.fn, h.body);
+    const u = names && up.callFrameId ? await this.headOf(up).catch(() => null) : null, call = u && !this.past(gen) ? directCall(u.src, scriptOffset(u.text, up.location)) : null;
+    if (!names || !u || !call) return out;
+    const read = (objectId: string): Promise<any> => this.read(gen, 'Runtime.getProperties', { objectId, ownProperties: true });
+    try {
+      // 它自己的变量，里面一层块里的在前
+      const own = new Map<string, any>();
+      for (const x of Array.isArray(up.scopeChain) ? up.scopeChain : []) {
+        if (!/^(?:block|catch|local)$/.test(x?.type) || !x.object?.objectId) break;
+        for (const p of (await read(x.object.objectId))?.result ?? []) if (!own.has(String(p?.name))) own.set(String(p?.name), p?.value);
+        if (x.type === 'local') break;
+      }
+      const plain = (v: any): boolean => /^(?:string|number|boolean)$/.test(v?.type);
+      const want = lost.flatMap((name) => { const at = names.lastIndexOf(name), e = call.args[at]; return e?.uses?.every((x) => plain(own.get(x)) && staysSame(u.src, u.fn, u.body, u.end, x)) ? [{ name, at, e }] : []; });
+      if (!want.length) return out;
+      const f = await this.evalOne(up.callFrameId, call.callee, gen), here = top.functionLocation;
+      const is = f?.type === 'function' && f.objectId ? ((await read(f.objectId))?.internalProperties ?? []).find((x: any) => x?.name === '[[FunctionLocation]]')?.value?.value : null;
+      if (!is || !here || String(is.scriptId) !== String(here.scriptId ?? top.location?.scriptId) || !samePlace(is, here)) return out;
+      for (const { name, at, e } of want) {
+        const v = own.get(e.text) ?? await this.evalOne(up.callFrameId, '(' + e.text + '\n)', gen);
+        if (!plain(v) || (v.type === 'string' && String(v.value ?? '').length > MAX_TEXT)) continue;
+        out.set(name, v.type === 'string' ? { at, s: String(v.value ?? '') } : { at, text: String(v.unserializableValue ?? v.value) });
+      }
+    } catch { /* 读不到：照旧写没记全 */ }
+    return out;
   }
 
   /** 停住的这一帧的函数：参数表、函数体在源码的哪里（见 heads） */
@@ -3766,6 +4393,12 @@ export class CallRecorder {
       let index = this.climbedAt.get(key);
       if (index === undefined && (this.climbed.has(key) || this.climbs >= CLIMB_MAX || plan.points.length - this.gone.size >= POINTS_MAX)) continue;
       if (index !== undefined && this.muted.has(index)) continue;
+      // 混淆器包的那一层，返回的是里面那个函数返回的：不停在它上面（码上爬第 10 题翻一页，一半的暂停在这种函数上）
+      if (index === undefined) {
+        const h = await this.headOf(fr).catch(() => null);
+        if (!this.active || this.past(gen) || doc !== this.docs) break;
+        if (h && passesOn(h.src, h.body, h.end, h.names)) { this.climbed.add(key); continue; }
+      }
       // 内联事件的源码可能只有几条语句，没有参数表和函数体。即使同一地址曾经有点也要核对当前帧。
       const look = await this.returnsAhead(fr);
       if (!this.active || this.past(gen) || doc !== this.docs) break;
@@ -4090,6 +4723,7 @@ export class CallRecorder {
   }
 
   private push(row: CallRecordRow): void {
+    this.gave.set(row.point, row);
     this.outbox.push(row);
     if (this.outbox.length >= 50) { this.flush(); return; }
     if (!this.flushTimer) this.flushTimer = setTimeout(() => this.flush(), 250);
@@ -4131,11 +4765,13 @@ export class CallRecorder {
 
   private async end(reason: string): Promise<void> {
     this.probe = null;
+    this.calmAll();
     if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
-    // 先都算作撤掉了的（撤的过程中命中的直接继续），再一个个撤
+    // 先都算作撤掉了的（撤的过程中命中的直接继续），马上就撤：正停着读的那一次放行以后，页面不会再停在还没撤的上面
     this.dropInstr();
     const ids = [...this.ebps.keys(), ...[...this.bps].filter(([, b]) => !b.via).map(([id]) => id), ...this.wbps.keys(), ...this.wasmBps.keys(), ...this.pbps.keys(), ...[...this.sites.values(), ...(this.over ? [this.over] : [])].map((x) => x.id).filter(Boolean)];
     for (const id of ids) this.retire(id);
+    const removed = Promise.all(ids.map((id) => this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined)));
     this.over = null;
     this.bps.clear();
     this.ebps.clear();
@@ -4144,6 +4780,9 @@ export class CallRecorder {
     this.forgetLoops();
     this.late.clear();
     this.planned.clear();
+    this.loud = false;
+    this.writing = [];
+    this.wide = false;
     this.checked.clear();
     this.nests.clear();
     this.wbps.clear();
@@ -4159,11 +4798,12 @@ export class CallRecorder {
     try { await this.busy; } catch { /* 忽略 */ }
     await Promise.allSettled(this.arming);
     await this.dropFirstStmt();
-    await Promise.all(ids.map((id) => this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined)));
+    await removed;
     // 调试器已经重新报上来的脚本现在就清（还没报的等报上来时清）
     for (const sid of stale) if (this.wasmLive.has(sid)) await this.leftovers.sweep(this.send, sid);
     await this.setCache(false);
     void this.send('Runtime.releaseObjectGroup', { objectGroup: GROUP }).catch(() => undefined);
+    this.dropWatchGroups();
     if (this.heapVia === 'on') { this.heapVia = undefined; await this.send('Performance.disable', {}).catch(() => undefined); }
     this.flushOpen();
     this.flush();
@@ -4202,6 +4842,8 @@ export class CallRecorder {
       // 「太频繁」从新文档起重新数（2026-12-16 5d 核对：两次加载里各调用二十几次的，加在一起过了 HOT_HITS，不再记录了）
       this.recent.clear();
       this.watchRecent.clear();
+      // 新网页里重新下的断点（见 armWatches）又停得到了。原来还记成不盯的：每次停下都不记，也不再撤
+      this.watchMuted.clear();
       for (const f of this.wasmFns) f.recent = [];
       // 返回处的断点是按旧文档的脚本编号下的，随它没了：新文档里停在入口时再下
       for (const [i, l] of [...this.late]) {
@@ -4220,6 +4862,14 @@ export class CallRecorder {
       for (const b of this.bps.values()) { delete b.in; delete b.old; delete b.right; }
       this.copies.clear();
       this.forgetLoops();
+      // 安静下来的又照常停：新网页加载的时候没有人操作，那时调用的也要记
+      const calm = this.calmAll();
+      this.bornAt = this.pageTime();
+      this.writing = [];
+      this.wide = false;
+      this.run = null;
+      for (const x of this.met.values()) x.dry = 0;
+      void this.renew([...this.bps].filter(([, b]) => calm.has(b.point) || b.loud));
       for (const i of [...this.once]) if (this.byLocation(i)) this.once.delete(i); else void this.entryOn(i, [], true);
       for (const b of this.strays.splice(0)) {
         const p = this.plan?.points[b.point];
@@ -4231,9 +4881,11 @@ export class CallRecorder {
       // 原来在这里把它们从记着的里去掉，停下时又报不出编号（hitBreakpoints 是空的），当成用户的断点交给了面板，页面一直停在函数入口。
       // 现在都留着：停下时按位置认（wasmAt），调试器把脚本重新报上来时在同一处重新下（onWasmScript）
       for (const b of this.wasmAt.values()) this.wasmStale.add(b.sid);
+      if (this.wasmDoc >= 0) this.busy = this.busy.then(() => this.bounded(() => this.wasmHere()));
       // 盯着的浏览器自带函数随旧文档失效：新文档的第一段脚本前重新下（「脚本第一条语句前暂停」一直开着）。下在它们上面的断点不用撤：也随旧网页没了，新网页里是另一些编号
       // （2026-12-16 在 Chrome 159 里核对：刷新、在同一个进程里重新加载、后退回到缓存里的旧网页，都是）
       this.wbps.clear();
+      this.dropWatchGroups();
       this.pbps.clear();
       this.primOpen = [];
       this.watchArmed = false;

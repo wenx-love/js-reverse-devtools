@@ -7,7 +7,7 @@ import type { TraceFn, ComputedHeaderWrite, ValueAssign, ValueReturn, ValuePass 
 import { bytesForms } from '../../../core/crypto-calls.js';
 import type { RecordScan } from '../../../core/local-analysis.js';
 import { panelBudget, PANEL_WORKER_LIMIT, estimateBytes, LOCAL_BYTES_PER_CHAR } from '../worker-budget.js';
-import type { DebuggerPausedInfo, DiscoveredScript, NetworkRequestInfo, CallRecordRow, CallRecordFound, CallRecordHooked, CallRecordClimbed, CallRecordPoint } from '../../debugger/types.js';
+import type { DebuggerPausedInfo, DiscoveredScript, NetworkRequestInfo, CallRecordRow, CallRecordFound, CallRecordHooked, CallRecordClimbed, CallRecordPoint, CallRecordWatch } from '../../debugger/types.js';
 import type { Script, TraceSeed } from './types.js';
 import { codeRecovered, inspectedTabId } from './dom.js';
 import { requestLabel } from '../../../core/semantic-names.js';
@@ -44,10 +44,12 @@ export const TRACE_POINTS_MAX = 160;
 export const callRec = { active: false, starting: false, points: 0, scripts: 0, seeds: 0, traced: 0,
   /** 2026-12-14 《加密位置从值出发》：按代码写法挑出的函数有几个设上了断点、往上找到了几个调用它们的函数 */
   shapes: 0, climbed: 0, seedField: '', /** 从哪个请求的这个字段追的（见 requestPlace） */ seedOn: '', startedAt: 0, stoppedAt: 0, note: '',
-  /** 盯着的浏览器自带函数（写给人看的）；hooked：其中有页面在记录前就换掉了的（盯的是换上去的函数） */
-  watching: '', hooked: '',
+  /** 盯着的浏览器自带函数；tooOften：其中页面调用得太频繁、中途不再盯了的；hooked：其中有页面在记录前就换掉了的（盯的是换上去的函数），写给人看的 */
+  watches: [] as CallRecordWatch[], tooOften: [] as CallRecordWatch['what'][], hooked: '',
   /** 2026-12-06 spa14：记录着的 WASM 导出函数（写给人看的） */
-  wasm: '' };
+  wasm: '',
+  /** 按哪一次页面加载找的函数（session.docStartedAt）、那个网页的地址；cut：找的时候网页换了；followed：换了网页、自动按新网页重新开始的时间，用户自己点过开始以后是 0 */
+  doc: 0, page: '', cut: false, followed: 0 };
 /** 原文里像是有加密函数的脚本才去解析（CryptoJS 的属性名，摘要、加密、签名的名字，摘要的初始值和 HMAC 的填充常量） */
 /**
  * 记录加密调用时在多大的脚本里找加密函数（在 Worker 里找）。2026-12-06 国家医保局：解返回内容的 SM4 在 3,442,270 个字符的
@@ -258,7 +260,7 @@ export function askToRecord(sc: Script, offset: number): void {
 }
 export type CallRecordEvent = { kind: 'call-record-rows'; rows: CallRecordRow[] } | { kind: 'call-record-stopped'; reason: string; total: number }
   | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
-  | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] };
+  | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] } | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] };
 /** 停在浏览器自带的函数上、已经看过要不要从它往里追的那一处（脚本、行、列） */
 export const nativeSeedAsked = new Set<string>();
 /**

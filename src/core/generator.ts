@@ -55,9 +55,24 @@ export function generateCode(ast: File, options: GenerateOptions = {}): string {
   return result.code;
 }
 
-/** 行首偏移。按 ECMAScript 行终止符分行（LF、CRLF、单独的 CR、U+2028、U+2029），与 Babel loc 一致 */
+/** 长文本最近几份的结果留着：开始记录加密调用时，两百个函数各问一次它在第几行，一兆多的脚本每次从头数，面板停 1.4 秒 */
+const KEEP_FROM = 20_000, KEEP_TEXTS = 8;
+const kept: { text: string; starts: number[] }[] = [];
+/** 行首偏移。按 ECMAScript 行终止符分行（LF、CRLF、单独的 CR、U+2028、U+2029），与 Babel loc 一致。给的数组可能是共用的，只读 */
 export function lineStartOffsets(text: string): number[] {
+  if (text.length < KEEP_FROM) return countLines(text);
+  const i = kept.findIndex((x) => x.text === text);
+  const got = i < 0 ? { text, starts: countLines(text) } : kept.splice(i, 1)[0];
+  if (kept.unshift(got) > KEEP_TEXTS) kept.pop();
+  return got.starts;
+}
+function countLines(text: string): number[] {
   const out = [0];
+  // 只有 LF 的（打包过的几乎都是）：找下一个换行交给引擎，不一个个字符看（1.2 MB 的脚本第一次数要几十毫秒）
+  if (!text.includes('\r') && !text.includes('\u2028') && !text.includes('\u2029')) {
+    for (let i = text.indexOf('\n'); i >= 0; i = text.indexOf('\n', i + 1)) out.push(i + 1);
+    return out;
+  }
   for (let i = 0; i < text.length; i++) {
     const c = text.charCodeAt(i);
     if (c === 13 && text.charCodeAt(i + 1) === 10) continue; // CRLF 在 LF 处换行

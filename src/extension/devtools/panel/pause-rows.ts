@@ -4,11 +4,13 @@
 import { revealLine, refreshGutterMarks, paneRow } from '../code-reading.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { CODE_CHUNK_ROWS, HIGHLIGHT_MAX_LINES } from '../highlight.js';
+import { cellHtml } from '../long-line.js';
 import type { Script } from './types.js';
 import { codeMapped, codeOriginal, codeRecovered } from './dom.js';
 import { session } from './session.js';
-import { lineForOffset } from './semantic-store.js';
+import { lineForOffset } from '../line-map.js';
 import { markBreakpointRows } from './breakpoints.js';
+import { markChunk } from './chunk-marks.js';
 import { decorateInline } from './inline-values.js';
 
 // ── 断点位置：两栏跳到断点所在行 ──
@@ -92,6 +94,7 @@ export function openVisible(pre: HTMLPreElement): void {
   for (let i = lo; i < chunks.length && chunks[i].getBoundingClientRect().top < box.bottom; i++) {
     if (chunks[i].classList.contains('ph')) paneRow(pre, i * CODE_CHUNK_ROWS);
     chunks[i].classList.remove('cv-off');
+    markChunk(pre, chunks[i] as HTMLElement);
   }
 }
 /** 把某一行滚到这一栏中间（滚动期间暂停两栏同步） */
@@ -193,9 +196,8 @@ export const HIGHLIGHT_MAX_CHARS = 2_000_000;
  * 大文件渐进渲染（2026-12-05 用户：「请求这里，我点这里左边的代码栏有点卡」——点加密字段的写入位置，跳到 qcc 的 common.6dbf1496.js，两栏各 10.6 万行）。
  * 实测卡在两栏整份重画：每栏一次插入几十万个元素，各 0.4～0.6 秒，之后还要排版；开着无障碍时（输入法等程序会让 Chrome 打开）还要乘好几倍。
  * 超过 PROGRESSIVE_MIN_ROWS 行的代码先只插入空的块（按行数占位，与填上后一样高：滚动条和每一行的位置都不变），立刻填上第一块；
- * 靠近可见区的块由 watchChunks 马上填，其余由后台上色（highlightLater）由近到远直接用带颜色的写法填。全部填完后与整份渲染的结果相同。
- * 填之前就要用到某一行时（跳转、断点行、光标、两栏对齐、搜索）先填它所在的块（code-reading 的 paneRow）；
- * 折叠样式与行尾说明在填的时候补上（fillChunk）
+ * 靠近可见区的块由 watchChunks 填上，要用到某一行时（跳转、断点行、光标、两栏对齐、搜索）先填它所在的块（code-reading 的 paneRow）；
+ * 一直没用到的就一直空着。折叠样式、各种标记在填的时候补上（fillChunk）
  */
 export const PROGRESSIVE_MIN_ROWS = HIGHLIGHT_MAX_LINES;
 export interface ChunkFiller {
@@ -206,17 +208,16 @@ export interface ChunkFiller {
   /** 各块元素，按块号 */
   chunks: HTMLElement[];
   filled: Uint8Array;
-  /** 后台上色已经算好、还没用上的块（填的时候直接用） */
-  colored: (string[] | undefined)[];
   /** 已经是带颜色写法的块 */
   hasColor: Uint8Array;
-  /** 每块开头的高亮状态（Worker 算好的）：有它，填的时候直接带颜色，不用等前面的都算完 */
-  states: Uint8Array | null;
+  /** 每块开头的高亮状态，前 known 块的已经知道：填的时候直接带颜色（Worker 没有算好的，在后台从头往下算，见 highlightLater） */
+  states: Uint8Array;
+  known: number;
 }
 export const fillers = new WeakMap<HTMLElement, ChunkFiller>();
 export function codeRowHtml(i: number, gutterWidth: number, cell: string): string {
   return `<tr class="code-row" data-ln="${i}">` +
     `<td class="line-num">${String(i + 1).padStart(gutterWidth, ' ')}</td>` +
-    `<td class="line-code">${cell}</td>` +
+    `<td class="line-code">${cellHtml(cell)}</td>` +
     `</tr>`;
 }

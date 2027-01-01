@@ -6,6 +6,7 @@ import { parseCode } from '../../../core/parser.js';
 import { FN_SOURCE_MAX } from '../../debugger/capture-types.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { mapRange, pickedSpots, type PickedSpots } from '../../../core/pos-map.js';
+import type { PackedSpans } from '../../../core/packed-spans.js';
 import type { Script } from './types.js';
 import { codeMapped, codeOriginal, codeRecovered, tipPosSel } from './dom.js';
 import { session } from './session.js';
@@ -13,7 +14,7 @@ import { discoveredScripts } from './script-store.js';
 import { selectionToOriginal } from './locate.js';
 
 /** 右栏用的已验证替换（原文 [start, end) → 值的写法），不写进缓存 */
-export const decodedSpansOf = new WeakMap<Script, { start: number; end: number; text: string }[]>();
+export const decodedSpansOf = new WeakMap<Script, PackedSpans>();
 /** 位置映射 [生成代码偏移, 原文偏移, …]：还原后代码（还原视图给出）、格式化后的原文（格式化时给出）。两栏互相定位用，不写进缓存 */
 export const restoredPosOf = new WeakMap<Script, Int32Array>();
 export const formattedPosOf = new WeakMap<Script, Int32Array>();
@@ -26,11 +27,12 @@ const decodedExtendCache = new WeakMap<object, Map<number, number>>();
 function decodedExtendOf(sc: Script): Map<number, number> | undefined {
   const spans = decodedSpansOf.get(sc);
   const ext = restoredExtendOf.get(sc);
-  const key: object | undefined = spans ?? ext;
+  const key: object | undefined = ext ?? spans; // 值没变、又生成了一版的，spans 还是原来那一份
   if (!key) return undefined;
   let m = decodedExtendCache.get(key);
   if (!m) {
-    m = new Map((spans ?? []).map((x) => [x.start, x.end]));
+    m = new Map();
+    if (spans) for (let i = 0; i < spans.at.length; i += 3) m.set(spans.at[i], spans.at[i + 1]);
     if (ext) for (let i = 0; i < ext.length; i += 2) if (!m.has(ext[i]) || m.get(ext[i])! < ext[i + 1]) m.set(ext[i], ext[i + 1]);
     decodedExtendCache.set(key, m);
   }

@@ -8,7 +8,8 @@ import { shortUrl } from './text.js';
 import { rtLog } from './log.js';
 
 export type LocalOwner = 'resp' | 'field' | 'rec' | 'scan' | 'ahead' | 'map';
-interface LocalPending { id: number; job: LocalJob; resolve: (v: any) => void; reject: (e: Error) => void }
+/** early：用户还没点、先做起来的（field-ahead.ts），排在点了要的后面 */
+interface LocalPending { id: number; job: LocalJob; early: boolean; resolve: (v: any) => void; reject: (e: Error) => void }
 /** admitted：正在算的这个活内存预算已经放行（发给了 Worker）；running 有了、admitted 还没有，就是在等放行 */
 interface LocalLane { queue: LocalPending[]; running: LocalPending | null; worker: Worker | null; jobTimer: number | null; idleTimer: number | null; owner: LocalOwner; slot: BudgetSlot; admitted: boolean }
 const LANE_LABEL: Record<LocalOwner, string> = { resp: '分析返回内容的 Worker', field: '分析加密字段的 Worker', rec: '分析记录到的加密调用的 Worker', scan: '记录前分析脚本的 Worker', ahead: '同时搜算法步骤的 Worker', map: '读 source map 的 Worker' };
@@ -43,7 +44,7 @@ function failLocalRunning(lane: LocalLane, why: string): void {
 }
 function pumpLocalJobs(lane: LocalLane): void {
   if (lane.running || !lane.queue.length) return;
-  const p = lane.queue.shift()!;
+  const p = lane.queue.splice(Math.max(0, lane.queue.findIndex((x) => !x.early)), 1)[0];
   lane.running = p;
   if (lane.idleTimer !== null) { clearTimeout(lane.idleTimer); lane.idleTimer = null; }
   // 2026-12-07 内存预算放行了才开始（worker-budget.ts）：面板和它的 Worker 合用 4 GB，几个 Worker 的大活叠在一起占满了面板就不回应。
@@ -106,23 +107,49 @@ function startLocalJob(lane: LocalLane, p: LocalPending): void {
   lane.jobTimer = window.setTimeout(() => { failLocalRunning(lane, '超过 ' + LOCAL_JOB_TIMEOUT_MS / 1000 + ' 秒没算完'); pumpLocalJobs(lane); }, LOCAL_JOB_TIMEOUT_MS);
   try { lane.worker.postMessage({ id: p.id, op: 'local-analysis', params: p.job }); } catch (err: any) { failLocalRunning(lane, '向 Worker 发送失败：' + String(err?.message ?? err)); pumpLocalJobs(lane); }
 }
-export function localJob<T>(job: LocalJob, owner: LocalOwner): Promise<T> {
+export function localJob<T>(job: LocalJob, owner: LocalOwner, early = false): Promise<T> {
   const lane = localLanes[owner];
-  return new Promise<T>((resolve, reject) => { lane.queue.push({ id: ++localJobId, job, resolve, reject }); pumpLocalJobs(lane); });
+  return new Promise<T>((resolve, reject) => { lane.queue.push({ id: ++localJobId, job, early, resolve, reject }); pumpLocalJobs(lane); });
+}
+/** 这个活还在排着或者正在算；now：用户点了要的，排着的不再让别的先做 */
+export function localJobPending(job: LocalJob, owner: LocalOwner, now = false): boolean {
+  const lane = localLanes[owner], p = lane.queue.find((x) => x.job === job);
+  if (p && now) p.early = false;
+  return !!p || lane.running?.job === job;
 }
 /** 做不成（出错、超时、被取消）时返回 null；不是被取消的把原因记在日志里 */
-export async function localTry<T>(job: LocalJob, owner: LocalOwner, what: string): Promise<T | null> {
-  try { return await localJob<T>(job, owner); } catch (err: any) {
+export async function localTry<T>(job: LocalJob, owner: LocalOwner, what: string, early = false): Promise<T | null> {
+  try { return await localJob<T>(job, owner, early); } catch (err: any) {
     const m = String(err?.message ?? err);
     if (m !== LOCAL_CANCELLED) rtLog('warn', what + '：' + m);
     return null;
   }
 }
-/** 这一类的活不要了（用户点了别的请求、别的字段）：排着的去掉；正在算的连 Worker 一起停掉（同步的计算中途停不下来），下一个活来了再开 */
-export function dropLocalJobs(owner: LocalOwner): void {
-  const lane = localLanes[owner];
+const sharing = new Map<string, { job: LocalJob; run: Promise<unknown> }>();
+/**
+ * 同一个活（key）排着、正在算的共用一份，不做两遍；做不成的给 null，下次照样再做。
+ * early：用户还没点、先做起来的；排着的时候有人点了要，就往前排。结果由用的地方自己留
+ */
+export function localShared<T>(key: string, owner: LocalOwner, what: string, early: boolean, make: () => LocalJob): Promise<T | null> {
+  const k = owner + ':' + key, had = sharing.get(k);
+  if (had && localJobPending(had.job, owner, !early)) return had.run as Promise<T | null>;
+  const job = make(), run = localTry<T>(job, owner, what, early).then((got) => { if (sharing.get(k)?.job === job) sharing.delete(k); return got; });
+  sharing.set(k, { job, run });
+  return run;
+}
+/**
+ * 这一类的活不要了（用户点了别的请求、别的字段）：排着的去掉；正在算的连 Worker 一起停掉（同步的计算中途停不下来），下一个活来了再开。
+ * keep：先做起来的（early）里，接下来马上用得上的，正在算就让它算完（停掉的话，解析好的语法树要重新解析一遍）
+ */
+export function dropLocalJobs(owner: LocalOwner, keep?: (job: LocalJob) => boolean): void {
+  const lane = localLanes[owner], on = lane.running;
   for (const p of lane.queue.splice(0)) p.reject(new Error(LOCAL_CANCELLED));
-  if (lane.running) failLocalRunning(lane, LOCAL_CANCELLED);
+  if (on && !(lane.admitted && on.early && keep?.(on.job))) failLocalRunning(lane, LOCAL_CANCELLED);
+}
+/** 先做起来的（early）还没开始的不要了 */
+export function dropEarlyJobs(owner: LocalOwner): void {
+  const lane = localLanes[owner];
+  for (const p of lane.queue.filter((x) => x.early)) { lane.queue.splice(lane.queue.indexOf(p), 1); p.reject(new Error(LOCAL_CANCELLED)); }
 }
 /** 每个脚本里找到的加密 / 解密调用和它们附近的字面量：同一个页面上连着点几个请求、几个字段，用的是同一批脚本，不重新找 */
 export const sitesBy = new Map<string, SitesResult>();

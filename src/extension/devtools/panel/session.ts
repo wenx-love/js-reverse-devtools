@@ -7,7 +7,7 @@ import { initWasmPanel } from '../wasm-panel.js';
 import type { ViewSpot } from '../../../core/pos-map.js';
 import { type RoundSample } from '../../../core/ruishu-round.js';
 import type { DebuggerConnectionStatus, DebuggerPausedInfo, CallRecordWatch } from '../../debugger/types.js';
-import type { DocIdentity, LoadRec, MappedPane, PageDoc, ReportRow, Script, TraceSeed } from './types.js';
+import type { DocIdentity, LoadRec, MappedPane, PageDoc, Script, TraceSeed } from './types.js';
 import { randomId } from './text.js';
 
 export interface PanelSession {
@@ -18,9 +18,6 @@ export interface PanelSession {
   pickSeq: number;
   documentIdentity: DocIdentity | null;
   docStartedAt: number;
-  reportAll: ReportRow[];
-  reportView: ReportRow[];
-  reportWindowKey: string;
   /** 当前断点位置：所在脚本（URL + 源码全文，与列表里的脚本按内容匹配）与原文偏移；执行恢复后清除 */
   pauseMark: { url: string; source: string; offset: number } | null;
   pageLoadId: string;
@@ -38,7 +35,13 @@ export interface PanelSession {
   /** 最近一次定位的目标（原文偏移）：格式化结果晚到、把左栏换成格式化后的代码时再标一次（rejumpAfterFormat） */
   lastJump: { sc: Script; offset: number; seq: number; at: number; spot?: ViewSpot; shown?: number } | null;
   reqSelected: string | null;
+  /** 返回内容里有看起来加密的部分的请求：最近看过的那一个（开始记录时，解它的函数不算无关的，见 crypto-calls.ts 的 skipsWhenFar） */
+  reqSealed: string | null;
+  /** 最近点的字段是哪个接口的（requestPlace）：下面 traceSeedsFor、watchFor、btoaWanted 都是看它时记下的 */
+  fieldOf: string | null;
   provSeq: number;
+  /** 用户最近一次点下去（请求、字段）的时间：在这之前列出的页面函数清单不再用（manual-capture.ts 的 listFunctions） */
+  actedAt: number;
   /** docs：读到了原文的文档；missing：DevTools 列出了、原文读不到的文档地址 */
   pageDocsKept: { docs: PageDoc[]; missing: string[] } | null;
   /** 刚读过的页面现在的 HTML：同一次核对里会连着找几段值，几秒内不重读（页面刷新、跳转时清掉） */
@@ -96,9 +99,6 @@ export const session: PanelSession = {
   pickSeq: 0,
   documentIdentity: null,
   docStartedAt: 0,
-  reportAll: [],
-  reportView: [],
-  reportWindowKey: '',
   pauseMark: null,
   pageLoadId: randomId(),
   loadStore: null,
@@ -108,7 +108,10 @@ export const session: PanelSession = {
   jumpSeq: 0,
   lastJump: null,
   reqSelected: null,
+  reqSealed: null,
+  fieldOf: null,
   provSeq: 0,
+  actedAt: 0,
   pageDocsKept: null,
   liveHtmlKept: null,
   scanAheadWanted: false,

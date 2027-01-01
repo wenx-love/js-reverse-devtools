@@ -4,6 +4,7 @@
  */
 import { isDebuggerStatementAt, muteBreakpointParams, shouldMuteAnonymous, stackHasRecursion } from '../../core/debugger-statement.js';
 import { FIRST_STATEMENT_URL, OVER_URL, READ_URL } from './call-recorder.js';
+import { isConditionScript } from './condition-checks.js';
 import { isWasmFrame } from './wasm-frames.js';
 import { isTinyAnonymous, tinyKey, RecentTiny, FloodMeter } from './tiny-scripts.js';
 import { setCookieExpiry } from '../../core/value-history.js';
@@ -11,6 +12,8 @@ import { heldBefore, stopsBefore } from '../../core/held-time.js';
 import { createRoundCapture } from './round-capture.js';
 import { SocketFeed } from './socket-feed.js';
 import { Tagger, tagOf, targetKey, targetNo, untag } from './target-ids.js';
+import { Placing } from './placing.js';
+import { CallGate } from './call-gate.js';
 import type {
   DebuggerConnectionStatus,
   DebuggerPausedInfo,
@@ -35,6 +38,12 @@ interface PendingCommand {
   timer: ReturnType<typeof setTimeout>;
 }
 const pendingCommands = new Map<number, Set<PendingCommand>>();
+/** 正在下、答复还没到的断点 */
+const placing = new Placing();
+/** 只读调用和下断点互相等 */
+const gate = new CallGate();
+/** 这个会话里有插件自己的只读调用发出去了、还没返回：这时下不了断点 */
+export const calling = (tabId: number, sid: string): boolean => gate.calling(tk(tabId, sid));
 
 function rejectPending(tabId: number, reason: string): void {
   const set = pendingCommands.get(tabId);
@@ -56,6 +65,10 @@ export interface CaptureHooks {
   /** shown：继续的是面板上显示着的那一处 */
   onResumed?: (tabId: number, sid: string, shown: boolean) => void;
   onReset?: (tabId: number, reason: string) => void;
+  /** 一个断点的条件判断了一次（见 condition-checks.ts）：length 是 V8 编译它的那段脚本的长度 */
+  onCondition?: (tabId: number, sid: string, length: number) => void;
+  /** 发出了一个请求（sent）、收完了一个返回、收发了一条套接字消息。type：CDP 的资源类型（见 self-calls.ts） */
+  onTraffic?: (tabId: number, url: string, type: string, sent: boolean) => void;
   /** 2026-12-18：要停收脚本通知了（见 stopScriptNotices）：记录加密调用、跟踪这些先收尾 */
   onScriptFlood?: (tabId: number) => Promise<void> | void;
   /** 2026-12-26：连上了一个子目标（Worker、跨站 iframe），还没放行：要赶在它的第一句之前下的断点在这里下 */
@@ -157,6 +170,22 @@ const HOLD_COUNT = 40;
 const HOLD_COUNT_RECURSION = 20;
 /** 因为风暴停着没有自动继续的 tab */
 const heldForStorm = new Set<number>();
+/**
+ * 2026-12-31 用户（码上爬第 9 题：没勾那一项时请求根本发不出来，请求列表是空的）：停住时 DevTools 自己切到「源代码」，停在一段只有 debugger 的代码上，
+ * 怎么办写在 OB-Recover 面板的横幅里，看不见。扩展不能自己切到面板（panel.show() 只在用户点了它在 DevTools 里的按钮时才有效），
+ * 就写在页面上 Chrome 说「已在调试程序中暂停」的那个位置：是浏览器画的，不在网页里，网页看不到。窄的页面后面会截掉，要紧的写前面
+ */
+const HOLD_MESSAGE = '反调试停住了页面，怎么办见 OB-Recover 面板：F1 → 忽略列表 → 勾「来自 eval 或控制台的匿名脚本」→ 刷新页面';
+function holdMessage(tabId: number, on: boolean): void {
+  const list: [string, Record<string, unknown>][] = on ? [['DOM.enable', {}], ['Overlay.enable', {}], ['Overlay.setPausedInDebuggerMessage', { message: HOLD_MESSAGE }]] : [['Overlay.disable', {}], ['DOM.disable', {}]];
+  for (const [method, params] of list) void sendCommand(tabId, method, params, SEND_TIMEOUT_MS, '').catch(() => undefined);
+}
+/** 不再停着了：收掉页面上那句话。本来没停着的给 false */
+function endHold(tabId: number): boolean {
+  if (!heldForStorm.delete(tabId)) return false;
+  holdMessage(tabId, false);
+  return true;
+}
 /** 设了「不再暂停」的匿名脚本 1 秒内又新建超过这么多段（递归、死循环），撤掉它：静音的 debugger 每次都要算一次断点条件，递归里会把页面拖死 */
 const MUTED_STORM_PER_SEC = 20;
 /** 跳过的次数（日志：第 1 次和每 100 次） */
@@ -169,6 +198,14 @@ const skippedDebugger = new Map<number, number>();
  */
 const stopNow = new Map<string, number>();
 let stopCount = 0;
+/**
+ * 主页面现在这个网页的默认执行环境（CDP 的 uniqueId，同一个网页断开再连上还是原来那几个）。断开以后也留着：再连上时一个都对不上，
+ * 就是断开的时候换了网页。2027-01-01 实测：点「断开」、打开另一个网站、再「连接」，上一个网站的脚本编号都还留着，
+ * 新网站里编号一样的脚本当成已经有了，没有交给面板（11 个只到了 5 个），记录加密调用记到 0 次
+ */
+const docContexts = new Map<number, Set<string>>();
+/** 面板没了、标签页关了：再连上时不用和以前比 */
+export const forgetDocument = (tabId: number): void => { docContexts.delete(tabId); };
 /** 我们自己发的 resume 带来的 resumed 事件不转给面板（面板没收到那次暂停） */
 const swallowResumed = new Map<string, number>();
 /**
@@ -268,7 +305,7 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
     stopNow.set(key, 0);
     heldClose(key);
     pauseOurs.delete(key);
-    if (heldForStorm.delete(tabId)) emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } });
+    if (endHold(tabId)) emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } });
     else resumedNow(tabId, '');
   }
   // 关的时候页面换了：resumeScriptNotices 已经重新打开，新页面不挂横幅、不清断点
@@ -277,7 +314,7 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
   const m = mutedDebugger.get(tabId);
   if (m) for (const [k, b] of [...m]) if (!b.sid) m.delete(k);
   for (const k of [...anonByHash.keys()]) if (k.startsWith(tk(tabId, '') + '|')) anonByHash.delete(k);
-  heldForStorm.delete(tabId);
+  endHold(tabId);
   emit(tabId, { type: 'debugger-event', event: { kind: 'script-flood', count, seconds: 5 } });
 }
 /** 页面刷新、跳转了：停收的重新打开（新页面再刷，再停） */
@@ -334,7 +371,7 @@ function clearDebuggerSkipState(tabId: number, keepMutes: boolean): void {
   anonDebuggerTimes.delete(tabId);
   stormNotified.delete(tabId);
   anonNotified.delete(tabId);
-  heldForStorm.delete(tabId);
+  endHold(tabId);
   if (!keepMutes) { floodOff.delete(tabId); for (const m of [floodMeters, pauseOurs, heldSpans, heldSince]) for (const k of [...m.keys()]) if (k.startsWith(tabId + '|')) m.delete(k); }
   reqMeta.delete(tabId);
 }
@@ -392,6 +429,7 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
     // 风暴停不下来：不再自动继续，页面停在这一处等用户（只管主页面；这次暂停不交给面板当作用户的断点）
     if (!sid && times.length >= (stackHasRecursion(params?.callFrames) ? HOLD_COUNT_RECURSION : HOLD_COUNT)) {
       heldForStorm.add(tabId);
+      holdMessage(tabId, true);
       anonDebuggerTimes.set(tabId, []);
       const n = skippedDebugger.get(tabId) ?? 0;
       log(tabId, 'warn', `页面在 ${STORM_WINDOW_MS / 1000} 秒内 ${times.length} 次执行匿名脚本里的 debugger（反调试，已自动跳过 ${n} 次）：再跳下去页面会卡死，已停在这一处不再自动继续。在 DevTools 设置 → 忽略列表 → 勾选「来自 eval 或控制台的匿名脚本」，再点面板上方提示里的「继续运行」`);
@@ -688,7 +726,8 @@ function pageResetEvent(tabId: number): void {
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const tabId = source.tabId;
-  if (tabId === undefined || !attachedTabs.has(tabId)) return;
+  if (tabId === undefined) return;
+  if (!attachedTabs.has(tabId)) { dropStray(tabId); return; }
   // 2026-12-04：worker、跨站 iframe 的会话（自动连上的子目标）
   const sid = String((source as any).sessionId ?? ''), child = childOf(tabId, sid), k = tk(tabId, sid);
   if (method === 'Target.attachedToTarget') { handleAttachedChild(tabId, params as any); return; }
@@ -702,6 +741,14 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 
   if (method.startsWith('Network.')) {
     noteRequest(tabId, sid, method, params);
+    if (hooks.onTraffic) {
+      const p = params as any;
+      if (method === 'Network.requestWillBeSent') hooks.onTraffic(tabId, String(p?.request?.url ?? ''), String(p?.type ?? ''), true);
+      else if (/^Network\.(?:loadingFinished|webSocketFrame(?:Sent|Received)|eventSourceMessageReceived)$/.test(method)) {
+        const of = reqMetaOf(tabId).get(String(p?.requestId));
+        if (of) hooks.onTraffic(tabId, of.url, of.type, method.endsWith('Sent'));
+      }
+    }
     if (socketFeedOf(tabId, sid).event(method, params)) return;
   }
 
@@ -729,13 +776,16 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       });
       return;
     }
+    // 停在刚下好、答复还没处理完的断点上：等一下再交，不然认不出是谁的（见 placing.ts）
+    const soon = Array.isArray(p.hitBreakpoints) ? placing.wait(k, p.hitBreakpoints.map((h: unknown) => String(untag({ breakpointId: h }).params?.breakpointId ?? h))) : null;
+    if (soon) { void soon.then(() => { if (attachedTabs.has(tabId) && stillPaused(tabId, sid, p.obStop)) deliverPaused(tabId, p); }); return; }
     deliverPaused(tabId, p);
   } else if (method === 'Debugger.resumed') {
     stopNow.set(k, 0);
     pauseOurs.delete(k);
     heldClose(k);
     // 因为风暴停着的那一次被继续了（用户点了面板上的「继续运行」，或在 DevTools 里按了继续）：这次不是面板知道的暂停，不转给面板
-    if (!sid && heldForStorm.delete(tabId)) { emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } }); return; }
+    if (!sid && endHold(tabId)) { emit(tabId, { type: 'debugger-event', event: { kind: 'antidebug-released' } }); return; }
     const sw = swallowResumed.get(k) ?? 0;
     if (sw > 0) { swallowResumed.set(k, sw - 1); return; }
     if (sid && !child!.full) return;
@@ -743,6 +793,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   } else if (method === 'Debugger.globalObjectCleared' || method === 'Runtime.executionContextsCleared') {
     stopNow.set(k, 0);
     heldClose(k);
+    if (!sid) docContexts.set(tabId, new Set());
     if (sid) childReloaded(tabId, sid); else pageResetEvent(tabId);
   } else if (method === 'Network.requestServedFromCache') {
     const p = params as any;
@@ -835,14 +886,22 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
     // 记录加密调用读值、问页面执行完没有时交给 Runtime.callFunctionOn 的函数（每调一次 V8 编译出一段，见 call-recorder.ts 的 READ_URL、OVER_URL）：不是页面的脚本
     if ((params as any)?.url === READ_URL || (params as any)?.url === OVER_URL) return;
+    // 断点的条件（每判断一次编译一段）：也不是。记录加密调用的断点按它数判断了几次
+    if (isConditionScript(params as any)) { hooks.onCondition?.(tabId, sid, Number((params as any).length)); return; }
     if (child && !child.full) { noteMeta(metasOf(tabId, sid), params); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
   } else if (method === 'Runtime.executionContextCreated') {
     // 新文档的默认上下文（扩展的隔离世界 isDefault 为 false，不算）
-    if ((params as any)?.context?.auxData?.isDefault === true) resetAwaitingDocument.delete(k);
+    const ctx = (params as any)?.context;
+    if (ctx?.auxData?.isDefault === true) {
+      resetAwaitingDocument.delete(k);
+      if (!sid && ctx.uniqueId) docContexts.set(tabId, (docContexts.get(tabId) ?? new Set()).add(String(ctx.uniqueId)));
+    }
     if (!sid) emit(tabId, {
       type: 'debugger-event',
       event: { kind: 'context-created', context: (params as any)?.context },
     });
+  } else if (method === 'Runtime.executionContextDestroyed') {
+    if (!sid) docContexts.get(tabId)?.delete(String((params as any)?.executionContextUniqueId ?? ''));
   }
 });
 
@@ -851,6 +910,11 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   if (tabId === undefined) return;
   
   log(tabId, 'warn', `调试器已断开: ${reason}`);
+  sessionOver(tabId, reason, reason);
+});
+
+/** 一个标签页的调试连接没了（Chrome 断开的、自己断开的）：这次连接里的状态都作废。error：告诉面板为什么断的（自己断开的不用） */
+function sessionOver(tabId: number, reason: string, error?: string): void {
   hooks.onReset?.(tabId, 'debugger detached: ' + reason);
   attachedTabs.delete(tabId);
   rounds.forget(tabId);
@@ -858,54 +922,77 @@ chrome.debugger.onDetach.addListener((source, reason) => {
   clearDebuggerSkipState(tabId, false);
   rejectPending(tabId, '调试器已断开: ' + reason);
   tabStatus.set(tabId, 'disconnected');
-  emit(tabId, {
-    type: 'debugger-event',
-    event: { kind: 'status-changed', status: 'disconnected', error: reason },
-  });
-});
+  emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'disconnected', ...(error ? { error } : {}) } });
+}
 
 // ── 公开 API ──
 
-/** 正在连接中的标签页：面板等不到答复会再发一次连接请求，不能对同一个标签页同时连两次（第二次会报「已有调试器连着」） */
-const attaching = new Set<number>();
+const chromeAttach = (tabId: number): Promise<void> => new Promise((resolve, reject) => {
+  chrome.debugger.attach({ tabId }, '1.3', () => { const e = chrome.runtime.lastError; if (e) reject(new Error(e.message)); else resolve(); });
+});
+const chromeDetach = (tabId: number): Promise<void> => new Promise((resolve, reject) => {
+  chrome.debugger.detach({ tabId }, () => { const e = chrome.runtime.lastError; if (e) reject(new Error(e.message)); else resolve(); });
+});
 
-export async function attach(tabId: number): Promise<void> {
+/** 正在断开的、上一个后台留下的调试连接（见 dropStray） */
+const straying = new Set<number>();
+/**
+ * 没连着，却收到了这个标签页的调试事件：上一个后台没了（崩溃、被浏览器关掉），它的调试连接还留着，断点也还在，页面停下来没人放行。断开它。
+ * 面板开着的，自己会再连上（panelPortLost）
+ */
+function dropStray(tabId: number): void {
+  if (attaching.has(tabId) || straying.has(tabId)) return;
+  straying.add(tabId);
+  void chromeDetach(tabId).catch(() => undefined).finally(() => straying.delete(tabId));
+}
+
+/** 正在连接中的标签页：面板等不到答复会再发一次连接请求，不能对同一个标签页同时连两次（第二次会报「已有调试器连着」） */
+const attaching = new Map<number, Promise<void>>();
+
+/** again：面板以前连上过，手上有那时的脚本、请求、记录 */
+export function attach(tabId: number, again = false): Promise<void> {
+  if (attaching.has(tabId)) {
+    emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'connecting' } });
+    return Promise.resolve();
+  }
   if (attachedTabs.has(tabId)) {
     log(tabId, 'info', '已连接');
     // 面板那边可能还显示着「连接中」（它重发了请求）：把实际状态再告诉它一次
     emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'connected' } });
-    return;
+    return Promise.resolve();
   }
-  if (attaching.has(tabId)) {
-    emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'connecting' } });
-    return;
-  }
+  const p = open(tabId, again).finally(() => attaching.delete(tabId));
+  attaching.set(tabId, p);
+  return p;
+}
 
-  attaching.add(tabId);
+async function open(tabId: number, again: boolean): Promise<void> {
   tabStatus.set(tabId, 'connecting');
   emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'connecting' } });
+  const before = docContexts.get(tabId);
 
   try {
-    await new Promise<void>((resolve, reject) => {
-      chrome.debugger.attach({ tabId }, '1.3', () => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else {
-          resolve();
-        }
-      });
-    });
+    try { await chromeAttach(tabId); } catch (e: any) {
+      // 「Another debugger is already attached」只在这个扩展自己已经连着时报（DevTools、别的扩展连着不算）：上一个后台没了，它的调试连接还占着。
+      // 2027-01-01 实测：原来点多少次「连接」都是这个错，只有重新加载插件才连得上。断开那一个，重新连
+      if (!/already attached/i.test(String(e?.message))) throw e;
+      await chromeDetach(tabId).catch(() => undefined);
+      await chromeAttach(tabId);
+    }
 
     attachedTabs.add(tabId);
     resetAwaitingDocument.delete(tk(tabId, ''));
 
-    // 启用 Debugger 和 Runtime 域
+    // 先看是不是断开以前的那个网页（见 docContexts），再收脚本：换了的，上一个网页的先作废。后台重启过、不知道以前是哪个网页的，面板手上有东西也作废
+    docContexts.set(tabId, new Set());
+    await sendCommand(tabId, 'Runtime.enable', {});
+    const same = [...(docContexts.get(tabId) ?? [])].some((x) => before?.has(x));
+    if (before?.size ? !same : again) hooks.onReset?.(tabId, 'page changed while detached');
     await sendCommand(tabId, 'Debugger.enable', {});
     // 2026-12-01 jianyu360：obfuscator.io 的 debugProtection 在页面启动时递归生成几千段 Function("debugger")。
     // V8 只有在所有调试会话都把匿名脚本列入忽略列表时才跳过这些 debugger（几乎不花时间）；本会话先列入，
     // DevTools 那边由用户在设置 → 忽略列表里勾选「来自 eval 或控制台的匿名脚本」（插件提示）。旧版 Chrome 不支持时忽略
     await sendCommand(tabId, 'Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }).catch(() => undefined);
-    await sendCommand(tabId, 'Runtime.enable', {});
     // 2026-12-02 路线第 1 项：请求发出时的调用栈（Network.requestWillBeSent 的 initiator.stack），异步调用栈一起带上（Promise、setTimeout 之前的那一段）
     await sendCommand(tabId, 'Debugger.setAsyncCallStackDepth', { maxDepth: 16 }).catch(() => undefined);
     // 2026-12-02 路线第 2 项（字段溯源）：请求正文也要（sign 常在 JSON 正文里），每个最多 64 KB，转给面板时再截到 32 KB
@@ -917,6 +1004,9 @@ export async function attach(tabId: number): Promise<void> {
     emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'connected' } });
     log(tabId, 'info', '已连接');
   } catch (err: any) {
+    // 连到一半没成的断干净：不然下一次「连接」只回「已连接」，脚本一个也收不到
+    if (attachedTabs.has(tabId)) { await chromeDetach(tabId).catch(() => undefined); if (attachedTabs.has(tabId)) sessionOver(tabId, '没有连成'); }
+    if (before) docContexts.set(tabId, before);
     tabStatus.set(tabId, 'error');
     const message = err.message || '连接失败';
     emit(tabId, {
@@ -925,36 +1015,18 @@ export async function attach(tabId: number): Promise<void> {
     });
     log(tabId, 'error', message);
     throw err;
-  } finally {
-    attaching.delete(tabId);
   }
 }
 
+/** 断开。正在连的，等它连完再断 */
 export async function detach(tabId: number): Promise<void> {
+  await attaching.get(tabId)?.catch(() => undefined);
   if (!attachedTabs.has(tabId)) return;
-
-  try {
-    await new Promise<void>((resolve, reject) => {
-      chrome.debugger.detach({ tabId }, () => {
-        if (chrome.runtime.lastError) {
-          reject(new Error(chrome.runtime.lastError.message));
-        } else {
-          resolve();
-        }
-      });
-    });
-
-    attachedTabs.delete(tabId);
-    rounds.forget(tabId);
-    resetFeeds(tabId);
-    clearDebuggerSkipState(tabId, false);
-    rejectPending(tabId, '调试器已断开（主动断开）');
-    tabStatus.set(tabId, 'disconnected');
-    emit(tabId, { type: 'debugger-event', event: { kind: 'status-changed', status: 'disconnected' } });
-    log(tabId, 'info', '已断开');
-  } catch (err: any) {
-    log(tabId, 'error', `断开失败: ${err.message}`);
-  }
+  // 报错也算断开了：Chrome 那边本来就没连着（标签页关了）
+  try { await chromeDetach(tabId); } catch (err: any) { log(tabId, 'warn', '断开时 Chrome 报错：' + String(err?.message ?? err)); }
+  if (!attachedTabs.has(tabId)) return;
+  sessionOver(tabId, '主动断开');
+  log(tabId, 'info', '已断开');
 }
 
 export function getStatus(tabId: number): DebuggerConnectionStatus {
@@ -972,6 +1044,8 @@ export async function sendCommand(
   timeoutMs: number = SEND_TIMEOUT_MS,
   /** 哪个会话；不给就看参数里的编号是哪个子目标的，都没有的是主页面 */
   session?: string,
+  /** 只读求值执行不到页面的函数（读浏览器自带的值），不用和下断点互相等（见 call-gate.ts） */
+  light = false,
 ): Promise<any> {
   if (attachedTabs.has(tabId) && session === undefined && method === 'Runtime.releaseObjectGroup') {
     // 释放对象组：用过它的子目标都要送
@@ -979,7 +1053,8 @@ export async function sendCommand(
     groupSids.delete(g);
     for (const s of sids ?? []) if (childOf(tabId, s)) void sendCommand(tabId, method, params, timeoutMs, s).catch(() => undefined);
   }
-  return new Promise((resolve, reject) => {
+  let placed: (() => void) | null = null, pass: (() => void) | null = null;
+  const answer = new Promise<any>((resolve, reject) => {
     if (!attachedTabs.has(tabId)) {
       reject(new Error('调试器未连接'));
       return;
@@ -1003,22 +1078,31 @@ export async function sendCommand(
       }, timeoutMs),
     };
     owner.add(entry);
-
-    chrome.debugger.sendCommand((sessionId ? { tabId, sessionId } : { tabId }) as any, method, plain.params, (result) => {
-      // 先读取 lastError：即使回复已被忽略，也不留下未检查的 runtime.lastError
-      const lastError = chrome.runtime.lastError;
-      clearTimeout(entry.timer);
-      // 已超时或已因断开被拒绝：迟到的回复直接忽略
-      if (!owner.delete(entry)) return;
-      if (lastError) {
-        reject(new Error(lastError.message));
-      } else {
-        child?.tagger.result(method, result);
-        noteInstr(tk(tabId, sessionId), method, params, result);
-        resolve(result);
-      }
+    pass = gate.pass(tk(tabId, sessionId), method, plain.params, light, () => {
+      // 排着队的时候已经不等了（超时、断开）
+      if (!owner.has(entry)) return;
+      placed = placing.sent(tk(tabId, sessionId), method, plain.params);
+      try {
+        chrome.debugger.sendCommand((sessionId ? { tabId, sessionId } : { tabId }) as any, method, plain.params, (result) => {
+          // 先读取 lastError：即使回复已被忽略，也不留下未检查的 runtime.lastError
+          const lastError = chrome.runtime.lastError;
+          clearTimeout(entry.timer);
+          // 已超时或已因断开被拒绝：迟到的回复直接忽略
+          if (!owner.delete(entry)) return;
+          if (lastError) {
+            reject(new Error(lastError.message));
+          } else {
+            child?.tagger.result(method, result);
+            noteInstr(tk(tabId, sessionId), method, params, result);
+            resolve(result);
+          }
+        });
+      } catch (e) { clearTimeout(entry.timer); owner.delete(entry); reject(e as Error); }
     });
   });
+  const done = (): void => { placed?.(); pass?.(); };
+  if (placed || pass) answer.then(done, done);
+  return answer;
 }
 
 /** 记下一个会话上本插件设了、撤了哪些插桩断点（插桩暂停交不交给记录器，见 Debugger.paused） */

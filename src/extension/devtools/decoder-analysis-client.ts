@@ -61,6 +61,12 @@ export interface AnalysisClientHooks {
    * 关掉才还回去；下一个任务来了再开新的。不给就一直留着（原来的行为）
    */
   idleMs?: number;
+  /**
+   * 2026-12-29（用户：「解决插件卡顿问题，保证用户体验流畅」）：分析结果只由源码决定，同一份源码换了 scriptId 再来就不再分析，编号、地址换成这次的。
+   * 页面里几个 iframe 各加载一遍的、刷新以后的都是这样：实测网易云打开一次，91 KB 的 watchman.min.js 被分析了十几遍，每遍 0.2 秒。
+   * keepChars：留着的源码加起来最多这么多字符，超出时丢最久没用的。不给就只按 scriptId 复用（原来的行为）
+   */
+  keepChars?: number;
 }
 
 /** 队列上限：超出后新任务显式失败，不静默丢弃、不伪装成功 */
@@ -103,6 +109,8 @@ interface Pending {
   priority?: boolean;
   /** 内存预算已经放行、还没告诉它做完 */
   admitted?: boolean;
+  /** 用户点了「刷新」：不用以前的结果 */
+  force?: boolean;
 }
 
 export class DecoderAnalysisClient {
@@ -113,6 +121,9 @@ export class DecoderAnalysisClient {
   private inflight: Pending | null = null;
   /** scriptId + scriptUrl + source 内容 → 已完成结果（含分析失败），用于去重 */
   private cache = new Map<string, AnalysisOutcome>();
+  /** 源码 → 分析过的结果（见 keepChars），换了页面照样留着；最近用过的在后面 */
+  private bySource = new Map<string, DiscoveryResult>();
+  private keptChars = 0;
   /** 正在排队或正在执行的任务 key */
   private active = new Set<string>();
   private history: AnalysisTaskInfo[] = [];
@@ -148,6 +159,14 @@ export class DecoderAnalysisClient {
       const hit = this.cache.get(key);
       if (hit && hit.kind === 'result') return Promise.resolve(hit);
       if (hit && hit.kind === 'error') this.cache.delete(key);
+    }
+
+    const known = opts.force ? null : this.fromSource(job);
+    if (known) {
+      const now = Date.now(), outcome: AnalysisOutcome = { kind: 'result', result: known }, id = this.nextId++;
+      this.cache.set(key, outcome);
+      this.publish({ info: { requestId: id, scriptId: job.scriptId, sourceVersion: sourceVersion(job.source), scriptUrl: job.scriptUrl, status: 'succeeded', queuedAt: now, startedAt: now, finishedAt: now, elapsedMs: 0 } }, true);
+      return Promise.resolve(outcome);
     }
 
     if (this.workerBroken) {
@@ -187,6 +206,7 @@ export class DecoderAnalysisClient {
         timer: 0,
         done: false,
         ...(opts.priority ? { priority: true } : {}),
+        ...(opts.force ? { force: true } : {}),
       };
       if (opts.priority) {
         // 2026-12-01：正在分析的是普通脚本（例如几百 KB 的库，要分析几分钟）时打断它，选中的脚本不用等
@@ -198,6 +218,28 @@ export class DecoderAnalysisClient {
       this.pump();
     });
   }
+
+  /** 同一份源码分析过：给一份新的（候选对象每个脚本各自一份），编号、地址换成这次的 */
+  private fromSource(job: AnalysisJob): DiscoveryResult | null {
+    const had = this.bySource.get(job.source);
+    if (!had) return null;
+    this.bySource.delete(job.source);
+    this.bySource.set(job.source, had);
+    const r = structuredClone(had);
+    r.scriptId = job.scriptId;
+    r.scriptUrl = job.scriptUrl;
+    for (const c of r.candidates) for (const s of c.callSites) { s.scriptId = job.scriptId; s.scriptUrl = job.scriptUrl; }
+    return r;
+  }
+  private keep(source: string, r: DiscoveryResult): void {
+    const max = this.hooks.keepChars ?? 0;
+    if (!r.analyzed || source.length > max) return;
+    if (!this.bySource.delete(source)) this.keptChars += source.length;
+    this.bySource.set(source, r);
+    for (const s of this.bySource.keys()) { if (this.keptChars <= max) break; this.bySource.delete(s); this.keptChars -= s.length; }
+  }
+  /** 「清理这个网站的缓存」：分析过的结果也不留 */
+  forget(): void { this.bySource.clear(); this.keptChars = 0; }
 
   /**
    * 2026-11-30 用户：「每次都要等 Decoder 跑完吗」。把还在排队的这个脚本移到队首（不打断正在执行的任务，不改变其他任务的相对顺序）。
@@ -240,6 +282,13 @@ export class DecoderAnalysisClient {
   /** 串行推进队列：并发上限为 1。给了内存预算的，队首的任务先等放行 */
   private pump(): void {
     if (this.disposed || this.inflight || this.admitting) return;
+    // 排队的时候，同一份源码已经分析完了：直接给，不占 Worker
+    for (let p = this.queue[0]; p && !p.force; p = this.queue[0]) {
+      const known = this.fromSource(p.job);
+      if (!known) break;
+      this.queue.shift();
+      this.settle(p, { kind: 'result', result: known });
+    }
     const gate = this.hooks.budget;
     if (!gate) {
       const next = this.queue.shift();
@@ -329,11 +378,20 @@ export class DecoderAnalysisClient {
 
   private finish(p: Pending, outcome: AnalysisOutcome): void {
     if (p.done) return;
+    const admitted = p.admitted === true;
+    p.admitted = false;
+    if (outcome.kind === 'result') this.keep(p.job.source, outcome.result);
+    this.settle(p, outcome);
+    this.pump();
+    // 下一个任务排上了再把放行还回去：别的活要地方时看得见这个 Worker 还有活，不急着关它
+    if (admitted) this.hooks.budget?.end();
+  }
+
+  /** 这个任务有结果了：记下来，告诉等它的人 */
+  private settle(p: Pending, outcome: AnalysisOutcome): void {
     p.done = true;
     if (p.timer) g.clearTimeout(p.timer);
     if (this.inflight === p) this.inflight = null;
-    const admitted = p.admitted === true;
-    p.admitted = false;
     this.active.delete(p.key);
     this.cache.set(p.key, outcome);
     p.info.status = outcome.kind === 'result' && outcome.result.analyzed !== false ? 'succeeded' : 'failed';
@@ -345,9 +403,6 @@ export class DecoderAnalysisClient {
     }
     this.publish(p, true);
     p.resolve(outcome);
-    this.pump();
-    // 下一个任务排上了再把放行还回去：别的活要地方时看得见这个 Worker 还有活，不急着关它
-    if (admitted) this.hooks.budget?.end();
   }
 
   /** 当前 Worker 已死亡：只结束该 Worker 的在飞任务，队列继续用新 Worker */
@@ -362,7 +417,7 @@ export class DecoderAnalysisClient {
     else this.pump();
   }
 
-  private publish(p: Pending, final = false): void {
+  private publish(p: Pick<Pending, 'info'>, final = false): void {
     const snapshot: AnalysisTaskInfo = { ...p.info };
     try { this.hooks.onTaskUpdate?.(snapshot); } catch { /* 观察点不能影响队列 */ }
     if (final) {

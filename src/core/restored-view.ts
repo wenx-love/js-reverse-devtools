@@ -33,7 +33,7 @@ import { computeScriptHash } from './hash-utils.js';
 import { parseCode } from './parser.js';
 import { generateCodeWithLineOrigins } from './generator.js';
 import { traverse, generate, t } from './transforms/_common.js';
-import { freshScopes, someNode, trackScopes, walk, traverseWhere } from './quick-walk.js';
+import { edited, freshScopes, someNode, trackScopes, walk, walkPlaced, traverseWhere } from './quick-walk.js';
 import {
   unflattenFixedDispatchers,
   type DispatchUnflattenRecord,
@@ -50,10 +50,11 @@ import { inlineLocalTableDecoders } from './transforms/local-table-decoder.js';
 import { unwrapValueSequences, unwrapSafeCallees, shortText, type ValueSequenceRecord } from './transforms/value-sequence.js';
 import type { File } from '@babel/types';
 import type { NodePath, TraverseOptions } from '@babel/traverse';
-import { annotateEvalStrings, attachEvalAnnotations, type EvalArgEvidence } from './eval-annotate.js';
+import { annotateEvalStrings, attachEvalAnnotations, evalOfString, type EvalArgEvidence } from './eval-annotate.js';
 import { applySemanticNames, moveNotesToLineEndMapped, addLineNote, type SemanticPlanItem } from './semantic-names.js';
 import { removeDeadDecoders, implicitGlobalAssignments } from './dead-decoder.js';
 import { detectCryptoConstants, findingNote, hashCandidates, STANDARD_VECTORS } from './crypto-detect.js';
+import { dryResultOf, type VerifiedSpans } from './script-dry.js';
 import { detectInterpreters, interpreterNote, handlerNote, kindCounts, handlerKindText, type VmOpKind } from './jsvmp.js';
 import { isDirectEvalCall } from './eval-scope.js';
 import { apiRoleNames, isFixedBinding } from './api-roles.js';
@@ -333,6 +334,12 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
   // 几千项连加的（AAEncode）Babel 解析不了，解包有自己的办法；它也解不开的照旧报解析错误
   let parsed: t.File | null = null, parseError: unknown = null;
   try { parsed = parseCode(derived) as t.File; } catch (e) { parseError = e; }
+  // 解包只看不改：它建的作用域，没有东西要解的话后面接着用
+  let scopes = parsed && trackScopes(parsed);
+  if (parsed) freshScopes(parsed);
+  // 有没有写着 eval("…") 的，在改动之前看：换掉的几处调用里面没有 eval，这棵树里没有的原文里也没有，不用为它再解析一遍原文
+  const EVAL = /\beval\b\s*(?:\(|\/[/*])|\\u(?:\{0*(?:65|76|61|6c)\}|00(?:65|76|61|6c))/i;
+  const evalStrings = EVAL.test(source) && (!parsed || runtime.applied.some((a) => /eval|\\u/i.test(a.original)) || someNode(parsed, evalOfString));
   const unpacked = parsed || /call stack/i.test(String((parseError as Error)?.message))
     ? unpackScript(derived, parsed, new Set(splices.map((a, i) => dStarts[i] + ':' + (dStarts[i] + a.replaced.length)))) : null;
   const unpackRejections = (unpacked?.rejected ?? []).map((r) => { const p = toLineCol(origLines, mapStart(r.start).offset); return { line: p.line, column: p.column, reason: r.reason }; });
@@ -347,7 +354,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
     for (const a of splices) { code += source.slice(at, a.start) + a.replaced; at = a.end; }
     derived = code + source.slice(at);
     measure();
-    parsed = null;
+    parsed = scopes = null;
   } else if (!parsed && !plain) throw parseError;
   if (plain) {
     const starts = lineStarts(derived), pos: number[] = [];
@@ -363,7 +370,8 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
     };
   }
   const ast = parsed ?? (parseCode(derived) as t.File);
-  const scopes = trackScopes(ast);
+  scopes ??= trackScopes(ast);
+  const tree = scopes;
   // 运行时替换写进派生源码的字面量（区间正好是一处替换）：初值是它的局部变量，读取处也能换成值（decoded-locals.ts）
   const verifiedSpans = new Set<string>();
   splices.forEach((a, i) => { if (!a.unpacked) verifiedSpans.add(dStarts[i] + ':' + (dStarts[i] + a.replaced.length)); });
@@ -385,7 +393,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
   // 每一步改了树都记进 raws 或 changes：记的条数变了，作用域要重新建（quick-walk.ts 的 trackScopes）
   // 只把字面量换成字面量、o["k"] 写成 o.k 的（sameNames），变量的声明和引用一处没动，不用重新建
   let noted = raws.length + changes.length;
-  const stepDone = (sameNames = false): void => { const n = raws.length + changes.length; if (n !== noted) { noted = n; if (!sameNames) scopes.changed(); } };
+  const stepDone = (sameNames = false): void => { const n = raws.length + changes.length; if (n !== noted) { noted = n; if (!sameNames) tree.changed(); } };
   const usedBefore = declaredAndUsed(ast);
   let passes = 0;
   for (let i = 0; i < MAX_PASSES; i++) {
@@ -472,8 +480,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
   guardDirectivePrologues(ast);
 
   // 3. eval("…") 字符串里的代码：在 eval 后面加注释显示，能证明的解码调用换成已验证的值（eval 本身不动）
-  // 源码里没有 eval( 的（也没有用 \u 写的 e、v、a、l）不用再解析一遍原文
-  const orig = /\beval\b\s*(?:\(|\/[/*])|\\u(?:\{0*(?:65|76|61|6c)\}|00(?:65|76|61|6c))/i.test(source) ? getScriptAst(script).ast : null;
+  const orig = evalStrings ? getScriptAst(script).ast : null;
   if (orig) {
     const notes = annotateEvalStrings(orig as any, own.candidates, opts.evalEvidence ?? []);
     attachEvalAnnotations(ast as any, notes);
@@ -505,7 +512,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
     });
     aliases.applied.push(...r.applied);
     aliases.rejected = r.rejected;
-    if (r.applied.length) scopes.changed();
+    if (r.applied.length) tree.changed();
   };
   expandAliases();
 
@@ -572,6 +579,9 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
     }
   };
   if (opts.fixedValues && opts.fixedValues.length) {
+    // 2027-01-01 用户（杭州服装，行尾写着「定值」、代码里却还是变量名）：「如果是定值的话就直接显示出来」「像key，iv这种如果是不变的就直接显示」。
+    // key、iv、盐、公钥这类材料在这次打开页面期间不变，读到就写出来；服务器每次打开页面换一把的也一样，声明后面写明会换
+    const materialAt = new Set(apiItems.filter((a) => a.material).map((a) => a.declStart));
     const want = new Map<number, { value: string; kind: 'string' | 'number' | 'boolean'; loads?: LoadStability }>();
     for (const f of opts.fixedValues) want.set(f.declStart, f);
     if (want.size) {
@@ -594,7 +604,8 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
             const genValue = (f.kind === 'string' || f.kind === 'number') && looksLikeTime(f.value);
             // 2026-12-01 用户选「第一次命中就直接替换，错了再撤回」：来自页面的值（km、ver、iv……）第一次断点就换；
             // 名字或值像每次生成的（TimesTamp、Sign、token……）不换；重新加载页面读到不同的值（loads: differs）撤回、不再换
-            if (src.kind === 'page' && (genName || genValue || f.loads === 'differs')) {
+            const material = materialAt.has(o.offset);
+            if (src.kind === 'page' && !material && (genName || genValue || f.loads === 'differs')) {
               const why = genName || genValue
                 ? '看起来是每次生成的值（' + (genName ? '名字 ' + genName : '值像时间') + '），来自 ' + src.input + '，不换成值：要拿数据得按来源重新取'
                 : '每次加载页面都不同（来自 ' + src.input + '），不换成值：要拿数据得按来源重新取';
@@ -603,7 +614,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
               continue;
             }
             if (src.kind === 'page' && f.loads !== 'stable' && b.path.isVariableDeclarator()) {
-              t.addComment(b.path.node, 'trailing', ' 来自页面提供的 ' + src.input + '：按断点读到的值直接替换（重新加载页面读到不同的值会撤回）', true);
+              t.addComment(b.path.node, 'trailing', ' 来自页面提供的 ' + src.input + (material ? (f.loads === 'differs' ? '，每次打开页面都会换' : '') + '：代码里写的是这次打开页面读到的值' : '：按断点读到的值直接替换（重新加载页面读到不同的值会撤回）'), true);
             }
             // 只换一定在赋值之后执行的读取（decoded-locals.ts 的 readsAfterDeclaration，与解码值局部变量同一个判断）：
             // 写在后面不等于执行在后面（try 里抛错后 catch 读取、switch 跳到后面的 case；DeepSeek 复核 d765fa0 的 try/catch 反例）；
@@ -663,6 +674,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
             // obj[Gas] → obj.headers（值是合法的标识符时写成点号形式）
             up.node.computed = false;
             up.node.property = t.identifier(g.value);
+            edited();
           } else {
             if (up?.isObjectProperty() && up.node.shorthand) up.node.shorthand = false;
             const lit = g.kind === 'number' ? (t.valueToNode(Number(g.value)) as t.Expression) : g.kind === 'boolean' ? t.booleanLiteral(g.value === 'true') : t.stringLiteral(g.value);
@@ -860,7 +872,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
       return { written, anyField, reads, kept, aliases };
     };
     const literalOf = (f: ObservedField): t.Expression => (f.kind === 'string' ? t.stringLiteral(f.value) : f.kind === 'boolean' ? t.booleanLiteral(f.value === 'true') : (t.valueToNode(Number(f.value)) as t.Expression));
-    const applied: { declStart: number; name: string; field: string; value: string; kind: ObservedField['kind']; count: number; pauses: number }[] = [];
+    const applied: { declStart: number; name: string; field: string; value: string; kind: ObservedField['kind']; count: number }[] = [];
     const skipped: { declStart: number; name: string; field: string; reason: string }[] = [];
     const notes = new Map<any, string[]>();
     traverseWhere(ast, declaredAt((o) => byDecl.has(o)), {
@@ -905,6 +917,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
               if (f.kind === 'string' && up?.isMemberExpression() && up.node.computed && up.node.property === m.node && t.isValidIdentifier(f.value, false)) {
                 up.node.computed = false;
                 up.node.property = t.identifier(f.value);
+                edited();
               } else {
                 const lit = literalOf(f);
                 keepLoc(lit, m.node);
@@ -912,7 +925,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
                 if (np) replacedLiterals.push(np);
               }
             }
-            applied.push({ declStart: o.offset, name, field: f.field, value: f.value, kind: f.kind, count: reads.length, pauses: f.pauses });
+            applied.push({ declStart: o.offset, name, field: f.field, value: f.value, kind: f.kind, count: reads.length });
             const body = fnPath.get('body');
             if (body && !Array.isArray(body) && body.isBlockStatement()) {
               const l = notes.get(body.node) ?? [];
@@ -931,7 +944,7 @@ async function buildView(script: ValidationScript, dry: DryRunResult | null, opt
     }
     for (const a of applied) {
       const pos = toLineCol(origLines, a.declStart);
-      changes.push({ kind: 'runtime', rule: 'observed-constant', line: pos.line, column: pos.column, exact: true, original: a.name + '.' + a.field, replaced: '断点读到的值 ' + fieldValueText(a.value, a.kind) + '（读到 ' + a.pauses + ' 次，以后读到不同的值会撤回），' + a.count + ' 处读取直接替换' });
+      changes.push({ kind: 'runtime', rule: 'observed-constant', line: pos.line, column: pos.column, exact: true, original: a.name + '.' + a.field, replaced: '断点读到的值 ' + fieldValueText(a.value, a.kind) + '（以后读到不同的值会撤回），' + a.count + ' 处读取直接替换' });
     }
     for (const k of skipped) {
       const pos = toLineCol(origLines, k.declStart);
@@ -1274,13 +1287,12 @@ function madeByObfuscator(o: t.ObjectExpression): 'random' | 'proxy' | null {
 }
 
 function record(path: any, rule: RestoredViewRule, replaced: string, out: RawChange[]): void {
-  const n = path.node;
-  if (typeof n.start === 'number' && typeof n.end === 'number') {
-    out.push({ rule, start: n.start, end: n.end, inexact: false, derivedText: compactCode(n), replaced });
-    return;
-  }
-  const anc = path.findParent((p: any) => typeof p.node.start === 'number');
-  out.push({ rule, start: anc?.node.start ?? null, end: anc?.node.end ?? null, inexact: true, derivedText: compactCode(n), replaced });
+  const n = path.node, own = typeof n.start === 'number' && typeof n.end === 'number';
+  recordAt(n, own ? n : path.findParent((p: any) => typeof p.node.start === 'number')?.node ?? null, rule, replaced, out);
+}
+/** at：n 自己，或者外面最近一层有位置的（walkPlaced） */
+function recordAt(n: t.Node, at: t.Node | null, rule: RestoredViewRule, replaced: string, out: RawChange[], text = compactCode(n)): void {
+  out.push({ rule, start: at?.start ?? null, end: at?.end ?? null, inexact: at !== n, derivedText: text, replaced });
 }
 
 // ── 只含字面量的判定（不读任何标识符：undefined、NaN 等都可能被遮蔽）──
@@ -1394,11 +1406,13 @@ function headerKeysAsStrings(ast: File): void {
     if ((n.type === 'MemberExpression' || n.type === 'OptionalMemberExpression') && !n.computed && t.isIdentifier(n.property) && !callees.has(n) && isHeaders(n.object)) {
       n.property = asString(n.property);
       n.computed = true;
+      edited();
     } else if (n.type === 'ObjectProperty' && !n.computed && (t.isIdentifier(n.key, { name: 'headers' }) || t.isStringLiteral(n.key, { value: 'headers' })) && t.isObjectExpression(n.value)) {
       for (const p of n.value.properties) {
         if (!t.isObjectProperty(p) || p.computed || !t.isIdentifier(p.key)) continue;
         p.key = asString(p.key);
         p.shorthand = false;
+        edited();
       }
     }
   });
@@ -1406,17 +1420,13 @@ function headerKeysAsStrings(ast: File): void {
 
 /** obj["a"] → obj.a（对合法标识符完全等价） */
 function staticMembers(ast: File, out: RawChange[]): void {
-  const plain = (n: t.MemberExpression): boolean => n.computed && t.isStringLiteral(n.property) && VALID_IDENT.test(n.property.value) && !RESERVED.has(n.property.value);
-  traverseWhere(ast, (n) => n.type === 'MemberExpression' && plain(n), {
-    noScope: true,
-    MemberExpression(path: NodePath<t.MemberExpression>) {
-      const prop = path.node.property;
-      if (!plain(path.node) || !t.isStringLiteral(prop)) return;
-      const next = t.memberExpression(path.node.object, t.identifier(prop.value), false);
-      record(path, 'static-member', compactCode(next), out);
-      path.node.computed = false;
-      path.node.property = t.identifier(prop.value);
-    },
+  const plain = (n: any): n is t.MemberExpression & { property: t.StringLiteral } =>
+    n.type === 'MemberExpression' && n.computed && t.isStringLiteral(n.property) && VALID_IDENT.test(n.property.value) && !RESERVED.has(n.property.value);
+  walkPlaced(ast, plain, (n, at) => {
+    const name = n.property.value;
+    recordAt(n, at, 'static-member', compactCode(t.memberExpression(n.object, t.identifier(name), false)), out);
+    Object.assign(n, { computed: false, property: t.identifier(name) });
+    edited();
   });
 }
 
@@ -1436,14 +1446,11 @@ function plainStrings(ast: File): void {
 }
 
 function radixNumbers(ast: File, out: RawChange[]): void {
-  const radix = (n: any): boolean => { const raw = n.extra?.raw; return !!raw && /^0[xXoObB]/.test(raw); };
-  traverseWhere(ast, (n) => n.type === 'NumericLiteral' && radix(n), {
-    noScope: true,
-    NumericLiteral(path: NodePath<t.NumericLiteral>) {
-      if (!radix(path.node)) return;
-      record(path, 'hex-number', String(path.node.value), out);
-      delete (path.node as any).extra;
-    },
+  const radix = (n: any): n is t.NumericLiteral => { const raw = n.type === 'NumericLiteral' && n.extra?.raw; return !!raw && /^0[xXoObB]/.test(raw); };
+  walkPlaced(ast, radix, (n, at) => {
+    const { raw, rawValue } = n.extra as { raw: string; rawValue: unknown };
+    recordAt(n, at, 'hex-number', String(n.value), out, rawValue === n.value ? raw : undefined);
+    delete n.extra;
   });
 }
 
@@ -1457,6 +1464,7 @@ function guardDirectivePrologues(ast: File): void {
     for (const stmt of body) {
       if (!t.isExpressionStatement(stmt) || !t.isStringLiteral(stmt.expression)) break;
       stmt.expression = t.parenthesizedExpression(stmt.expression);
+      edited();
     }
   };
   guard(ast.program.body);
@@ -1605,7 +1613,8 @@ function constantBranches(ast: File, out: RawChange[]): void {
  * （2026-12-05：一次要好几个脚本的还原视图时，面板开几个 Worker 同时算，见 panel.ts 的 restoreViewInPool）。
  */
 export function buildRestoredViewFromParams(params: any): Promise<RestoredView> {
-  return buildRestoredView(params.script as ValidationScript, (params.dryRunResult ?? null) as DryRunResult | null, {
+  const script = params.script as ValidationScript, dry = params.values ? dryResultOf(params.values as VerifiedSpans, script) : (params.dryRunResult ?? null) as DryRunResult | null;
+  return buildRestoredView(script, dry, {
     evalEvidence: Array.isArray(params.evalEvidence) ? params.evalEvidence : [],
     semanticPlan: Array.isArray(params.semanticPlan) ? params.semanticPlan : [],
     fixedValues: Array.isArray(params.fixedValues) ? params.fixedValues : [],

@@ -229,6 +229,8 @@ export interface DebuggerPanelMessage {
     | { kind: 'call-record-stopped'; reason: string; total: number }
     | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number }
     | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
+    /** 2026-12-30：页面调用浏览器自带的这个函数太频繁，不再盯它了（只报主页面的；换了网页会重新盯） */
+    | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] }
     /** 2026-12-14 《加密位置从值出发》：停在按写法挑出的函数入口时，往上找到的调用者（已经在它们的返回处下了断点；index 是新加的点的下标） */
     | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] }
     /** 2026-12-04 路线第 7 项：页面编译了一个 WASM 模块（字节是 base64；太大时不给，bytesError 说明） */
@@ -275,7 +277,7 @@ export interface CallRecordPoint {
   prims?: boolean;
   /**
    * 2026-12-18 lark：所在的脚本和这次请求没关系（不是写字段的函数所在的、不在请求的调用栈上、看字段时没看过）。用户正在按键、按鼠标、移鼠标、换焦点时
-   * 它和猜的函数一样不停（见 call-recorder.ts 的 UNLESS_INPUT）：多半是安全、上报脚本在采集按键和鼠标
+   * 它和猜的函数一样不停（见 call-recorder.ts 的 UNLESS_INPUT）：多半是安全、上报脚本在采集按键和鼠标。返回内容是加密的，解它的函数不算（见 crypto-calls.ts 的 skipsWhenFar）
    */
   far?: boolean;
 }
@@ -303,8 +305,8 @@ export interface CallRecordWatch {
   /** 2026-12-18 lark：xhr-open / fetch：这次请求的路径。地址里有它的照样停；别的地址在用户正在用页面时不停（见 call-recorder.ts 的 USER_IDLE） */
   urls?: string[];
 }
-/** target：正在看的请求是第几个子目标（Worker、跨站 iframe）发的 */
-export interface CallRecordPlan { points: CallRecordPoint[]; maxRows: number; maxMs: number; watches?: CallRecordWatch[]; target?: number }
+/** target：正在看的请求是第几个子目标（Worker、跨站 iframe）发的；want：它的地址（页面自己反复调用的函数，和它有关的才一直停，见 self-calls.ts） */
+export interface CallRecordPlan { points: CallRecordPoint[]; maxRows: number; maxMs: number; watches?: CallRecordWatch[]; target?: number; want?: string }
 export interface CallRecordFrame {
   functionName: string; scriptId: string; url: string; lineNumber: number; columnNumber: number;
   /** 这一帧的函数从哪里开始（V8 给的；同一段函数代码造出的几个函数位置相同） */
@@ -402,7 +404,8 @@ export type VmTraceReader = { expr: string; resultExpr: string | null; parts?: R
 
 /** Panel → Background 命令 */
 export type PanelCommand =
-  | { type: 'debugger-connect'; tabId: number }
+  /** again：这个面板以前连上过（手上有那时的脚本、请求、记录）：后台不知道那时是哪个网页的话，先作废 */
+  | { type: 'debugger-connect'; tabId: number; again?: boolean }
   | { type: 'debugger-disconnect'; tabId: number }
   | { type: 'debugger-resume'; tabId: number }
   /** 2026-12-01：自动跳过页面里的 debugger 语句（无限 debugger），默认开 */
@@ -437,7 +440,7 @@ export type PanelCommand =
   /** 2026-12-06 不下断点也能解码（ES module）：按模块顶层的函数找到模块作用域，在那里只读求值（不需要暂停） */
   | { type: 'manual-capture-evaluate-module'; tabId: number; contextId: number; anchors: import('./manual-capture.js').ClosureTarget[]; expression: string; full?: boolean }
   /** 2026-12-05 按定义位置找到页面里活着的函数（含闭包里的），在它的闭包里只读求值（不需要暂停） */
-  | { type: 'manual-capture-closure-eval'; tabId: number; contextId: number; targets: import('./manual-capture.js').ClosureTarget[]; evals: import('./manual-capture.js').ClosureEvalRequest[] }
+  | { type: 'manual-capture-closure-eval'; tabId: number; contextId: number; targets: import('./manual-capture.js').ClosureTarget[]; evals: import('./manual-capture.js').ClosureEvalRequest[]; since?: number }
   /** 2026-12-03 路线第 8 项：一个请求的返回内容（Network.getResponseBody） */
   | { type: 'network-response-body'; tabId: number; requestId: string }
   /** 2026-12-05 页面现在的 HTML（主文档，DOM.getOuterHTML）：页面 HTML 的原文读不到时用 */

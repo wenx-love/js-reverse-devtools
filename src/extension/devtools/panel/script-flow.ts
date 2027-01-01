@@ -8,18 +8,21 @@ import { DecoderAnalysisClient, QUEUE_FULL } from '../decoder-analysis-client.js
 import { panelBudget, estimateBytes, ANALYSIS_BYTES_PER_CHAR, type BudgetSlot } from '../worker-budget.js';
 import type { DiscoveredScript } from '../../debugger/types.js';
 import type { Script } from './types.js';
-import { btnClearSite, btnCopyOriginal, btnCopyRecovered, btnRecover, clearSiteMsg, codeOriginal, codeRecovered, inspectedTabId, scriptCountEl, scriptListEl, statsOriginal, statsRecovered, transformCountEl, transformListEl } from './dom.js';
+import { btnClearSite, btnCopyOriginal, btnCopyRecovered, btnRecover, clearSiteMsg, codeOriginal, codeRecovered, inspectedTabId, scriptCountEl, scriptListEl, statsOriginal, statsRecovered, statusEl } from './dom.js';
 import { esc, fmtPos, formatBytes, longestLine, randomId, shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
 import { ANALYSIS_IDLE_MS, CLEAR_SITE_LABEL, DEFER_SELECT_BYTES, HUGE_LINE_CHARS, allCandidates, applyScriptFilter, candidateScript, discoveredScripts, fileHistory, getCacheKey, lastPickKey, lastPickedUrl, latestAnalysisTask, overflowWaiting, pauseTrail, rememberPick, saveScriptsToCache, scripts } from './script-store.js';
-import { allCaptures, currentValidationScripts, retiredScriptIds, scheduleDecoderList } from './decoder-list.js';
+import { spanCount } from '../../../core/packed-spans.js';
+import { packChanges } from '../../../core/panel-view.js';
+import { showTransforms } from './report.js';
+import { currentValidationScripts, retiredScriptIds, scheduleDecoderList, valuedScripts } from './decoder-list.js';
 import { evalEvidenceByUrl, loadStoreKey } from './semantic-store.js';
 import { clearSemanticEvidence } from './inline-values.js';
 import { tryDecodeWithoutPause } from './runtime-script.js';
 import { applyPauseMark, pauseScrolled } from './pause-rows.js';
 import { renderCodeWithLineNumbers } from './code-panes.js';
-import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, validateAndDryRun, viewInFlight } from './restored-view.js';
+import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, verifiedValues, viewInFlight } from './restored-view.js';
 import { callRec, restoreRecordingDispatch, scanAheadSoon, wasmDataTokenCache, wasmMemTokens } from './recording-store.js';
 import { formatOriginal, scriptLi } from './jump.js';
 import { offerSourceMap } from './mapped-view.js';
@@ -35,6 +38,7 @@ export const analysisClient = new DecoderAnalysisClient({
     cancel: () => { panelBudget.cancel(analysisSlot); },
   },
   idleMs: ANALYSIS_IDLE_MS,
+  keepChars: 30_000_000,
   onWorkerUnavailable: (reason) => {
     rtLog('error', `分析 Worker 不可用：${reason}`);
   },
@@ -84,8 +88,16 @@ function pickScript(script: Script, li?: HTMLElement): void {
   if (script.url) void rememberPick(script.url);
   selectScriptSoon(script, li);
 }
+/** 状态栏里写着的文件名（大文件加载完写的）：接着点了小文件，它要跟着换，不然一直写着上一个文件 */
+let namedStatus = '';
+const nameInStatus = (script: Script): void => setStatus((namedStatus = shortUrl(script.url) + '（' + formatBytes(script.size) + '）'));
 export function selectScriptSoon(script: Script, li?: HTMLElement): void {
-  if (script.size <= DEFER_SELECT_BYTES) { ++session.pickSeq; selectScript(script, li); return; }
+  if (script.size <= DEFER_SELECT_BYTES) {
+    ++session.pickSeq;
+    selectScript(script, li);
+    if (namedStatus && statusEl.textContent === namedStatus) nameInStatus(script);
+    return;
+  }
   const seq = ++session.pickSeq;
   for (const el of scriptListEl.children) (el as HTMLElement).classList.toggle('active', el === li);
   codeOriginal.textContent = '正在加载 ' + shortUrl(script.url) + '（' + formatBytes(script.size) + '）…';
@@ -100,7 +112,7 @@ export function selectScriptSoon(script: Script, li?: HTMLElement): void {
     done = true;
     if (seq !== session.pickSeq) return;
     selectScript(script, li);
-    if (seq === session.pickSeq) setStatus(shortUrl(script.url) + '（' + formatBytes(script.size) + '）');
+    if (seq === session.pickSeq) nameInStatus(script);
   };
   requestAnimationFrame(() => setTimeout(go, 0));
   setTimeout(go, 120);
@@ -134,7 +146,7 @@ export async function loadScriptsFromCache(): Promise<boolean> {
       source: item.source,
       size: item.size || item.source?.length || 0,
       recovered: item.recovered ?? undefined,
-      transforms: item.transforms || undefined,
+      transforms: Array.isArray(item.transforms) ? packChanges(item.transforms) : undefined,
       stats: item.stats || undefined,
     };
     scripts.push(s);
@@ -308,7 +320,7 @@ function restoreIfCaptured(script: Script): void {
   if (session.activeScript !== script || typeof script.recovered === 'string' || applying) return;
   // 有几份一样的、所在的 Worker 已经没了的，只要取到过值就写得出来
   const ids = new Set(currentValidationScripts().filter((s) => s.url === script.url && s.source === script.source).map((s) => s.scriptId));
-  if (!allCaptures().some((c) => ids.has(c.scriptId) && c.captureStatus === 'success')) return;
+  if (!valuedScripts().some((s) => ids.has(s.scriptId) && s.ok > 0)) return;
   void applyVerified(script).then(() => {
     if (typeof script.recovered === 'string') rtLog('info', '这个脚本已有断点处取得的解码值：右栏已自动生成');
   }).catch(() => undefined);
@@ -354,7 +366,7 @@ export function selectScript(script: Script, li?: HTMLElement): void {
 
   // 异步格式化原始代码（等 sandbox ready）
   if ((script as any)._formatted) {
-    renderCodeWithLineNumbers(codeOriginal, (script as any)._formatted, { key: script.url + '|orig', origins: (script as any)._formattedOrigins ?? null }, (script as any)._formattedHl);
+    renderCodeWithLineNumbers(codeOriginal, (script as any)._formatted, { key: script.url + '|orig', origins: (script as any)._formattedOrigins ?? null }, (script as any)._formattedFacts);
     statsOriginal.textContent = `${formatBytes((script as any)._formatted.length)} (已格式化)`;
     applyPauseMark(script, true);
   } else {
@@ -367,8 +379,7 @@ export function selectScript(script: Script, li?: HTMLElement): void {
   } else {
     codeRecovered.textContent = viewInFlight.has(script) ? RECOVERED_PENDING : RECOVERED_EMPTY;
     statsRecovered.textContent = '';
-    transformCountEl.textContent = '0';
-    session.reportAll = []; session.reportView = []; session.reportWindowKey = ''; transformListEl.innerHTML = '';
+    showTransforms(undefined);
     btnCopyRecovered.disabled = true;
     setTimeout(() => restoreIfCaptured(script), 0);
   }
@@ -394,11 +405,12 @@ async function clearSiteCache(): Promise<string> {
   clearSemanticEvidence();
   evalEvidenceByUrl.clear();
   session.manualPanel?.clearRecords();
-  // 还原结果：脚本本身（页面当前加载的）保留，右栏回到未还原；按参数留着的还原视图也不再用
+  // 还原结果：脚本本身（页面当前加载的）保留，右栏回到未还原；按参数留着的还原视图、按源码留着的分析结果也不再用
   clearViewCache();
+  analysisClient.forget();
   for (const s of scripts) {
     s.recovered = undefined; s.transforms = undefined; s.stats = undefined;
-    for (const k of ['_recoveredOrigins', '_recoveredHl', '_semanticRenames', '_conditionTexts', '_cryptoConstants', '_fixedBindings']) delete (s as any)[k];
+    for (const k of ['_recoveredOrigins', '_recoveredFacts', '_semanticRenames', '_conditionTexts', '_cryptoConstants', '_fixedBindings']) delete (s as any)[k];
   }
   userPicked = false;
   // 2026-12-04：清理后马上按当前页面重新生成——停在断点上就重新分析这一处断点，没停就再试一次不下断点解码（selectScript 里会试）
@@ -582,41 +594,24 @@ export async function applyVerified(target?: Script): Promise<string> {
   }
   applying = true;
   try {
-    // 重新验证并执行 dry-run（不能复用过期结果）
-    const tA0 = performance.now();
-    const scripts = currentValidationScripts();
-    const { dry: dryRunResult } = await validateAndDryRun(allCaptures(), scripts);
-    const tA1 = performance.now();
-    const tA2 = tA1;
-
     // script.scriptId 按 URL 回填，存在竞态，页面刷新后也会过期：这里在当前有效的已发现脚本里按 URL + 源码完全相等重新解析。
     // 几个 Worker、iframe 用同一个脚本时有几份：用停着的那一份、取到过值的那一份（pickCopy），只写在那一份里取的值
-    const runtime = pickCopy(scripts.filter((s) => s.url === script.url && s.source === script.source), allCaptures(), script.scriptId);
+    const runtime = pickCopy(currentValidationScripts().filter((s) => s.url === script.url && s.source === script.source), valuedScripts(), script.scriptId);
     if (!runtime) {
       return '当前选中的脚本没有对应的运行时脚本（URL 与源码都相同的已发现脚本）：可能还没点「连接」、页面已刷新，或脚本内容与运行时不一致。不做任何替换，请点「连接」并刷新页面后重试。';
     }
+    // 验证、预检这个脚本现在的全部取值（和上次相比没有变的，用上次的结果）
+    const tA0 = performance.now(), dry = await verifiedValues(runtime), tA1 = performance.now();
     script.scriptId = runtime.scriptId;
     script.startLine = runtime.startLine;
     script.startColumn = runtime.startColumn;
 
-    // 找到当前脚本对应的候选
-    const scriptCandidates = dryRunResult.candidates.filter((c) => c.scriptId === script.scriptId);
-    const scriptRejections = dryRunResult.rejections.filter((r) => r.scriptId === script.scriptId);
-
-    if (scriptCandidates.length === 0) {
-      const lines: string[] = [`当前脚本没有可替换的候选（${scriptRejections.length} 个被拒绝）`];
-      if (scriptRejections.length > 0) {
+    if (!dry || !spanCount(dry.spans)) {
+      const lines: string[] = [`当前脚本没有可替换的候选（${dry?.rejected ?? 0} 个被拒绝）`];
+      if (dry?.rejected) {
         lines.push('');
         lines.push('拒绝原因：');
-        const reasonCounts = new Map<string, number>();
-        for (const r of scriptRejections) {
-          for (const reason of r.reasons) {
-            reasonCounts.set(reason.code, (reasonCounts.get(reason.code) || 0) + 1);
-          }
-        }
-        for (const [code, count] of reasonCounts.entries()) {
-          lines.push(`  ${code}: ${count} 项`);
-        }
+        for (const [code, count] of Object.entries(dry.reasons)) lines.push(`  ${code}: ${count} 项`);
       }
       return lines.join('\n');
     }
@@ -631,8 +626,8 @@ export async function applyVerified(target?: Script): Promise<string> {
     };
 
     // 同一份还原视图：位置级替换与静态化简一起从原文重新计算（与「还原」按钮结果相同）
-    const { view } = await refreshRestoredView(script, { script: validationScript, dry: dryRunResult, note: '' });
-    rtLog('info', '应用耗时：验证与预检 ' + Math.round(tA1 - tA0) + 'ms（Worker 里），还原视图与渲染 ' + Math.round(performance.now() - tA2) + 'ms');
+    const { view } = await refreshRestoredView(script, { script: validationScript, dry, note: '' });
+    rtLog('info', '应用耗时：验证与预检 ' + Math.round(tA1 - tA0) + 'ms（Worker 里），还原视图与渲染 ' + Math.round(performance.now() - tA1) + 'ms');
     const result = view.runtime;
 
     // 显示替换报告
@@ -640,45 +635,30 @@ export async function applyVerified(target?: Script): Promise<string> {
       `✅ Phase 4 位置级替换完成`,
       `脚本: ${shortUrl(script.url)} [${script.scriptId}]${session.activeScript === script ? '' : '（当前预览的是其他脚本）'}`,
       ``,
-      `替换数量: ${result.applied.length} / ${scriptCandidates.length}`,
-      `拒绝数量: ${result.rejected.length}`,
+      `替换数量: ${result.applied} / ${spanCount(dry.spans)}`,
+      `拒绝数量: ${result.rejected}`,
       ``,
     ];
 
-    if (result.applied.length > 0) {
+    if (result.applied > 0) {
       lines.push('已替换：');
-      for (const a of result.applied.slice(0, 10)) {
-        lines.push(`  ${fmtPos(a.position)}: ${a.original} → ${a.replaced}`);
-      }
-      if (result.applied.length > 10) {
-        lines.push(`  …还有 ${result.applied.length - 10} 处替换`);
-      }
+      for (const a of result.first) lines.push(`  ${fmtPos(a.position)}: ${a.original} → ${a.replaced}`);
+      if (result.applied > result.first.length) lines.push(`  …还有 ${result.applied - result.first.length} 处替换`);
       lines.push('');
     }
 
-    if (result.rejected.length > 0) {
+    if (result.rejected > 0) {
       lines.push('拒绝原因：');
-      const reasonCounts = new Map<string, number>();
-      for (const r of result.rejected) {
-        for (const reason of r.reasons) {
-          reasonCounts.set(reason.code, (reasonCounts.get(reason.code) || 0) + 1);
-        }
-      }
-      for (const [code, count] of reasonCounts.entries()) {
-        lines.push(`  ${code}: ${count} 项`);
-      }
+      for (const [code, count] of Object.entries(result.reasons)) lines.push(`  ${code}: ${count} 项`);
       lines.push('');
       lines.push('被拒绝的调用（前5个）：');
-      for (const r of result.rejected.slice(0, 5)) {
-        const reason = r.reasons[0];
-        lines.push(`  ${fmtPos(r.position)}: ${r.callText} — ${reason?.message || reason?.code}`);
-      }
+      for (const r of result.firstRejected) lines.push(`  ${fmtPos(r.position)}: ${r.callText} — ${r.why}`);
     }
 
     lines.push('');
     lines.push('注意：原始源码保持不变，替换结果仅用于查看和复制。');
 
-    setStatus(`✅ 已替换 ${result.applied.length} 处`);
+    setStatus(`✅ 已替换 ${result.applied} 处`);
     saveScriptsToCache();
     return lines.join('\n');
   } catch (e: any) {

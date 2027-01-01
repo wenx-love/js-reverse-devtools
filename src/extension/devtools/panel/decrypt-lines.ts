@@ -14,7 +14,7 @@ import { fmtAgo, hexText, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { scripts } from './script-store.js';
-import { allCaptures } from './decoder-list.js';
+import { valuedScripts } from './decoder-list.js';
 import { pauseSnaps } from './semantic-store.js';
 import { hitDetails, provClick, provEvidence, provHead, provLink } from './detail-lines.js';
 import { LOCAL_CANCELLED, type LocalOwner, localJob, localTry } from './local-worker.js';
@@ -293,7 +293,7 @@ export async function decryptCandsIn(near: Script[], others: Script[], owner: Lo
 export async function decodeForField(sc: Script, runtimeId: string): Promise<number> {
   const t0 = performance.now();
   await session.manualPanel!.decodeWithoutPause(runtimeId);
-  const got = allCaptures().filter((c) => c.scriptUrl === sc.url).length;
+  const got = valuedScripts().reduce((n, s) => n + (s.url === sc.url ? s.count : 0), 0);
   if (got) rtLog('info', '字段溯源：不下断点解码 ' + scriptLabel(sc) + '，' + got + ' 个值，' + Math.round(performance.now() - t0) + ' ms');
   return got;
 }

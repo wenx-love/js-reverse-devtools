@@ -2,7 +2,7 @@
  * 和后台的连接，收到调试事件以后做什么
  */
 import { challengeFacts, type ChallengeFacts } from '../../../core/challenge-page.js';
-import type { DebuggerPanelMessage, DebuggerPausedInfo } from '../../debugger/types.js';
+import type { DebuggerPanelMessage, DebuggerPausedInfo, PanelCommand } from '../../debugger/types.js';
 import { IDLE_GAP_MS, PING_INTERVAL_MS, PING_TIMEOUT_MS, btnRtConnect, btnRtDisconnect, btnRtResume, inspectedTabId, rtDebuggerEl, rtFunctionEl, rtLocationEl, rtPauseEl, rtRuntimeEl, rtScriptIdEl } from './dom.js';
 import { shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
@@ -11,7 +11,7 @@ import { retireTarget } from './target-gone.js';
 import { targetTitle, targetWord } from './targets.js';
 import { plainId } from '../../debugger/target-ids.js';
 import { discoveredScripts, noteScriptParsed, pauseTrail } from './script-store.js';
-import { antidebugBannerClosed, sendSkipDebuggerSetting } from './semantic-store.js';
+import { antidebugBannerClosed, scriptFloodClosed, sendSkipDebuggerSetting } from './semantic-store.js';
 import { bpPending, bpRequest, bpsOnPaneLine, markBreakpointRows, userBreakpoints } from './breakpoints.js';
 import { isPauseScript, pauseLog } from './pause-rows.js';
 import { callRec, hooksAsks } from './recording-store.js';
@@ -21,7 +21,8 @@ import { challengeBefore, listChallengeScripts, onSetCookie, reqCatOf, reqRowOf,
 import { handleScriptDiscovered, onScriptSourceResponse } from './page-scripts.js';
 import { selEvalPauseChanged } from './hover-value.js';
 import { dropCallRecordStart, onCallRecordEvent, onCallRecordResponse, updateCallRecBar } from './call-recording.js';
-import { handlePageReset, onNetworkRequest, onRequestCookies, scheduleRequests } from './request-list.js';
+import { handlePageReset, onNetworkRequest, onRequestCookies, renderRequestList, scheduleRequests } from './request-list.js';
+import { callsRecorded } from './request-detail.js';
 import { recheckAliasPairs, viewForPause } from './restored-view.js';
 import { carryOn } from './script-flow.js';
 import { onMapMessage } from './source-maps.js';
@@ -60,6 +61,10 @@ let rtHitBreakpoints: string[] = [];
 /** 后台答复过这次连接请求（开始连接、已连接或出错） */
 let connectAcked = false;
 export let connectTimer: number | null = null;
+/** 最近一次连上的时间 */
+let connectedAt = 0;
+const RECONNECT_AFTER_MS = 5000;
+const connectRequest = (): PanelCommand => ({ type: 'debugger-connect', tabId: inspectedTabId, ...(connectedAt ? { again: true } : {}) });
 let lastPanelReply = Date.now();
 let pingSequence = 0;
 let pendingPing: { id: number; sent: number; timer: number } | null = null;
@@ -110,6 +115,9 @@ function panelPortLost(port: chrome.runtime.Port): void {
   clearPanelPing();
   session.linkNotice = null;
   connectAcked = false;
+  // 连着的时候后台没了（崩溃、被浏览器关掉）：自己连回来，不用用户点。2027-01-01 实测：这时页面可能正停在记录器的断点上，再连上才有人放行。
+  // 刚连上就没了的不再自己连，免得一连就崩的页面反复来
+  const again = session.rtStatus === 'connected' && Date.now() - connectedAt >= RECONNECT_AFTER_MS;
   session.rtStatus = session.connectWanted ? 'connecting' : 'disconnected';
   rtRuntimeEnabled = false;
   rtScriptIdEl.textContent = rtFunctionEl.textContent = rtLocationEl.textContent = '—';
@@ -119,7 +127,8 @@ function panelPortLost(port: chrome.runtime.Port): void {
   rtLog('warn', '后台连接已断开，正在重新连接后台');
   session.portRetry = window.setTimeout(() => {
     session.portRetry = null;
-    if (!session.rtPort) connectPort();
+    if (session.rtPort) return;
+    if (again && !session.connectOff) requestConnect(); else connectPort();
   }, session.connectWanted ? 50 : 1000);
 }
 
@@ -169,7 +178,7 @@ export function connectPort(): void {
   // 获取当前状态
   try {
     port.postMessage({ type: 'debugger-get-status', tabId: inspectedTabId });
-    if (session.connectWanted) port.postMessage({ type: 'debugger-connect', tabId: inspectedTabId });
+    if (session.connectWanted) port.postMessage(connectRequest());
   } catch {
     // 初次加载期间面板的其他模块还未初始化。
     window.setTimeout(() => panelPortLost(port), 0);
@@ -187,7 +196,7 @@ export function connectPort(): void {
  */
 function sendConnect(): void {
   if (!session.rtPort) { connectPort(); return; } // 连上后由 connectPort 补发
-  try { session.rtPort.postMessage({ type: 'debugger-connect', tabId: inspectedTabId }); } catch { panelPortLost(session.rtPort); }
+  try { session.rtPort.postMessage(connectRequest()); } catch { panelPortLost(session.rtPort); }
 }
 export function requestConnect(): void {
   if (session.rtStatus === 'connected') return;
@@ -245,6 +254,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
         connectAcked = true;
         if (ev.status !== 'connecting') { session.connectWanted = false; if (connectTimer !== null) { clearTimeout(connectTimer); connectTimer = null; } }
       }
+      if (ev.status === 'connected' && session.rtStatus !== 'connected') connectedAt = Date.now();
       session.rtStatus = ev.status;
       rtRuntimeEnabled = (ev.status === 'connected');
       if (ev.status === 'disconnected' && ev.error === 'canceled_by_user') session.connectOff = true;
@@ -344,12 +354,14 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       if (hold) hold.hidden = false;
       const banner = document.getElementById('antidebug-banner');
       if (banner) banner.hidden = true;
+      renderRequestList();
       break;
     }
 
     case 'antidebug-released': {
       const hold = document.getElementById('antidebug-hold');
       if (hold) hold.hidden = true;
+      renderRequestList();
       break;
     }
 
@@ -357,7 +369,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       // 2026-12-18 用户（datasearch.nmpa.gov.cn）：「停收」。插件这个会话的 Debugger 关了，下的断点随它没了；刷新、跳转后重新打开（见 page-reset）
       rtLog('warn', '主页面 ' + ev.seconds + ' 秒内新建了 ' + ev.count + ' 段很短的匿名脚本（反调试），插件停收了脚本通知；刷新页面后重新开始');
       const flood = document.getElementById('script-flood');
-      if (flood) flood.hidden = false;
+      if (flood && !scriptFloodClosed) flood.hidden = false;
       for (const id of ['antidebug-banner', 'antidebug-hold']) { const b = document.getElementById(id); if (b) b.hidden = true; }
       if (userBreakpoints.length) { userBreakpoints.length = 0; markBreakpointRows(session.activeScript); }
       break;
@@ -499,9 +511,11 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
     case 'call-record-rows':
     case 'call-record-found':
     case 'call-record-muted':
+    case 'call-record-unwatched':
     case 'call-record-climbed':
     case 'call-record-stopped': {
       onCallRecordEvent(ev);
+      if (ev.kind === 'call-record-rows') callsRecorded();
       break;
     }
 

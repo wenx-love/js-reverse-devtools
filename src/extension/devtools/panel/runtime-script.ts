@@ -9,7 +9,7 @@ import { shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { discoveredScripts, latestAnalysisTask } from './script-store.js';
-import { allCaptures, retiredScriptIds } from './decoder-list.js';
+import { retiredScriptIds, valuedScripts } from './decoder-list.js';
 import { isGoneId, narrowTarget, oneEach, preferLive } from './targets.js';
 
 /** 解码函数门槛（设置 → 手动断点；原来在 Capture 页）：默认只用高可信度，下一次断点起生效 */
@@ -76,7 +76,7 @@ export function tryDecodeWithoutPause(): void {
  * 能：返回当前文档里的脚本编号
  */
 export function decodableWithoutPause(sc: Script): { runtimeId: string } | { analyzing: DiscoveredScript } | null {
-  if (!session.manualPanel || session.rtStatus !== 'connected' || allCaptures().some((c) => c.scriptUrl === sc.url)) return null;
+  if (!session.manualPanel || session.rtStatus !== 'connected' || valuedScripts().some((s) => s.url === sc.url)) return null;
   const r = resolveSelectedRuntimeScript(sc);
   // 2026-12-06 Fable 复核：页面刚加载完就点字段时，3.4 MB 的 app.js 静态分析还没做完，原来这里直接跳过（写入位置：没找到），
   // 几分钟后再点才解码。还没分析完的交回去，由调用方等它分析完再看（analyzing）

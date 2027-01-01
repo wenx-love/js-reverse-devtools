@@ -31,6 +31,7 @@ import type { NodePath, Binding } from '@babel/traverse';
 import type { File } from '@babel/types';
 import { parseExpression } from '@babel/parser';
 import { traverse, generate } from './transforms/_common.js';
+import { lineStartOffsets } from './generator.js';
 import type { CdpPosition } from './capture-plan.js';
 
 export type RouteKind = 'if' | 'conditional' | 'switch' | 'logical';
@@ -83,12 +84,6 @@ const range = (n: t.Node | null | undefined): Range | undefined => (n && n.start
 const compact = (n: t.Node) => generate(n as any, { compact: true }).code;
 /** 与还原视图 conditionTexts 相同的键：节点类型:原文起点:原文终点 */
 export const keyOf = (n: t.Node) => n.type + ':' + n.start + ':' + n.end;
-
-function lineStarts(source: string): number[] {
-  const out = [0];
-  for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) out.push(i + 1);
-  return out;
-}
 
 /** 包含 offset 的最内层节点 */
 function innermostAt(ast: File, offset: number): NodePath | null {
@@ -195,7 +190,7 @@ function isStepFunction(fn: NodePath<t.Function>): boolean {
  * conditionTexts：还原视图给出的条件还原写法（键见 keyOf）；没有时用原文写法。
  */
 export function routeReport(ast: File, source: string, pos: CdpPosition, conditionTexts: Map<string, string> = new Map()): RouteReport {
-  const pauseOffset = (lineStarts(source)[pos.lineNumber] ?? 0) + pos.columnNumber;
+  const pauseOffset = (lineStartOffsets(source)[pos.lineNumber] ?? 0) + pos.columnNumber;
   const at = innermostAt(ast, pauseOffset);
   const fn = at ? ((at.isFunction() ? at : at.getFunctionParent()) as NodePath<t.Function> | null) : null;
   if (!at || !fn || fn.node.start == null || fn.node.end == null) return { status: 'no-function', fnStart: -1, fnEnd: -1, pauseOffset, notes: [] };

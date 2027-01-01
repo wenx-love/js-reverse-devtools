@@ -202,7 +202,7 @@ export function wholePiece(ast: File, source: string, req: SelectionRequest): Se
   const got = parseSelection(req.text);
   if (got && !t.isSequenceExpression(got)) return req;
   if (req.spots) {
-    const { first, last, only } = req.spots;
+    const { first, last, whole } = req.spots;
     let least: t.Node | null = null;
     traverse(ast as any, {
       enter(p: NodePath) {
@@ -212,7 +212,7 @@ export function wholePiece(ast: File, source: string, req: SelectionRequest): Se
       },
     } as any);
     const n = least as t.Node | null;
-    return n && only(n.start as number, n.end as number) ? { ...pieceRequest(source, { start: n.start as number, end: n.end as number }), restored: true } : req;
+    return n && whole && (n.start as number) >= whole[0] && (n.end as number) <= whole[1] ? { ...pieceRequest(source, { start: n.start as number, end: n.end as number }), restored: true } : req;
   }
   if (got || !/\)\s*$/.test(req.text)) return req;
   const s = req.windowStart + req.text.length - req.text.trimStart().length, e = req.windowStart + req.text.trimEnd().length;

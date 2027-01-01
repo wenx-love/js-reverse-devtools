@@ -20,6 +20,7 @@ import {
 import type { CryptoFinding } from './crypto-detect.js';
 import { msTimestampNear } from './value-history.js';
 import type { WireField } from './semantic-names.js';
+import { decText, openedValue, type FieldDec } from './field-decode.js';
 
 /** 值的写法：只是事实（多少个字符、怎么编码的、解码后多少字节） */
 export interface ValueShape {
@@ -239,14 +240,18 @@ export interface Atom {
   order?: 'sorted' | 'given';
   /** 2026-12-24（导出签名函数，sign-export.ts）：whole、canon 是怎么从请求得到的，换一个请求照着再拼一次 */
   how?: AtomHow;
+  /** 2026-12-31（mashangpa 第 9 题）field：text 是这个字段的值解开这种编码以后的文字（core/field-decode.ts） */
+  dec?: FieldDec;
 }
 /**
  * list：参数拼成一串（join：'k=v&' 之间有 &，'k=v' 之间没有，'kv' 名字和值直接连，'v' 只有值；skipEmpty：去掉空值）；
- * body、search：请求体、查询串的原文，without：去掉要算的这个字段；别的是整段的地址、路径、方法
+ * body、search：请求体、查询串的原文，without：去掉要算的这个字段；now：发请求那一刻的时间戳，请求里没有哪个字段看得出它；
+ * 别的是整段的地址、路径、方法
  */
 export type AtomHow =
   | { k: 'list'; from: 'query' | 'body' | 'both'; order: 'sorted' | 'given'; join: 'k=v&' | 'k=v' | 'kv' | 'v'; skipEmpty?: true }
   | { k: 'body' | 'search'; without?: true }
+  | { k: 'now'; unit: 'ms' | 's' }
   | { k: 'path' | 'path+search' | 'url' | 'method' };
 
 const SKIP_HEADERS = /^(user-agent|accept|accept-.*|content-type|content-length|referer|origin|host|connection|cache-control|pragma|sec-.*|upgrade-insecure-requests|x-requested-with|if-.*|range|dnt|priority)$/i;
@@ -315,12 +320,19 @@ export function requestAtoms(fields: WireField[], req: { method: string; url: st
   const rest = fields.filter((f) => !isSelf(f) && f.value !== '' && f.where !== 'raw-body');
   const rank = (f: WireField): number => (f.where === 'header' ? (SKIP_HEADERS.test(f.field) ? 9 : 1) : f.where === 'cookie' ? 2 : 0);
   let cookies = 0;
+  const used: WireField[] = [];
   for (const f of [...rest].sort((x, y) => rank(x) - rank(y))) {
     if (rank(f) === 9 || (f.where === 'cookie' && ++cookies > 8)) continue;
     if (f.value.length > 4096) continue;
     add((WHERE[f.where] ?? '') + f.path, f.value, 'field', { name: f.path, where: f.where });
+    if (f.where !== 'cookie') used.push(f);
   }
   add('请求方法', req.method.toUpperCase(), 'whole', { how: { k: 'method' } });
+  // 2026-12-31（mashangpa 第 9 题）：编码过的字段解开一层以后的文字（tt = btoa(毫秒时间戳)，签名里用的是时间戳）。放在最后，前面各种拼法取前几个值时和原来一样
+  for (const f of used) {
+    const o = openedValue(f.value);
+    if (o) add((WHERE[f.where] ?? '') + f.path + decText(o.dec), o.text, 'field', { name: f.path, where: f.where, dec: o.dec });
+  }
   return out;
 }
 
@@ -370,6 +382,8 @@ export function keyLike(salts: Atom[]): Atom[] {
   return salts.map((a, i) => ({ a, i, s: score(a.text) })).sort((x, y) => y.s - x.s || x.i - y.i).map((x) => x.a);
 }
 const SALT_SEPS = ['', '&', '|', ':', '_'];
+/** 算出签名到发出请求最多隔这么久（毫秒） */
+const CLOCK_BACK_MS = 1500;
 
 /** 只有 %s 占位、各占位之间是同一个分隔符的格式模板（如 %s-%s-%s-%s-%s-%s-%s） */
 function sprintfTemplateOf(text: string): { places: number; sep: string } | null {
@@ -397,9 +411,10 @@ function orderedSubsets<T>(items: T[], maxLen: number): T[][] {
 /**
  * 用 atoms（请求里的值、参数拼出来的串、脚本里的字面量）按常见的拼法重算，找出与 value 完全相同的一种。
  * 找到了算法和输入就都是确定的；没找到只说明「不是这些值按这些拼法算的」。extra：脚本里改过常量的变体，一并试。
- * maxMs 是每一遍（常见的、少见的、截取的）各自的时间；totalMs：几遍加起来最多多少毫秒（不给就不限）
+ * maxMs 是每一遍（常见的、少见的、截取的）各自的时间；totalMs：几遍加起来最多多少毫秒（不给就不限）；
+ * clock：代码里取了当前时间时，发请求的时间（毫秒；页面停过的，减去停着的那段再给一个），见 tryClock
  */
-export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[] = [], given: { maxMs?: number; totalMs?: number; shapes?: readonly string[][] } = {}): DigestSearch {
+export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[] = [], given: { maxMs?: number; totalMs?: number; shapes?: readonly string[][]; clock?: readonly number[] } = {}): DigestSearch {
   const until = given.totalMs === undefined ? Infinity : Date.now() + given.totalMs, opts = { ...given, until };
   const shape = valueShape(value);
   if (!shape.bytes || !shape.enc) return { match: null, kinds: [], tried: 0, ms: 0, timedOut: false };
@@ -410,18 +425,18 @@ export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[
   let first = digestPass(value, shape, atoms, whole, opts);
   const rare: TryKind[] = first.match ? [] : rareDigests(n).map((x) => ({ k: kindOf(x), sliced: false }));
   const plus = (b: DigestSearch): DigestSearch => ({ match: b.match, kinds: [...first.kinds, ...b.kinds], tried: first.tried + b.tried, ms: first.ms + b.ms, timedOut: first.timedOut || b.timedOut });
-  if (rare.length) first = plus(digestPass(value, shape, atoms, rare, { ...opts, maxMs: Math.min(opts.maxMs ?? 1500, RARE_MS) }));
+  if (rare.length) first = plus(digestPass(value, shape, atoms, rare, { ...opts, brief: true, maxMs: Math.min(opts.maxMs ?? 1500, RARE_MS) }));
   if (first.match || !hexed || Date.now() > until) return first;
   // 2026-12-25：整段的都对不上，再试更长的摘要里截取的一段。另给时间，不占整段的：普通的 MD5 签名找得和以前一样快
   const had = new Set(whole.map((x) => x.k.name));
   const cut: TryKind[] = [...cutDigests(n).map(kindOf), ...(cutDigests(n).length ? extra.filter((k) => k.size > n) : [])].filter((k) => !had.has(k.name)).map((k) => ({ k, sliced: true }));
   if (!cut.length) return first;
   const maxMs = opts.maxMs ?? 1500;
-  return plus(digestPass(value, shape, atoms, cut, { ...opts, maxMs: whole.length ? Math.min(maxMs, 800) : maxMs }));
+  return plus(digestPass(value, shape, atoms, cut, { ...opts, brief: whole.length > 0, maxMs: whole.length ? Math.min(maxMs, 800) : maxMs }));
 }
 interface TryKind { k: DigestKind; sliced: boolean }
 /** 用这几种摘要把各种拼法试一遍 */
-function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryKind[], opts: { maxMs?: number; until: number; shapes?: readonly string[][] }): DigestSearch {
+function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryKind[], opts: { maxMs?: number; until: number; shapes?: readonly string[][]; clock?: readonly number[]; brief?: boolean }): DigestSearch {
   let t0 = Date.now();
   const began = t0;
   const maxMs = opts.maxMs ?? 1500;
@@ -475,7 +490,9 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
   };
   const fields = atoms.filter((a) => a.kind !== 'salt');
   const salts = atoms.filter((a) => a.kind === 'salt').slice(0, 240);
-  const small = fields.filter((a) => a.kind === 'field' && a.text.length <= 256).slice(0, 12);
+  // 2026-12-31：解开编码的值另外取几个，不占原来那 12 个的位置
+  const values = (opened: boolean): Atom[] => fields.filter((a) => a.kind === 'field' && !!a.dec === opened && a.text.length <= 256);
+  const small = [...values(false).slice(0, 12), ...values(true).slice(0, 4)];
   // 整段的值（正文原文、路径、拼好的参数串）：两段、三段的拼法里各最多用一个
   const wholes = fields.filter((a) => a.kind !== 'field' && a.text.length <= 8192).slice(0, 6);
   let m: DigestMatch | null;
@@ -516,24 +533,82 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
    * 2026-12-25（zfcg 的 sign = MD5(SHA1(`${时间戳}_${路径}_字面量`) 的十六进制)）：照代码里读出的拼接（core/string-shapes.ts）填空位：
    * 字面量、分隔符都照代码，空位里填这次请求里的值，一层、两层都试。空位越多，拿来填的值越少。自己限时 700 毫秒，不占后面的时间
    */
+  const uniq = (l: Atom[], max: number): Atom[] => [...new Set(l)].slice(0, max);
+  const rest = fields.filter((a) => !stamped.includes(a) && a.text.length <= 8192), short = small.filter((a) => !stamped.includes(a));
+  const main = rest.filter((a) => a.kind === 'whole' && a.how && ['path', 'body', 'search'].includes(a.how.k) && !('without' in a.how));
+  const litOf = (x: string): (Atom | { sep: string })[] => (!x ? [] : x.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 ? [salts.find((a) => a.text === x) ?? { label: '字面量 ' + JSON.stringify(x), text: x, kind: 'salt' }] : [{ sep: x }]);
+  /** 一种拼法的空位全填上请求里的值。from：有几个空位时拿哪些值来填 */
+  const filled = function* (texts: readonly string[], from: readonly Atom[][]): Generator<(Atom | { sep: string })[]> {
+    const lits = texts.map(litOf), holes = texts.length - 1, list = from[holes] ?? [];
+    if (!holes || !list.length) return;
+    for (let i = 0, all = list.length ** holes; i < all; i++) {
+      const parts = [...lits[0]];
+      for (let h = 0, k = i; h < holes; h++, k = Math.floor(k / list.length)) parts.push(list[k % list.length], ...lits[h + 1]);
+      yield parts;
+    }
+  };
   const tryShapes = (shapes: readonly string[][]): DigestMatch | null => {
-    const deadline = Math.min(Date.now() + 700, opts.until), rest = fields.filter((a) => !stamped.includes(a) && a.text.length <= 8192);
-    const main = rest.filter((a) => a.kind === 'whole' && a.how && ['path', 'body', 'search'].includes(a.how.k) && !('without' in a.how)), short = small.filter((a) => !stamped.includes(a));
-    const uniq = (l: Atom[], max: number): Atom[] => [...new Set(l)].slice(0, max);
+    const deadline = Math.min(Date.now() + 700, opts.until);
     const fill = [[], uniq([...stamped, ...rest], 60), uniq([...stamped, ...main, ...rest], 40), uniq([...stamped, ...main, ...short, ...rest], 14), uniq([...stamped, ...main, ...short], 7), uniq([...stamped, ...main, ...short], 5)];
-    const litOf = (x: string): (Atom | { sep: string })[] => (!x ? [] : x.replace(/[^\p{L}\p{N}]/gu, '').length >= 3 ? [salts.find((a) => a.text === x) ?? { label: '字面量 ' + JSON.stringify(x), text: x, kind: 'salt' }] : [{ sep: x }]);
-    for (const texts of shapes) {
-      const lits = texts.map(litOf), from = fill[texts.length - 1] ?? [], holes = texts.length - 1;
-      if (!holes || !from.length) continue;
-      for (let i = 0, all = from.length ** holes; i < all; i++) {
-        const parts = [...lits[0]];
-        for (let h = 0, k = i; h < holes; h++, k = Math.floor(k / from.length)) parts.push(from[k % from.length], ...lits[h + 1]);
-        const hit = tryParts(parts) ?? tryDouble(parts);
-        if (hit) return hit;
-        if ((i & 63) === 0 && Date.now() > deadline) return null;
-      }
+    let k = 0;
+    for (const texts of shapes) for (const parts of filled(texts, fill)) {
+      const hit = tryParts(parts) ?? tryDouble(parts);
+      if (hit) return hit;
+      if ((k++ & 63) === 0 && Date.now() > deadline) return null;
     }
     return null;
+  };
+  /**
+   * 2026-12-31（mashangpa 第 9 题，m = HMAC-SHA1(密钥 "xxxooo"，消息 "9527" + 毫秒时间戳)）：照代码里读出的拼接填好空位，当 HMAC 的消息；
+   * 密钥是写入位置附近的字面量、请求里的短值。没读出拼法的（字符串还藏在表里），一个字面量接一个值、一个值接一个字面量也试。
+   * 一个消息要配上每一个密钥，组合多：填空位的值少拿几个，两种各限时 300 毫秒，不占后面的时间。少见的、截取的那两遍（brief）只照拼法试 100 毫秒
+   */
+  const macKeys = [...salts.slice(0, 80), ...small.filter((a) => a.text.length >= 6 && a.text.length <= 128)];
+  const tryMacs = (list: Iterable<(Atom | { sep: string })[]>): DigestMatch | null => {
+    const deadline = Math.min(Date.now() + (opts.brief ? 100 : 300), opts.until);
+    for (const parts of list) {
+      const msg = join(parts);
+      for (const key of macKeys) { const hit = parts.includes(key) && key.kind !== 'salt' ? null : tryMsg(parts, msg, key); if (hit) return hit; }
+      if (Date.now() > deadline) return null;
+    }
+    return null;
+  };
+  const macShapes = function* (shapes: readonly string[][]): Generator<(Atom | { sep: string })[]> {
+    const fill = [[], uniq([...stamped, ...main, ...short], 16), uniq([...stamped, ...main, ...short], 8), uniq([...stamped, ...main, ...short], 5), uniq([...stamped, ...main, ...short], 4), uniq([...stamped, ...main, ...short], 3)];
+    for (const texts of shapes) yield* filled(texts, fill);
+  };
+  /**
+   * 2026-12-31（mashangpa 第 9 题再推一步）：签名里有当前时间，请求里却没有哪个字段看得出它（时间戳加密以后才发）。代码里取了当前时间的，
+   * 把发请求以前 1.5 秒里的每一毫秒（和每一秒）填进空位试：离发请求近的在前。别的空位填请求里的值，密钥是附近的字面量。自己限时 300 毫秒
+   */
+  const tryClock = (ats: readonly number[]): DigestMatch | null => {
+    const deadline = Math.min(Date.now() + 300, opts.until), others = uniq([...main, ...short], 6), keys = macKeys.slice(0, 24);
+    const plans: ((now: Atom) => (Atom | { sep: string })[])[] = [];
+    for (const texts of [['', ''], ...(opts.shapes ?? [])]) {
+      const lits = texts.map(litOf);
+      if (texts.length === 2) plans.push((now) => [...lits[0], now, ...lits[1]]);
+      else if (texts.length === 3) for (const o of others) plans.push((now) => [...lits[0], now, ...lits[1], o, ...lits[2]], (now) => [...lits[0], o, ...lits[1], now, ...lits[2]]);
+      if (plans.length >= 48) break;
+    }
+    const nowAtom = (unit: 'ms' | 's', t: number): Atom => ({ label: unit === 'ms' ? '毫秒时间戳' : '秒级时间戳', text: String(t), kind: 'canon', how: { k: 'now', unit } });
+    const seconds = new Set<number>();
+    for (let back = 0; back <= CLOCK_BACK_MS; back++) for (const at of ats) {
+      // 浏览器记的发请求时间和页面读的钟可能差一两毫秒：最近的几毫秒往后也试
+      const times = back > 0 && back <= 5 ? [at - back, at + back] : [at - back];
+      const list = times.map((t) => nowAtom('ms', t));
+      for (const t of times) { const s = Math.floor(t / 1000); if (!seconds.has(s)) { seconds.add(s); list.push(nowAtom('s', s)); } }
+      for (const now of list) for (const plan of plans) {
+        const parts = plan(now), msg = join(parts);
+        let hit = tryMsg(parts, msg);
+        for (let i = 0; !hit && i < keys.length; i++) hit = tryMsg(parts, msg, keys[i]);
+        if (hit) return hit;
+      }
+      if (Date.now() > deadline) return null;
+    }
+    return null;
+  };
+  const macLiterals = function* (from: Atom[]): Generator<(Atom | { sep: string })[]> {
+    for (const a of from) for (const s of salts.slice(0, 60)) { yield [s, a]; yield [a, s]; }
   };
   // ① 单个值
   for (const a of fields) { if ((m = tryParts([a]))) return done(m); }
@@ -541,7 +616,13 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
   if (stamped.length && (m = tryLines())) return done(m);
   if (opts.shapes?.length) {
     const at = Date.now();
-    if ((m = tryShapes(opts.shapes))) return done(m);
+    if ((m = tryShapes(opts.shapes) ?? tryMacs(macShapes(opts.shapes)))) return done(m);
+    t0 += Date.now() - at;
+  }
+  // 时间戳配字面量的最常见，先试；别的值放在 ④ 后面
+  if (stamped.length && !opts.brief) {
+    const at = Date.now();
+    if ((m = tryMacs(macLiterals(stamped.slice(0, 3))))) return done(m);
     t0 += Date.now() - at;
   }
   // ② 值加盐：盐在前、在后、两头；常见的 &key=盐
@@ -614,6 +695,11 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
       for (const sep of ['', '&', '\n']) { const parts = sep ? [a, { sep }, b] : [a, b]; if ((m = tryMsg(parts, join(parts), key))) return done(m); }
     }
     if (late()) return done(null);
+  }
+  if (!opts.brief) {
+    const at = Date.now();
+    if ((m = tryMacs(macLiterals(uniq([...main, ...short], 6))) ?? (opts.clock?.length ? tryClock(opts.clock) : null))) return done(m);
+    t0 += Date.now() - at;
   }
   if (!stamped.length && (m = tryLines())) return done(m);
   // ⑤ 套两层：摘要的十六进制再做一次，或后面再接盐

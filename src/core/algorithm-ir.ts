@@ -13,6 +13,7 @@ import {
   DIGESTS, KEY_SIZES, addPad, aesSbox, isSbox, base64Of as bytesBase64, blockCipher, decryptMode, encryptMode, hexBytes, hexOf, hmac, swappedDigest, unpad, utf16leBytes, utf8Text,
   type BlockCipher, type CipherMode, type CipherName, type ConstSwap, type DigestName, type Padding,
 } from './algo-kit.js';
+import { decText, openValue, type FieldDec } from './field-decode.js';
 
 export interface IrSample {
   /** 接口路径（/rank/offline），不带查询串 */
@@ -44,8 +45,8 @@ export type IrNode =
   | { op: 'path'; drop: number; ev?: string; unsure?: string[] }
   /** 别的参数的值（一个列表）：只有地址参数，或地址参数加请求体字段；按字典序排好或照原来的先后 */
   | { op: 'params'; from: 'query' | 'query+body'; order: 'sorted' | 'given'; ev?: string; unsure?: string[] }
-  /** 某一个字段的值（地址参数或请求体字段） */
-  | { op: 'field'; name: string; ev?: string; unsure?: string[] }
+  /** 某一个字段的值（地址参数或请求体字段）。dec（2026-12-31，mashangpa 第 9 题）：先解开这层编码再用（tt = btoa(时间戳)，签名里用的是时间戳） */
+  | { op: 'field'; name: string; dec?: FieldDec; ev?: string; unsure?: string[] }
   /**
    * 2026-12-14 第 5 步：别的参数写成「名字 + eq + 值」的列表（eq 一般是 =）；sorted 按名字的字典序排（名字一样的照原来的先后），given 照原来的先后
    */
@@ -190,7 +191,9 @@ function evalNode(n: IrNode, s: IrSample, run: IrRun, trace: Map<IrNode, string>
     case 'field': {
       const f = [...s.query, ...s.body].find((x) => x.name === n.name);
       if (!f) throw new IrError('这次请求里没有字段 ' + n.name);
-      v = f.value;
+      const opened = n.dec ? openValue(f.value, n.dec) : f.value;
+      if (opened === null) throw new IrError('字段 ' + n.name + ' 这次的值解不开' + decText(n.dec!));
+      v = opened;
       break;
     }
     case 'time': {
@@ -360,7 +363,7 @@ export function stepText(n: IrNode, no: Map<IrNode, number>, ascii?: (n: IrNode)
   switch (n.op) {
     case 'path': return '接口路径' + (n.drop ? '（去掉开头的 ' + n.drop + ' 段）' : '');
     case 'params': return (n.from === 'query' ? '其余地址参数的值' : '其余地址参数和请求体字段的值') + (n.order === 'sorted' ? '，按字典序排好' : '，照原来的先后');
-    case 'field': return '字段 ' + n.name + ' 的值';
+    case 'field': return '字段 ' + n.name + ' 的值' + (n.dec ? decText(n.dec) : '');
     case 'pairs': return (n.from === 'query' ? '其余地址参数' : '其余地址参数和请求体字段') + '写成「名字' + n.eq + '值」' + (n.order === 'sorted' ? '，按名字的字典序排好' : '，照原来的先后');
     // 2026-12-14 用户转来的 match/1：加上的（minus 是负数）写「加上 … 毫秒」（秒的那一步也是按毫秒加的）；whole：毫秒只到整秒
     case 'time': return '发请求的时间（' + (n.unit === 's' ? '秒' : n.whole ? '毫秒，到整秒、末三位是 000' : '毫秒') + '）'
