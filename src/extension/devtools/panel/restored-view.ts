@@ -276,10 +276,11 @@ async function refreshRestoredViewInner(script: Script, seq: number, rt?: Runtim
   script.transforms = view.changes;
   // 2026-12-04 路线第 6 项：认出的 JSVMP 解释器（「虚拟机」页列出、记录时用）
   (script as any)._interpreters = view.interpreters ?? [];
+  session.bytecode?.listed(script);
   if (session.activeScript === script) session.vmPanel?.refresh();
   script.stats = {
     runtime: view.runtime.applied, static: changeCount(view.changes) - view.runtime.applied,
-    dispatchCount: countRule(view.changes, 'fixed-dispatch'),
+    dispatchCount: countRule(view.changes, 'fixed-dispatch'), vms: view.interpreters?.length ?? 0,
     note: runtime.note, excludedRules: view.excludedRules, dispatchRejections: view.dispatchRejections, unpackRejections: view.unpackRejections, plainReason: view.plainReason, objectRejections: view.objectRejections, provenObjects: view.provenObjects,
   };
   saveScriptsToCache();
@@ -647,7 +648,7 @@ export function recordPauseValues(url: string, data: { values: ResolvedPauseValu
   return n;
 }
 export function openSearch(): void {
-  let id = lastPane ?? (paneCodeText(codeRecovered) !== null ? 'recovered' : 'original');
+  let id = lastPane ?? (paneCodeText(searchStates.recovered.pre) !== null ? 'recovered' : 'original');
   // 那一栏看不见（单栏切到了另一栏、源码布局没有原始代码栏）：在看得见的那一栏里搜
   if (searchStates[id].pre.clientHeight === 0 && searchStates[id === 'recovered' ? 'original' : 'recovered'].pre.clientHeight > 0) id = id === 'recovered' ? 'original' : 'recovered';
   const other = id === 'recovered' ? 'original' : 'recovered';

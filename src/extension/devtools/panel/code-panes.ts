@@ -6,7 +6,7 @@ import { highlightLines, highlightLinesFrom, packState, unpackState, CODE_CHUNK_
 import { cellHtml, columnsOf } from '../long-line.js';
 import type { PaneFacts } from '../pane-facts.js';
 import { chunksOf, dropMarks, highlightMarks, markChunk } from './chunk-marks.js';
-import { codeOriginal, codeRecovered } from './dom.js';
+import { codeBytecode, codeOriginal, codeRecovered } from './dom.js';
 import { esc } from './text.js';
 import { CHUNK_WATCH_MIN_ROWS, type ChunkFiller, HIGHLIGHT_MAX_CHARS, PROGRESSIVE_MIN_ROWS, chunkWatchers, codeRowHtml, fillers, openVisible, paneName, pauseLog, renderSeqOf, runInBackground } from './pause-rows.js';
 import { searchAgain } from './pane-search.js';
@@ -193,7 +193,7 @@ export function watchWordSelection(): void {
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
       // 在两个代码面板中都高亮
       wordShown = word;
-      wordMarks.again(codeOriginal, codeRecovered);
+      wordMarks.again(codeOriginal, codeRecovered, codeBytecode);
     }, 150);
   });
 }

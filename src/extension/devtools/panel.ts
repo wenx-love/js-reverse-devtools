@@ -21,7 +21,7 @@ import { lineStartOffsets } from '../../core/generator.js';
 import { startDrag } from './drag-shield.js';
 import { type WireField } from '../../core/semantic-names.js';
 import { setBudgetLog } from './worker-budget.js';
-import { btnCopyOriginal, btnCopyRecovered, btnRecover, btnRtClear, btnRtConnect, btnRtDisconnect, btnRtResume, codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopySocket, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered, exportCode, exportDialog, formatRespBox, inspectedTabId, minConfSel, observedBox, panelOriginal, panelRecovered, readableBox, reportScopeEl, reqBodyEl, reqFilterEl, reqListColEl, reqRailEl, reqSplitEl, resizePanels, resizeSidebar, rtLogEl, rtTabIdEl, scriptListEl, scriptSearchEl, sidebarEl, skipDebuggerBox, tipPosSel, transformListEl } from './panel/dom.js';
+import { btnCopyOriginal, btnCopyRecovered, btnRecover, btnRtClear, btnRtConnect, btnRtDisconnect, btnRtResume, codeBytecode, codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopySocket, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered, exportCode, exportDialog, formatRespBox, inspectedTabId, minConfSel, observedBox, panelOriginal, panelRecovered, readableBox, reportScopeEl, reqBodyEl, reqFilterEl, reqListColEl, reqRailEl, reqSplitEl, resizePanels, resizeSidebar, rtLogEl, rtTabIdEl, scriptListEl, scriptSearchEl, sidebarEl, skipDebuggerBox, tipPosSel, transformListEl } from './panel/dom.js';
 import { shortUrl } from './panel/text.js';
 import { rtLog, setStatus } from './panel/log.js';
 import { session } from './panel/session.js';
@@ -44,6 +44,7 @@ import { alignPaneTo, alignToSearch, clearSearch, closeSearchBox, doSearch, navi
 import { respDone } from './panel/decrypt-sites.js';
 import { openMessage, sentStack, socketStates, sockets } from './panel/message-store.js';
 import { wireMappedView } from './panel/mapped-view.js';
+import { wireBytecode } from './panel/vm-bytecode.js';
 import { copyMessage, copyRequestAs, copySocket, ctxBpLine, ctxBpRemoveMode, ctxPane, handleContextMenu } from './panel/context-menu.js';
 import { holdRefresh, noteLoadValues, openSearch, recordGlobalValues, recordPauseValues, refreshRestoredView, scheduleSemanticRefresh, dryRun, viewCache, viewCacheBytes, viewCacheStats } from './panel/restored-view.js';
 import { setupResize } from './panel/resize.js';
@@ -72,7 +73,7 @@ scriptSearchEl?.addEventListener('input', applyScriptFilter);
 // 列表在别处增删（抓到新脚本、页面刷新清空、从缓存恢复）：重新按当前的词过滤，数量跟着改
 new MutationObserver(() => applyScriptFilter()).observe(scriptListEl, { childList: true });
 // 右栏收起的长字符串（tk-long）：点一下展开 / 收起；拖选文字时不切换
-codeRecovered.addEventListener('click', (e) => {
+for (const pre of [codeRecovered, codeBytecode]) pre.addEventListener('click', (e) => {
   const el = (e.target as Element | null)?.closest?.('.tk-long');
   if (!el || e.button !== 0) return;
   const sel = window.getSelection();
@@ -207,7 +208,7 @@ document.addEventListener('mousedown', (e) => { if (!selTip.hidden && !selTip.co
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideSelTip(); });
 dropStaleSelectionEval();
 // 在代码栏里按下鼠标：清掉这一栏的定位高亮
-for (const pre of [codeOriginal, codeRecovered, codeMapped]) {
+for (const pre of [codeOriginal, codeRecovered, codeMapped, codeBytecode]) {
   pre.addEventListener('mousedown', () => { pre.querySelectorAll('tr.code-row.jump-line').forEach((r) => r.classList.remove('jump-line')); clearLocate(pre); });
 }
 // 点下方的「手动断点」标签：断点暂停着就回到断点位置
@@ -346,7 +347,7 @@ for (const [id, state] of Object.entries(searchStates)) {
 {
   document.addEventListener('mousedown', (e: MouseEvent) => {
     const row = (e.target as Element | null)?.closest?.('tr.code-row');
-    if (e.button !== 0 || !row || !(codeOriginal.contains(row) || codeRecovered.contains(row) || codeMapped.contains(row))) return;
+    if (e.button !== 0 || !row || ![codeOriginal, codeRecovered, codeMapped, codeBytecode].some((pre) => pre.contains(row))) return;
     for (const [id, st] of Object.entries(searchStates)) {
       if (!st.input.closest('.code-panel')?.classList.contains('searching')) continue;
       st.input.value = '';
@@ -381,6 +382,7 @@ codeOriginal.addEventListener('contextmenu', handleContextMenu);
 codeRecovered.addEventListener('contextmenu', handleContextMenu);
 codeMapped.addEventListener('contextmenu', handleContextMenu);
 wireMappedView();
+wireBytecode();
 ctxBpSet.addEventListener('click', () => { contextMenu.classList.remove('visible'); void setBreakpointAtLine(ctxPane, ctxBpLine); });
 ctxBpRemove.addEventListener('click', () => {
   contextMenu.classList.remove('visible');

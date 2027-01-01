@@ -7,7 +7,7 @@ import { initWasmPanel } from '../wasm-panel.js';
 import type { ViewSpot } from '../../../core/pos-map.js';
 import { type RoundSample } from '../../../core/ruishu-round.js';
 import type { DebuggerConnectionStatus, DebuggerPausedInfo, CallRecordWatch } from '../../debugger/types.js';
-import type { DocIdentity, LoadRec, MappedPane, PageDoc, Script, TraceSeed } from './types.js';
+import type { BytecodePane, DocIdentity, LoadRec, MappedPane, PageDoc, Script, TraceSeed } from './types.js';
 import { randomId } from './text.js';
 
 export interface PanelSession {
@@ -90,6 +90,7 @@ export interface PanelSession {
   // Phase 4.5：手动断点模式的求值记录（解码值、页面缓存、沙箱）
   manualPanel: ManualPanel | null;
   mapped: MappedPane | null;
+  bytecode: BytecodePane | null;
 }
 
 export const session: PanelSession = {
@@ -136,4 +137,5 @@ export const session: PanelSession = {
   portRetry: null,
   manualPanel: null,
   mapped: null,
+  bytecode: null,
 };

@@ -51,7 +51,7 @@ export function foundWriters(prepared: Prep[], related: RelatedWriter[][]): Foun
   // 每个脚本各自排出了一个「最后一次写入」：跨脚本只留离发请求最近（帧号最小）的那个，其余的就是在调用栈上
   const lasts = found.filter((x) => x.w.role === 'last').sort((a, b) => (a.w.frame ?? 99) - (b.w.frame ?? 99));
   for (const x of lasts.slice(1)) x.w = { ...x.w, role: 'on-stack' };
-  const order: Record<RelatedWriter['role'], number> = { last: 0, 'on-stack': 1, branch: 2, 'called-before': 3, used: 4, callback: 5, 'after-call': 6, elsewhere: 7 };
+  const order: Record<RelatedWriter['role'], number> = { last: 0, 'on-stack': 1, branch: 2, vm: 2.5, 'called-before': 3, used: 4, callback: 5, 'after-call': 6, elsewhere: 7 };
   const recRank = (x: { rec?: 'line' | 'fn' }): number => (x.rec === 'line' ? 0 : x.rec === 'fn' ? 1 : 2);
   found.sort((a, b) => recRank(a) - recRank(b) || order[a.w.role] - order[b.w.role] || Number(!!b.pausedIn) - Number(!!a.pausedIn) || Number(!!b.w.certain) - Number(!!a.w.certain)
     || Number(a.offStack) - Number(b.offStack) || (a.w.through?.length ?? 0) - (b.w.through?.length ?? 0) || (a.w.frame ?? 99) - (b.w.frame ?? 99));
@@ -102,11 +102,14 @@ export function writerRows(r: NetworkRequestInfo, f: WireField, found: FoundWrit
         + (calledAt ? '，在 ' + calledAt.text : '') + (x.w.calledAs ? '，调用时用的名字是 ' + x.w.calledAs : '')
         + (x.w.callbackOf ? '，是它传给 ' + x.w.callbackOf + ' 的回调' : '') + (x.w.hook ? '，它发请求前会执行 ' + x.w.hook + ' 登记的回调' : '') + '）'
       : x.w.role === 'used' ? '（静态推断）（帧 #' + x.w.frame + ' ' + (x.w.via || '(匿名函数)') + ' 用到了 ' + x.w.object + '）' : null;
-    tag.textContent = ROLE_TEXT[x.w.role] + (calledBy !== null ? calledBy : x.w.role === 'callback' ? '（传给 ' + (x.w.via || '别的函数') + '，发请求前执行完已返回）'
+    // 调用栈上没有它的解释器：值是这个脚本里的函数算好了给出来的
+    tag.textContent = (x.w.role === 'vm' && x.w.frame === null ? '写在字节码里（这个值是这个脚本里的函数给的）' : ROLE_TEXT[x.w.role]) + (calledBy !== null ? calledBy : x.w.role === 'callback' ? '（传给 ' + (x.w.via || '别的函数') + '，发请求前执行完已返回）'
       : x.w.frame !== null && x.w.role !== 'last' && x.w.role !== 'elsewhere' ? '（帧 #' + x.w.frame + (x.w.via ? ' ' + x.w.via : '') + '）' : x.w.role === 'last' ? '（帧 #' + x.w.frame + '）' : '');
     if (ROLE_TIP[x.w.role]) tag.title = ROLE_TIP[x.w.role]!;
     // 2026-12-18 用户（match/1 的 m）：分清拼接的位置和写进请求的位置（发请求前就执行完的、调用栈上的都写；只是同名的写入不写）
-    if (x.w.value && x.w.role !== 'elsewhere' && x.w.role !== 'after-call') tag.textContent += x.w.value === 'join' ? ' · 拼接位置' : ' · 写入请求位置';
+    // 值是别的脚本的函数给的（vm、没有帧）：那里只是把它放进返回的对象，不是写进请求
+    const given = x.w.role === 'vm' && x.w.frame === null;
+    if (x.w.value && x.w.role !== 'elsewhere' && x.w.role !== 'after-call' && !(given && x.w.value !== 'join')) tag.textContent += x.w.value === 'join' ? ' · 拼接位置' : ' · 写入请求位置';
     if (x.w.undecoded) tag.textContent += ' · 拼接用的函数名还没解码，按写法认的';
     if (!sure(x) && sameKeys(x)) tag.textContent += ' · 字段名和这次请求的完全一样（' + sent.slice(0, 6).join('、') + (sent.length > 6 ? '……' : '') + '）';
     if (x.rec === 'line' && outer && !live(x)) {
@@ -146,11 +149,11 @@ export function writerRows(r: NetworkRequestInfo, f: WireField, found: FoundWrit
     code.textContent = x.w.text;
     calledAt?.spot?.follow(tag);
     row.append(tag, loc, code);
-    row.title = '在还原后代码里定位这一行';
-    if (!draft) prefetchRowView(x.sc, false);
+    row.title = x.sc.vmOf ? '在右栏的「字节码还原」里定位这一行' : '在还原后代码里定位这一行';
+    if (!draft && !x.sc.vmOf) prefetchRowView(x.sc, false);
     row.addEventListener('click', spot.jump);
     spot.follow(loc);
-    if (!x.restored) tagOrigin(row, x.sc, x.w.start); else { const s = spotIn(x.sc, x.sc.recovered ?? '', x.w.start); if (s) tagOrigin(row, x.sc, s.input); }
+    if (x.sc.vmOf) { /* 翻出来的代码没有 source map */ } else if (!x.restored) tagOrigin(row, x.sc, x.w.start); else { const s = spotIn(x.sc, x.sc.recovered ?? '', x.w.start); if (s) tagOrigin(row, x.sc, s.input); }
     into(row, ...headerValueSourceLines(x));
     // 在调用栈上、但这次走没走定不了的：给一个确认的入口（记录到算出这个值的那次加密调用经过这里，就能定）
     if (toConfirm && x.w.role === 'branch') {

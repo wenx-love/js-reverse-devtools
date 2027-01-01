@@ -32,6 +32,10 @@
  * 2026-12-06 nhsa（点加密字段时自动不下断点解码调用栈上的脚本）：
  *   { id, op: 'validate-dry', script, values }  → dryRunScript(script, values)：验证、预检一个脚本取得的解码值（应用解码值、生成还原视图之前）
  * 原来也在面板主线程上解析、遍历整个脚本（nhsa 的 app.js 3 秒，是一整段不响应）
+ *
+ * 2027-01-01（右栏的「字节码还原」，panel/vm-bytecode.ts）：
+ *   { id, op: 'decompile-vm', params: { source, items } }  → decompileVms(source, 读到的值)；中间发 { id, step } 说做到哪里；翻出来的代码里认出的加密算法写在行尾。items 是后台从网页读来的文字，在这里解开：
+ * 大的有几百万个值，也传不过线程（里面有类的实例）
  */
 import { discoverDecoders, discoveryForPanel, type DiscoveryResult } from '../../core/decoder-discovery.js';
 import { answerScriptJob, type ScriptJobRequest } from '../../core/script-jobs.js';
@@ -40,13 +44,17 @@ import { buildRestoredViewFromParams } from '../../core/restored-view.js';
 import { packView } from '../../core/panel-view.js';
 import { paneFacts } from '../devtools/pane-facts.js';
 import { runLocalJob, type LocalJob } from '../../core/local-analysis.js';
+import { decompileVms, type VmDecompileResult } from '../../core/vm-decompile.js';
+import { needName } from '../../core/vm-given.js';
+import { decodeVmRead, type VmReadRaw } from '../../core/vm-read-page.js';
+import { noteCrypto } from '../../core/vm-notes.js';
 
 interface AnalysisRequest {
   id: number;
   source: string;
   scriptId?: string;
   scriptUrl?: string;
-  op?: 'script' | 'restore-view' | 'local-analysis' | 'validate-dry';
+  op?: 'script' | 'restore-view' | 'local-analysis' | 'validate-dry' | 'decompile-vm';
   params?: unknown;
 }
 
@@ -76,6 +84,22 @@ self.onmessage = (ev: MessageEvent<AnalysisRequest>) => {
         (view) => { (self as any).postMessage({ id, ok: true, result: { ...packView(view), facts: paneFacts(view.code) } } as AnalysisResponse); },
         (err: any) => { (self as any).postMessage({ id, ok: false, error: err && err.message ? err.message : String(err) } as AnalysisResponse); },
       );
+      return;
+    }
+    if (req.op === 'decompile-vm') {
+      const { source, items } = req.params as { source: string; items: VmReadRaw['items'] | null };
+      const read = Object.entries(items ? decodeVmRead({ ok: true, pausedMs: 0, items }).values : {});
+      // 做到哪里告诉面板，最多一秒十次
+      let told = 0;
+      const onStep = (text: string, done: number, all: number): void => { const now = Date.now(); if (now - told < 100 && done < all) return; told = now; (self as any).postMessage({ id, step: { text, done, all } }); };
+      // 代码写好了先给出去，核对接着做：核对完代码不变，只有每个函数的状态变
+      let noted: ReturnType<typeof noteCrypto> | null = null;
+      const opts = { onStep, onCode: (x: VmDecompileResult): void => { noted = noteCrypto(x.code); (self as any).postMessage({ id, draft: { ...x, code: noted.code, crypto: noted.notes, facts: paneFacts(noted.code) } }); } };
+      const r = decompileVms(source, items ? Object.fromEntries(read.filter(([, x]) => x.error === undefined).map(([k, x]) => [k, x.value])) : undefined, opts);
+      noted ??= r.code ? noteCrypto(r.code) : { code: '', notes: [] };
+      // 太大、太深没有抄完的：翻出来的少一截，说清楚
+      const cut = read.filter(([, x]) => x.cut !== undefined).map(([k, x]) => '从网页读的 ' + needName(k) + ' 太大，没有读全：' + x.cut + ' 起没有');
+      (self as any).postMessage({ id, ok: true, result: { ...r, code: noted.code, crypto: noted.notes, notes: [...r.notes, ...cut], facts: paneFacts(noted.code) } } as AnalysisResponse);
       return;
     }
     if (req.op === 'validate-dry') {

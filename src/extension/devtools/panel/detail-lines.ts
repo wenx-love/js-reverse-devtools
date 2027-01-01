@@ -94,6 +94,7 @@ export const ROLE_TEXT: Record<RelatedWriter['role'], string> = {
   last: '调用栈上最后一次写入',
   'on-stack': '在调用栈上',
   branch: '在调用栈上的分支里（这次走没走还没确认）',
+  vm: '写在字节码里（这次请求的调用栈经过执行它的解释器）',
   'called-before': '发请求前调用过',
   used: '写进的对象发请求前被用到',
   callback: '回调里写入',
@@ -103,6 +104,8 @@ export const ROLE_TEXT: Record<RelatedWriter['role'], string> = {
 };
 /** 标签的悬停说明 */
 export const ROLE_TIP: Partial<Record<RelatedWriter['role'], string>> = {
+  vm: '这段代码是从字节码翻出来的，页面里执行的是解释器。浏览器记下的调用栈只到解释器那一行，字节码里的每个函数在那里都一样，所以看不出这次停在哪一个函数里：'
+    + '只有一处写它的，就是这里；有几处的，要看各处的条件',
   'called-before': '这一行所在的函数在发请求之前就执行完返回了，所以请求发出那一刻的调用栈上没有它；调用它的函数还在调用栈上，调完它才去发的请求。'
     + '隔了几层的写出中间经过的函数。标了「静态推断」的：有一层调用只是按名字对上的，或者在这次不一定走过的分支里，或者它是传给别的函数的回调。'
     + '要看它这次算出的值，在这一行下断点再发一次请求',

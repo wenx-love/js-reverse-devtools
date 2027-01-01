@@ -44,6 +44,8 @@ export interface VmDecompileOptions {
   checkMs?: number;
   /** 做到哪一步了。all 是 0：还不知道一共有几个 */
   onStep?: (text: string, done: number, all: number) => void;
+  /** 代码写好了、还没核对的时候先给一份：核对完代码不变，只有每个函数的状态变 */
+  onCode?: (r: VmDecompileResult) => void;
 }
 
 /** 一个翻出来的函数：写在语法树的哪个节点上 */
@@ -56,7 +58,7 @@ const FN = (n: any): n is t.Function => t.isFunction(n);
 /** 只说明「这里不是入口」，不说明翻不了的原因：后面有更具体的就用后面的 */
 const VAGUE = /^(?:按算不出来的值分发|没有走到字节码|走了很久没有走到字节码)$/;
 
-export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 12_000, onStep = () => undefined }: VmDecompileOptions = {}): VmDecompileResult {
+export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 12_000, onStep = () => undefined, onCode }: VmDecompileOptions = {}): VmDecompileResult {
   const none = (reason: string): VmDecompileResult => ({ code: '', functions: [], needs: null, notes: [], reason });
   let ast: t.File;
   try { ast = parseCode(source); } catch (e) { return none('源码解析不了：' + String((e as Error).message ?? e).slice(0, 120)); }
@@ -71,7 +73,7 @@ export function decompileVms(source: string, values?: Record<string, unknown>, {
   onStep('走字节码', 0, 0);
   world.onLift = (n) => onStep('走字节码', n, 0);
   const work = new Work(world, vms, ast, onStep);
-  return work.run(source, checkMs, values, held);
+  return work.run(source, checkMs, values, held, onCode);
 }
 
 class Work {
@@ -86,7 +88,7 @@ class Work {
     this.interps = new Set(vms.map((v) => v.site.fn));
   }
 
-  run(source: string, checkMs: number, values?: Record<string, unknown>, held: ReturnType<typeof plant> | null = null): VmDecompileResult {
+  run(source: string, checkMs: number, values?: Record<string, unknown>, held: ReturnType<typeof plant> | null = null, onCode?: VmDecompileOptions['onCode']): VmDecompileResult {
     const before = prune.defs(this.unit, this.ast, this.w);
     const early = values ? null : this.needs(true);
     if (early) return { code: '', functions: [], needs: early, notes: [] };
@@ -104,6 +106,7 @@ class Work {
     const draft = held ? generateCode(this.ast) : '';
     held?.restore(this.ast.program);
     const code = generateCode(this.ast), { functions, starts, born } = this.lines(code);
+    if (checkMs > 0) onCode?.({ code, functions: functions.map((f) => ({ ...f })), needs: null, notes: [...this.notes] });
     if (checkMs > 0) this.check(source, draft || code, functions, draft ? this.lines(draft).starts : starts, born, checkMs, values);
     return { code, functions, needs: null, notes: [...this.notes] };
   }

@@ -343,7 +343,8 @@ export const DIGEST_PAIRS: [RegExp, RegExp][] = [
 const digestChecked = new Set<string>();
 export async function digestVectorsOf(sc: Script): Promise<CryptoVectorResult[]> {
   const have = cryptoVectorsFor(sc);
-  if (!session.manualPanel || sc.source.length > 3_000_000 || digestChecked.has(cvKey(sc) + ':' + (liveScriptId(sc) ?? ''))) return have;
+  // 翻出来的代码不在页面里，没有能在页面里核对的函数
+  if (!session.manualPanel || sc.vmOf || sc.source.length > 3_000_000 || digestChecked.has(cvKey(sc) + ':' + (liveScriptId(sc) ?? ''))) return have;
   try {
     const cr = await cryptoOf(sc, false, sc.source);
     if (!cr) return have;
@@ -505,7 +506,7 @@ export function charArithLines(m: CharArithMatch): HTMLElement[] {
 }
 /**
  * 自定义字母表 Base64 的 JSON 封套：外层直接解开、列出字段；核心若由页面全局函数（如 window.mnsv2）生成、
- * 而提供它的脚本是字节码虚拟机，就在加密方式/依据里写明「JSVMP 字节码，不反编译」，不只写笼统的「不确定」。
+ * 而提供它的脚本是字节码虚拟机，就在加密方式/依据里写明「JSVMP 字节码，看「字节码还原」」，不只写笼统的「不确定」。
  */
 export function customEnvelopeLines(env: CustomEnvelopeMatch): HTMLElement[] {
   const { core } = env;
@@ -524,7 +525,7 @@ export function customEnvelopeLines(env: CustomEnvelopeMatch): HTMLElement[] {
   const out = [head, algorithmCard('自定义 JSON 封套', pair, facts)];
   if (core) {
     const where = (core.fnName || '(匿名函数)') + ' 里（' + core.scriptLabel + ' 第 ' + core.line + ' 行' + (core.column >= 200 ? '第 ' + (core.column + 1) + ' 列' : '') + '）';
-    row('核心签名', cardNode('code', 'arith-key', core.field), cardNode('span', 'arith-notice', '由 ' + core.callee + ' 生成' + (env.provider?.kind === 'vm' ? '（JSVMP 字节码，不反编译）' : '（仅确认外层编码）')));
+    row('核心签名', cardNode('code', 'arith-key', core.field), cardNode('span', 'arith-notice', '由 ' + core.callee + ' 生成' + (env.provider?.kind === 'vm' ? '（JSVMP 字节码，看「字节码还原」）' : '（仅确认外层编码）')));
     row('核心签名位置', cardNode('code', 'arith-formula', core.field + ' = ' + core.callee + '(…)'), cardNode('span', 'arith-note', ' 写在 ' + where));
     if (env.provider) out.push(provEvidence('依据：' + env.provider.evidence));
     else out.push(provEvidence('依据：解开的 JSON 字段与脚本里的对象字面量对应；' + core.callee + ' 的定义脚本不在当前页面脚本里'));

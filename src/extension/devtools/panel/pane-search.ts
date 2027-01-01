@@ -6,7 +6,7 @@ import { findText, firstAtLeast, forgetFound } from '../find-text.js';
 import { lineForOffset } from '../line-map.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { chunkMarks, rowsOf, textOf } from './chunk-marks.js';
-import { codeMapped, codeOriginal, codeRecovered } from './dom.js';
+import { codeBytecode, codeMapped, codeOriginal, codeRecovered } from './dom.js';
 import { session } from './session.js';
 import { hideSelTip } from './selection.js';
 import { openVisible, pendingPauseScroll } from './pause-rows.js';
@@ -162,7 +162,7 @@ function syncOn(): boolean {
 /** 这一栏每行对应的原文偏移 */
 export function originsOf(pre: HTMLPreElement): number[] | null {
   const sc: any = session.activeScript;
-  if (!sc || pre === codeMapped) return null;
+  if (!sc || pre === codeMapped || pre === codeBytecode) return null;
   if (pre === codeOriginal) return sc._formatted ? (sc._formattedOrigins ?? null) : lineStartOffsets(sc.source);
   return typeof sc.recovered === 'string' ? (sc._recoveredOrigins ?? null) : null;
 }
@@ -265,7 +265,7 @@ export function trackOriginalFocus(): void {
   codeOriginal.addEventListener('focus', () => { lastPane = 'original'; });
 }
 export function trackRecoveredFocus(): void {
-  for (const pre of [codeRecovered, codeMapped]) pre.addEventListener('focus', () => { lastPane = 'recovered'; });
+  for (const pre of [codeRecovered, codeMapped, codeBytecode]) pre.addEventListener('focus', () => { lastPane = 'recovered'; });
 }
 export function closeSearchBox(id: string, refocus: boolean): void {
   const st = searchStates[id];

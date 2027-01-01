@@ -3,6 +3,10 @@
  */
 import type { PanelView } from '../../../core/panel-view.js';
 import type { ViewGain } from '../../../core/view-gain.js';
+import type { VmDecompileResult } from '../../../core/vm-decompile.js';
+import type { VmReadRaw } from '../../../core/vm-read-page.js';
+import type { VmNote } from '../../../core/vm-notes.js';
+import type { PaneFacts } from '../pane-facts.js';
 import { panelBudget, estimateBytes, VIEW_BYTES_PER_CHAR, type BudgetSlot } from '../worker-budget.js';
 import type { Script } from './types.js';
 import { valuedScripts } from './decoder-list.js';
@@ -30,7 +34,10 @@ const VIEW_JOB_TIMEOUT_MS = 300000;
 // 同时在算的按 1.9 GB 封顶：面板页面 0.3 GB、刷新后分析脚本的 Worker 0.5 GB、找写入位置的 Worker 0.2～0.6 GB 也在这 4 GB 里
 const VIEW_POOL_CHARS = Math.floor(1900 * 1048576 / 450);
 const VIEW_BIG_CHARS = 400_000;
-interface ViewJob { params: unknown; chars: number; resolve: (v: PanelView) => void; reject: (e: Error) => void }
+/** 做到哪一步了（翻字节码要几秒到几十秒） */
+export interface JobStep { text: string; done: number; all: number }
+interface ViewJob { op: 'restore-view' | 'decompile-vm'; params: unknown; chars: number; step?: (s: JobStep) => void; draft?: (v: any) => void; resolve: (v: any) => void; reject: (e: Error) => void }
+const JOB_NAME: Record<ViewJob['op'], string> = { 'restore-view': '还原视图', 'decompile-vm': '翻译字节码' };
 interface ViewWorker { w: Worker; job: ViewJob | null; id: number; idleTimer: number | null; jobTimer: number | null; slot: BudgetSlot }
 const viewWorkers: ViewWorker[] = [];
 const viewJobs: ViewJob[] = [];
@@ -64,10 +71,12 @@ function pumpViewJobs(): void {
           const d = ev.data;
           const job = made.job;
           if (!job || d?.id !== made.id) return;
+          if (d.step) { job.step?.(d.step as JobStep); return; }
+          if (d.draft) { job.draft?.(d.draft); return; }
           made.job = null;
           if (made.jobTimer !== null) { clearTimeout(made.jobTimer); made.jobTimer = null; }
           panelBudget.end(made.slot);
-          if (d.ok && d.result) job.resolve(d.result as PanelView);
+          if (d.ok && d.result) job.resolve(d.result);
           else job.reject(new Error(String(d.error ?? 'Worker 没有返回结果')));
           // 算过大脚本的：堆里留着几百 MB，关掉才还回去
           if (job.chars >= VIEW_BIG_CHARS) dropViewWorker(made, '用完');
@@ -92,14 +101,27 @@ function pumpViewJobs(): void {
     // 内存预算放行了才开始算，计时也从那时起。等的时候这个 Worker 被关掉（出错）就不会放行：这个活已经在 dropViewWorker 里交代了
     void panelBudget.begin(worker.slot, estimateBytes(job.chars, VIEW_BYTES_PER_CHAR)).then(() => {
       if (worker.job !== job) { panelBudget.end(worker.slot); return; }
-      worker.jobTimer = window.setTimeout(() => { dropViewWorker(worker, '还原视图超时 (' + VIEW_JOB_TIMEOUT_MS / 1000 + 's)'); pumpViewJobs(); }, VIEW_JOB_TIMEOUT_MS);
-      try { worker.w.postMessage({ id: worker.id, op: 'restore-view', params: job.params }); } catch (e: any) { dropViewWorker(worker, '向 Worker 发送失败：' + String(e?.message ?? e)); }
+      worker.jobTimer = window.setTimeout(() => { dropViewWorker(worker, JOB_NAME[job.op] + '超时 (' + VIEW_JOB_TIMEOUT_MS / 1000 + 's)'); pumpViewJobs(); }, VIEW_JOB_TIMEOUT_MS);
+      try { worker.w.postMessage({ id: worker.id, op: job.op, params: job.params }); } catch (e: any) { dropViewWorker(worker, '向 Worker 发送失败：' + String(e?.message ?? e)); }
     });
   }
 }
 export function restoreViewInPool(params: unknown, chars: number): Promise<PanelView> {
   if (viewPoolBroken || typeof Worker === 'undefined') return Promise.reject(new Error('还原视图 Worker 不可用'));
-  return new Promise<PanelView>((resolve, reject) => { viewJobs.push({ params, chars, resolve, reject }); pumpViewJobs(); });
+  return new Promise<PanelView>((resolve, reject) => { viewJobs.push({ op: 'restore-view', params, chars, resolve, reject }); pumpViewJobs(); });
+}
+/** 把字节码翻成代码。用户点了要的，排在先备着的还原视图前面；draft：代码写好了、还没核对的时候先给一份；cancel：不要了，正在算的连 Worker 一起停掉 */
+export type VmTranslated = VmDecompileResult & { facts: PaneFacts; crypto: VmNote[] };
+export function decompileInPool(source: string, items: VmReadRaw['items'] | null, step?: (s: JobStep) => void, draft?: (r: VmTranslated) => void): { done: Promise<VmTranslated>; cancel: () => void } {
+  let job!: ViewJob;
+  const done = new Promise<VmTranslated>((resolve, reject) => { job = { op: 'decompile-vm', params: { source, items }, chars: source.length, resolve, reject, step, draft }; });
+  if (viewPoolBroken || typeof Worker === 'undefined') job.reject(new Error('后台线程开不了'));
+  else { viewJobs.unshift(job); pumpViewJobs(); }
+  return { done, cancel: () => {
+    const at = viewJobs.indexOf(job), on = viewWorkers.find((x) => x.job === job);
+    if (at >= 0) viewJobs.splice(at, 1);
+    if (on) { dropViewWorker(on, '已取消'); pumpViewJobs(); } else job.reject(new Error('已取消'));
+  } };
 }
 /** 预先生成时失败过的脚本：不再自动重试（点字段时照常再试一次） */
 export const viewPrefetchFailed = new WeakSet<Script>();

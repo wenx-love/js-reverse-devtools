@@ -709,7 +709,8 @@ export interface StackOffset {
  * used：它写进去的对象，被调用栈上的函数在发请求之前用到了（页面加载时算好存着的、几个函数共用的）；
  * callback：所在函数是传给别的函数的回调（请求拦截器、beforeSend、事件处理……），发请求前执行完就返回了，调用栈上看不到它
  */
-export type WriterRole = 'last' | 'on-stack' | 'branch' | 'called-before' | 'used' | 'callback' | 'after-call' | 'elsewhere';
+/** vm：在从字节码翻出来的代码里，这次请求的调用栈经过执行它的解释器（浏览器记的位置只到解释器，对不到是哪一行） */
+export type WriterRole = 'last' | 'on-stack' | 'branch' | 'vm' | 'called-before' | 'used' | 'callback' | 'after-call' | 'elsewhere';
 
 export interface RelatedWriter extends FieldWriter {
   role: WriterRole;
@@ -753,7 +754,7 @@ export interface ProvScript {
 /** 调用栈上的函数调用了、但定义不在给出的脚本里的目标：面板据此把那个脚本找来再看一遍 */
 export type WantedTarget = { kind: 'webpack'; module: string } | { kind: 'import'; source: string };
 
-const ROLE_ORDER: Record<WriterRole, number> = { last: 0, 'on-stack': 1, branch: 2, 'called-before': 3, used: 4, callback: 5, 'after-call': 6, elsewhere: 7 };
+const ROLE_ORDER: Record<WriterRole, number> = { last: 0, 'on-stack': 1, branch: 2, vm: 2.5, 'called-before': 3, used: 4, callback: 5, 'after-call': 6, elsewhere: 7 };
 
 /** 被调用的函数写成文字（成员链最多 4 段；算出来的键写成 [名字]） */
 function calleeText(n: t.Node): string {

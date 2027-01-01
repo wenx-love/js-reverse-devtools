@@ -160,6 +160,8 @@ export function connectPort(): void {
       session.manualPanel?.handleResponse(msg);
     } else if (typeof msg.type === 'string' && msg.type.startsWith('vm-trace-') && msg.type.endsWith('-response')) {
       session.vmPanel?.handleResponse(msg);
+    } else if (msg.type === 'vm-read-response') {
+      session.bytecode?.onRead(msg);
     } else if (msg.type === 'call-record-start-response' || msg.type === 'call-record-add-response' || msg.type === 'call-record-open-response') {
       onCallRecordResponse(msg);
     } else if (msg.type === 'call-record-hooks-response') {
@@ -386,6 +388,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
     case 'script-discovered': {
       // Phase 2: 新脚本已获取源码
       handleScriptDiscovered(ev.script);
+      session.bytecode?.discovered(ev.script);
       break;
     }
 
@@ -549,6 +552,7 @@ function updateRtStatusUI(): void {
     btnRtResume.disabled = true;
     btnRtResume.hidden = true;
   }
+  session.bytecode?.linkChanged();
   renderRtPill();
 }
 /** 工具栏的调试器状态标签：未连接 / 连接中 / 已连接 / 已暂停 合成一个 */

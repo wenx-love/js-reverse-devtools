@@ -324,7 +324,7 @@ export class World {
       // 带进来的值里真用到的：在开头读一次
       if (reads.length) { const ask = asked(l), need = reads.filter((r) => ask.has(r)); for (const r of need) l.need.add(r.x); if (need.length) atEntry(l, need); }
       for (const x of l.inner.values()) if (!('failed' in x)) for (const v of x.need) if (caps.has(v)) l.need.add(v);
-      if (this.depth === 1) unread(l);
+      if (this.depth === 1) { constants(l); unread(l); }
       this.onLift?.(++this.lifted);
       return l;
     } finally { this.depth--; }
@@ -1373,8 +1373,15 @@ class Lifter {
     globals(func);
     const inner: Lifted['inner'] = new Map();
     // 「是不是我的函数」的查表、「有没有这个全局变量」的检查：已经定了，没人用的那一下不留
-    const used = new Set<V>();
-    for (const b of func.blocks.values()) { for (const r of b.ops) for (const v of r.a) used.add(v); if (b.end.k === 'goto') for (const m of b.end.to.moves) used.add(m.v); else if (b.end.k === 'if') { used.add(b.end.cond); for (const m of [...b.end.yes.moves, ...b.end.no.moves]) used.add(m.v); } else used.add(b.end.v); }
+    const users = (): Set<V> => {
+      const used = new Set<V>();
+      for (const b of func.blocks.values()) { for (const r of b.ops) for (const v of r.a) used.add(v); if (b.end.k === 'goto') for (const m of b.end.to.moves) used.add(m.v); else if (b.end.k === 'if') { used.add(b.end.cond); for (const m of [...b.end.yes.moves, ...b.end.no.moves]) used.add(m.v); } else used.add(b.end.v); }
+      return used;
+    };
+    // if (!(x in globalThis))：取反的那一下也没人用了
+    const first = users();
+    for (const b of func.blocks.values()) b.ops = b.ops.filter((r) => !(r.op === 'un' && r.x === '!' && !first.has(r)));
+    const used = users();
     const mark = (r: Res): boolean => r.op === 'get' && typeof r.a[1] === 'string' && (this.w.markers.has(r.a[1]) || this.m.marks.has(r.a[1])) && !used.has(r);
     for (const b of func.blocks.values()) b.ops = b.ops.filter((r) => r.op !== 'lookup' && !mark(r) && !(r.op === 'in' && !used.has(r) && r.a[1] instanceof Res && r.a[1].op === 'globalThis'));
     for (const b of func.blocks.values()) for (const r of b.ops) {
@@ -1473,6 +1480,98 @@ export function asked(l: Lifted): Set<V> {
   for (const b of l.func.blocks.values()) { for (const r of b.ops) for (const v of r.a) out.add(v); if (b.end.k === 'goto') edge(b.end.to); else if (b.end.k === 'if') { out.add(b.end.cond); edge(b.end.yes); edge(b.end.no); } else out.add(b.end.v); }
   for (const x of l.inner.values()) if (!('failed' in x)) for (const v of x.need) out.add(x.caps.get(v)!);
   return out;
+}
+/** 这么长以内的、或者只用一两次的字符串直接写；很长又到处用的留着名字 */
+const SHOW = 200;
+const INERT = new Set(['arg', 'this', 'arguments', 'arglen', 'restargs', 'builtin', 'globalThis', 'array', 'object', 'regex', 'closure', 'getv', 'setv', 'typeofglob']);
+/** 做的时候不会跑到别的代码里去，也不会抛错 */
+const inert = (r: Res): boolean => INERT.has(r.op) || (r.op === 'un' && (r.x === '!' || r.x === 'typeof')) || (r.op === 'bin' && (r.x === '===' || r.x === '!=='));
+/**
+ * 只赋过一次值、值是写死的字符串或数的变量（盐、密钥、字母表）：用到的地方直接写值。
+ * 读到的得一定是这个值，不能是 undefined：在声明它的那个函数里赋值；那个函数自己读它都在赋值以后；
+ * 读它的那些函数不会在赋值以前就跑：没有给出去过（调用、传参、存到外面、返回，或者被另一个给出去的函数用到），
+ * 或者给出去以后到赋值为止没有跑过别的代码
+ */
+function constants(root: Lifted): void {
+  type At = { b: number; i: number };
+  const all: Lifted[] = [], writes = new Map<Var, number>(), reads = new Map<Var, Res[]>(), held = new Set<Var>();
+  // 每个函数（连里面的）读到哪些变量、带进去哪些值；里面有翻不出来的：不知道它读写什么
+  const sees = new Map<Lifted, Set<Var | Res>>(), dark = new Set<Lifted>();
+  const edges = (b: LBlock): Edge[] => (b.end.k === 'goto' ? [b.end.to] : b.end.k === 'if' ? [b.end.yes, b.end.no] : []);
+  const go = (l: Lifted): Set<Var | Res> => {
+    const seen = new Set<Var | Res>(l.caps.values());
+    all.push(l);
+    for (const v of l.params.values()) held.add(v);
+    for (const r of l.caps.values()) if (r.op === 'getv') held.add(r.x);
+    for (const b of l.func.blocks.values()) {
+      if (b.exc) held.add(b.exc);
+      for (const r of b.ops) if (r.op === 'setv') writes.set(r.x, (writes.get(r.x) ?? 0) + 1); else if (r.op === 'getv') { seen.add(r.x); const q = reads.get(r.x); if (q) q.push(r); else reads.set(r.x, [r]); }
+      for (const e of edges(b)) for (const m of e.moves) held.add(m.to);
+    }
+    for (const x of l.inner.values()) { if ('failed' in x) { dark.add(l); continue; } for (const v of go(x)) seen.add(v); if (dark.has(x)) dark.add(l); }
+    sees.set(l, seen);
+    return seen;
+  };
+  go(root);
+  const value = new Map<Res, Prim0>();
+  for (const l of all) {
+    if (dark.has(l)) continue;
+    const blocks = l.func.blocks, own = new Set<Var>([...l.own, ...[...l.tables].flatMap((t) => [...t.values()])]);
+    const mine = [...blocks.values()].flatMap((b) => (l.cyclic.has(b.id) ? [] : b.ops.flatMap((r, i) => {
+      const v = r.a[0], x = r.x as Var;
+      return r.op === 'setv' && x.own && own.has(x) && !held.has(x) && writes.get(x) === 1 && (typeof v === 'string' || typeof v === 'number') && !(typeof v === 'string' && v.length > SHOW && (reads.get(x)?.length ?? 0) > 2) ? [{ x, v, b: b.id, i }] : [];
+    })));
+    if (!mine.length) continue;
+    // 里面的函数放在哪个变量里；直接用到它们的地方；读变量的地方。i 是 Infinity：这一块走完的时候
+    const kept = new Map<Var, Lifted[]>(), shown = new Map<Lifted, At[]>(), asks = new Map<Var, At[]>();
+    const put = <K>(m: Map<K, At[]>, k: K, at: At): void => { const q = m.get(k); if (q) q.push(at); else m.set(k, [at]); };
+    const use = (v: V, at: At, to: Var | null): void => {
+      const f = v instanceof Res ? l.inner.get(v) : undefined;
+      if (!f || 'failed' in f) return;
+      if (to && own.has(to) && !held.has(to)) { const q = kept.get(to); if (q) q.push(f); else kept.set(to, [f]); } else put(shown, f, at);
+    };
+    for (const b of blocks.values()) {
+      b.ops.forEach((r, i) => { if (r.op === 'getv') put(asks, r.x as Var, { b: b.id, i }); for (const v of r.a) use(v, { b: b.id, i }, r.op === 'setv' ? r.x : null); });
+      const last = { b: b.id, i: Infinity };
+      if (b.end.k === 'if') use(b.end.cond, last, null); else if (b.end.k !== 'goto') use(b.end.v, last, null);
+      for (const e of edges(b)) for (const m of e.moves) use(m.v, last, null);
+    }
+    // 一块分成两点：开头（2n）、走完（2n+1）。抛错的从开头算：赋值以前就可能抛
+    const next = (p: number): number[] => { const b = blocks.get(p >> 1)!; return p & 1 ? edges(b).map((e) => 2 * e.to) : [p + 1, ...(b.handler !== null ? [2 * b.handler] : [])]; }, from = new Map<number, number[]>();
+    for (const id of blocks.keys()) for (const p of [2 * id, 2 * id + 1]) for (const q of next(p)) { const x = from.get(q); if (x) x.push(p); else from.set(q, [p]); }
+    const { up } = dominators(2 * l.func.entry, next, from), over = (top: number, p: number): boolean => { for (;;) { if (p === top) return true; const x = up.get(p); if (x === undefined || x === p) return false; p = x; } };
+    const loud: At[] = [], far = new Map<number, Set<number>>();
+    for (const b of blocks.values()) { b.ops.forEach((r, i) => { if (!inert(r)) loud.push({ b: b.id, i }); }); if (b.end.k === 'ret' || b.end.k === 'throw') loud.push({ b: b.id, i: Infinity }); }
+    // 从这一块走出去以后能到的块
+    const reach = (id: number): Set<number> => {
+      let out = far.get(id);
+      if (!out) { far.set(id, out = new Set()); const todo = [id]; while (todo.length) { const q = blocks.get(todo.pop()!)!; for (const to of [...edges(q).map((e) => e.to), ...(q.handler !== null ? [q.handler] : [])]) if (!out.has(to)) { out.add(to); todo.push(to); } } }
+      return out;
+    };
+    for (const { x, v, b, i } of mine) {
+      const late = (at: At): boolean => (at.b === b ? at.i > i : over(2 * b + 1, 2 * at.b));
+      if (!(asks.get(x) ?? []).every(late)) continue;
+      // 赋值以前会跑到别处去的地方（调用、读写对象、提前返回）；给出去以后还会走到那里的才算
+      const away = loud.filter((at) => !late(at)), early = (at: At): boolean => !late(at) && away.some((q) => (q.b === at.b && q.i >= at.i) || reach(at.b).has(q.b));
+      const open = new Set<Lifted>(), add = (f: Lifted): void => { open.add(f); };
+      if (away.length) {
+        for (const [f, ats] of shown) if (ats.some(early)) add(f);
+        for (const [to, fs] of kept) if ((asks.get(to) ?? []).some(early)) fs.forEach(add);
+      }
+      // 遍历时加进去的也会走到
+      for (const f of open) for (const s of sees.get(f)!) { if (s instanceof Var) kept.get(s)?.forEach(add); else { const g = l.inner.get(s); if (g && !('failed' in g)) add(g); } }
+      if ([...open].some((f) => sees.get(f)!.has(x))) continue;
+      for (const g of reads.get(x) ?? []) value.set(g, v);
+    }
+  }
+  if (!value.size) return;
+  const real = (v: V): V => (v instanceof Res && value.has(v) ? value.get(v)! : v);
+  for (const l of all) for (const b of l.func.blocks.values()) {
+    b.ops = b.ops.filter((r) => !value.has(r));
+    for (const r of b.ops) for (let i = 0; i < r.a.length; i++) r.a[i] = real(r.a[i]);
+    if (b.end.k === 'if') b.end.cond = real(b.end.cond); else if (b.end.k !== 'goto') b.end.v = real(b.end.v);
+    for (const e of edges(b)) for (const m of e.moves) m.v = real(m.v);
+  }
 }
 /**
  * 从来没有人读的变量：不用写（作用域对象自己记的参数个数）。一进来就先赋值的那几格是局部变量，不是参数：

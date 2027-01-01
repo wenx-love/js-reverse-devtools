@@ -86,6 +86,7 @@ function pickScript(script: Script, li?: HTMLElement): void {
   userPicked = true;
   shownBefore = null;
   if (script.url) void rememberPick(script.url);
+  if (session.bytecode?.picked(script)) return;
   selectScriptSoon(script, li);
 }
 /** 状态栏里写着的文件名（大文件加载完写的）：接着点了小文件，它要跟着换，不然一直写着上一个文件 */
@@ -155,6 +156,7 @@ export async function loadScriptsFromCache(): Promise<boolean> {
     li.title = s.url;
     li.addEventListener('click', () => pickScript(s, li));
     scriptListEl.appendChild(li);
+    session.bytecode?.listed(s);
   }
   scriptCountEl.textContent = String(scripts.length);
 
@@ -187,6 +189,7 @@ export function resetForNewDocument(): void {
   scripts.length = 0;
   session.activeScript = null;
   offerSourceMap(null);
+  session.bytecode?.selected(null);
   userPicked = false;
   scriptListEl.innerHTML = '';
   scriptCountEl.textContent = '0';
@@ -245,6 +248,7 @@ function listScript(script: Script, labelText?: string): HTMLLIElement {
   li.addEventListener('click', () => pickScript((li as any).__obScript, li));
   scriptListEl.appendChild(li);
   markTarget(script, li);
+  session.bytecode?.listed(script);
   return li;
 }
 export function addScript(url: string, source: string, dynamicId?: string, labelText?: string): Script {
@@ -387,6 +391,7 @@ export function selectScript(script: Script, li?: HTMLElement): void {
   btnRecover.disabled = false;
   btnCopyOriginal.disabled = false;
   offerSourceMap(script);
+  session.bytecode?.selected(script);
 }
 
 // ── 设置页：清理这个网站的缓存（2026-11-30 用户要求） ──
@@ -410,8 +415,9 @@ async function clearSiteCache(): Promise<string> {
   analysisClient.forget();
   for (const s of scripts) {
     s.recovered = undefined; s.transforms = undefined; s.stats = undefined;
-    for (const k of ['_recoveredOrigins', '_recoveredFacts', '_semanticRenames', '_conditionTexts', '_cryptoConstants', '_fixedBindings']) delete (s as any)[k];
+    for (const k of ['_recoveredOrigins', '_recoveredFacts', '_semanticRenames', '_conditionTexts', '_cryptoConstants', '_fixedBindings', '_interpreters']) delete (s as any)[k];
   }
+  session.bytecode?.forget();
   userPicked = false;
   // 2026-12-04：清理后马上按当前页面重新生成——停在断点上就重新分析这一处断点，没停就再试一次不下断点解码（selectScript 里会试）
   session.manualPanel?.rerun();
@@ -446,6 +452,7 @@ export function backToPause(): boolean {
   if (!pm) return false;
   const sc = scripts.find((x) => x.url === pm.url && x.source === pm.source);
   if (!sc) return false;
+  session.bytecode?.uncover();
   if (session.activeScript !== sc) selectScriptSoon(sc, scriptLi(sc));
   else applyPauseMark(sc, true);
   return true;

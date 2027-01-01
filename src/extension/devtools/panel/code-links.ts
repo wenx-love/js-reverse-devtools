@@ -169,6 +169,8 @@ export interface CodeSpot { text: string; jump: () => void; follow: <T extends H
  * 位置在这里就认下来：code 是分析开始时的那一版，之后右栏随时会重新生成，点的时候再换算就对不上了
  */
 export function codeSpot(sc: Script, code: string, offset: number, restored: boolean, what?: string, scriptId?: string): CodeSpot {
+  // 从字节码翻出来的：不在页面里，打开右栏的「字节码还原」
+  if (sc.vmOf) return { text: scriptLabel(sc) + ' 第 ' + code.slice(0, offset).split('\n').length + ' 行', jump: () => session.bytecode?.reveal(sc, offset), follow: (el) => el };
   const spot = restored ? spotIn(sc, code, offset) : null;
   const name = sc.url && !isInlineScript(sc) ? shortUrl(sc.url) : scriptLabel(sc);
   const textAt = (line: number): string => name + ' 还原后第 ' + line + ' 行';

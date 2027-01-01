@@ -4,7 +4,7 @@
  *   - 用这个字母表把值解成 JSON，展开字段；
  *   - 回到脚本里找生成这个 JSON 的对象字面量，看哪个字段读的是页面全局函数
  *     （例如 x3 = window.mnsv2(...)），再看提供这个全局函数的脚本是不是字节码虚拟机；
- *   - 是的话在依据里写明：核心来自哪个全局函数 / 哪个脚本 / JSVMP 字节码不反编译。
+ *   - 是的话在依据里写明：核心来自哪个全局函数 / 哪个脚本 / JSVMP 字节码（翻出来的代码在「字节码还原」里）。
  * 都按结构识别，不写死站点、前缀、字段名或函数名。
  */
 import * as t from '@babel/types';
@@ -258,7 +258,7 @@ function findProvider(core: EnvelopeCore, scripts: EnvelopeScript[]): EnvelopePr
   if (best) {
     return {
       label: best.sc.label, ...(best.sc.url ? { url: best.sc.url } : {}), kind: 'vm',
-      evidence: best.sc.label + ' ' + best.ev + '，是字节码虚拟机（JSVMP 字节码，不反编译；插件只识别，不还原核心算法）',
+      evidence: best.sc.label + ' ' + best.ev + '，是字节码虚拟机（JSVMP 字节码，翻出来的代码在「字节码还原」里）',
     };
   }
   return undefined;

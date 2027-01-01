@@ -2,7 +2,8 @@
  * 共享状态用到的数据形状（只有类型，没有代码）
  */
 import type { PackedChanges } from '../../../core/panel-view.js';
-import type { CallRecordFound } from '../../debugger/types.js';
+import type { VmNote } from '../../../core/vm-notes.js';
+import type { CallRecordFound, DiscoveredScript } from '../../debugger/types.js';
 
 export interface Script {
   url: string;
@@ -15,6 +16,8 @@ export interface Script {
   scriptId?: string;
   startLine?: number;
   startColumn?: number;
+  /** 这份代码是从哪个脚本的字节码翻出来的（vm-bytecode.ts 造的）：不在文件列表里，也不在页面里；它的位置在右栏的「字节码还原」里 */
+  vmOf?: Script;
 }
 /** 右栏盖着「原始源码」时别的模块要问的（mapped-view.ts 填上）。行从 0 数，offset 是脚本原文里的位置，没有对应的给 -1 */
 export interface MappedPane {
@@ -26,6 +29,35 @@ export interface MappedPane {
   follow(sc: Script, offset: number, sticky: boolean): void;
   /** 接着要看这个脚本的原始源码（现在选中的就是它时马上打开） */
   want(sc: Script, offset: number): void;
+  /** 右栏要给别的用了：收起来，也不再自己打开 */
+  close(): void;
+}
+/** 右栏的「字节码还原」，别的模块要告诉它的（vm-bytecode.ts 填上） */
+export interface BytecodePane {
+  /** 用户在列表里点了这个脚本（或者它下面的「字节码还原」）。true：它正选中着，换一下右栏就行，不用重新选 */
+  picked(sc: Script): boolean;
+  /** 选中的脚本换了；null：页面刷新，列表清空了 */
+  selected(sc: Script | null): void;
+  /** 这个脚本进了列表、还原视图好了：有解释器的，它下面加上「字节码还原」，没有的去掉 */
+  listed(sc: Script): void;
+  /** 要看底下的还原后代码（跳转、断点停下）：让开 */
+  uncover(): void;
+  /** 调试器报来一份脚本：刷新之前在等它执行的，接着等 */
+  discovered(d: DiscoveredScript): void;
+  /** 后台读完了 */
+  onRead(msg: any): void;
+  /** 调试器连上、断开了 */
+  linkChanged(): void;
+  /** 「清理这个网站的缓存」：读到的、翻出来的都不要了 */
+  forget(): void;
+  /** 这个脚本的字节码翻出来的代码，当成一份脚本；还没翻、翻不出来的 null */
+  translated(sc: Script): Script | null;
+  /** 翻出来的代码里认出的加密算法（sc：translated 给的） */
+  notes(sc: Script): VmNote[];
+  /** 在后台翻（不打开右栏）；做到哪里告诉 say。翻不出来的给原因 */
+  translate(sc: Script, say: (text: string) => void): Promise<{ sc: Script } | { why: string }>;
+  /** 打开「字节码还原」。sc 是翻出来的代码（translated 给的）时到它的 offset 那一行；是原来的脚本时只打开 */
+  reveal(sc: Script, offset?: number): void;
 }
 // 2026-11-28（L1 j-20261128-04）：onNavigated 在同一文档内的地址变化（history.pushState、hash）也会触发，
 // 而 qccqcc 的「下一页」正是 pushState。文档和脚本都没变，旧代码却清空了列表和选中，运行器因此在面板内预检之前停止。

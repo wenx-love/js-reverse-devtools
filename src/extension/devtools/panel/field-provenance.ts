@@ -15,13 +15,14 @@ import { fmtSeconds, hostOf, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
 import { bodyBlock } from './body-block.js';
-import { definesGlobal, pauseTrail, scripts } from './script-store.js';
+import { definesGlobal, discoveredScripts, pauseTrail, scripts } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
 import { pauseSnaps } from './semantic-store.js';
-import { actionLink, beforeRecLine, provEvidence, provHead, provLine, whyUnsure } from './detail-lines.js';
+import { actionLink, beforeRecLine, provEvidence, provHead, provLine, provLink, whyUnsure } from './detail-lines.js';
 import { localTry } from './local-worker.js';
 import { fieldKey, keepWriters, knownGain, scanField, takeField } from './field-ahead.js';
 import { type Prep, foundWriters, relLabel, writerRows } from './writer-rows.js';
+import { type Behind, vmBehind } from './vm-behind.js';
 import { restoredPosOf } from './selection.js';
 import { pairsOf } from './view-spots.js';
 import { decodableWithoutPause } from './runtime-script.js';
@@ -35,7 +36,7 @@ import { type FieldOrigin, PROV_EXTRA_MAX, PROV_SCRIPT_MAX, definesWanted, field
 import { requests, sameValueText, steadyField, valueChangeLines } from './requests.js';
 import { adoptScript, fetchTinyScripts, listFrameScripts } from './page-scripts.js';
 import { tryDecryptCands } from './function-export.js';
-import { type RecordedVerdict, scriptLabel, watchesFor } from './native-calls.js';
+import { type RecordedVerdict, scriptLabel, vmOfFrame, watchesFor } from './native-calls.js';
 import { codePlaceRows } from './code-links.js';
 import { hookCookieLines, hookHeaderWriters, hookWriteLines } from './header-writers.js';
 import { withParamOrigins } from './value-origin.js';
@@ -43,11 +44,11 @@ import { bodyRsaLines, fieldOriginLines } from './field-origin-lines.js';
 import { nativeFieldLines } from './native-lines.js';
 import { decodeForField, decryptCandsIn, localHitLines } from './decrypt-lines.js';
 import { goneLines, startCallRecording } from './call-recording.js';
-import { type RuleShown, explained, ruleOnlyLines, ruleStepsByCode, xorLeadFor, xorLeadLines } from './field-custom.js';
+import { type FoundWriter, type RuleShown, explained, ruleOnlyLines, ruleStepsByCode, xorLeadFor, xorLeadLines } from './field-custom.js';
 import { wasmLeadFor, wasmWriterLines } from './field-wasm.js';
 import { envelopeLines, recordedVerdictLines, sm2VerdictLines, subtleVerdictLines } from './field-verdict-lines.js';
 import { warmVerdict } from './verdict-ahead.js';
-import { encodedLines, fieldVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest, ruleDigestLines } from './standard-verdict.js';
+import { encodedLines, fieldVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest, ruleDigestLines, secretLike } from './standard-verdict.js';
 import { noteLater } from './analysis-store.js';
 import { peersOf } from './message-store.js';
 import { placeFirst } from './targets.js';
@@ -65,6 +66,64 @@ export async function showFieldProvenance(r: NetworkRequestInfo, f: WireField, o
   let again: Promise<void> | null = null;
   await provenance(r, f, out, null, (origin) => { again = provenance(r, f, out, origin, () => { /* 来源已经有了，不会再晚到 */ }); });
   if (again) await again;
+  await byBytecode(r, f, out);
+}
+type FrameAt = Parameters<typeof vmOfFrame>[0];
+/** 刚写完的这一个还定不下来：第几次、查到的来源、可能经过解释器的调用栈、写它的地方、这一遍看过的翻出来的代码（里面有几处写它） */
+let undecided: { seq: number; origin: FieldOrigin; frames: FrameAt[]; found: FoundWriter[]; vms: { sc: Script; writers: number }[] } | null = null;
+/** 值是哪个有解释器的脚本给的（接口、字段 → 脚本）：找到过的，下次一开始就一起看 */
+const behind = new Map<string, Behind[]>();
+const behindKey = (r: NetworkRequestInfo, f: WireField): string => hostOf(r.url) + ' ' + requestLabel({ method: r.method, url: r.url }) + ' ' + f.where + ' ' + f.path;
+/** 调用栈经过哪几个脚本里的 JSVMP 解释器（各取离发请求最近的一帧）。only：只看这些脚本 */
+async function vmOnStack(frames: FrameAt[], alive: () => boolean, only: (sc: Script) => boolean = () => true): Promise<{ sc: Script; frame: number }[]> {
+  const hit = new Map<Script, number>(), seen = new Set<Script>();
+  for (const [i, fr] of frames.slice(0, 24).entries()) {
+    const sc = frameScriptOffset(fr)?.sc;
+    // 只看源码已经在手里的：向页面要的话，页面正忙就一直等下去
+    if (!sc || hit.has(sc) || !only(sc) || !discoveredScripts.get(fr.scriptId)?.source) continue;
+    // 一份脚本分析一次要一两秒：调用栈上最多看 4 份
+    if (!seen.has(sc) && seen.size >= 4) continue;
+    seen.add(sc);
+    const spot = await vmOfFrame(fr, alive);
+    if (!alive()) return [];
+    if (spot) hit.set(sc, i);
+  }
+  return [...hit].map(([sc, frame]) => ({ sc, frame }));
+}
+/**
+ * 2027-01-01 JSVMP 升级第 5 步：加密方式定不下来，这次请求的调用栈经过 JSVMP 解释器，或者值是有解释器的脚本里的函数给的（vm-behind.ts）：
+ * 把字节码翻成代码，当成又一个脚本再核对一遍。
+ * 原来的核对先照常做完、写出来，没有解释器的网站什么也不多做；翻过的（右栏打开过、上次点字段翻的），第一遍就一起看了
+ */
+async function byBytecode(r: NetworkRequestInfo, f: WireField, out: HTMLElement): Promise<void> {
+  const seq = session.provSeq, live = (): boolean => seq === session.provSeq, open = undecided, pane = session.bytecode;
+  if (!pane || open?.seq !== seq || !secretLike(f.value)) return;
+  const line = provLine('info', '');
+  let list: Behind[] = (await vmOnStack(open.frames, live, (sc) => !pane.translated(sc))).map(({ sc }) => ({ sc, why: '这次请求的调用栈经过 ' + scriptLabel(sc) + ' 里的 JSVMP 解释器' }));
+  if (!live()) return;
+  if (!list.length && !open.vms.length) {
+    line.textContent = '正在看「' + f.path + '」的值是哪个脚本给的…';
+    out.append(line);
+    list = await vmBehind(f, open.found, live);
+    if (!live()) return;
+    line.remove();
+    if (list.length) behind.set(behindKey(r, f), list);
+  }
+  if (!list.length) return;
+  out.append(line);
+  let got = false;
+  for (const { sc, why } of list.slice(0, 2)) {
+    const res = await pane.translate(sc, (text) => { if (live()) line.textContent = why + '，' + text + '，翻好了再核对一遍'; });
+    if (!live()) return;
+    if ('sc' in res) got = true;
+    else line.before(provLink('info', why + '，字节码没有翻出来：' + res.why, '点一下打开右栏的「字节码还原」', () => pane.reveal(sc)));
+  }
+  line.remove();
+  if (!got) return;
+  await provenance(r, f, out, open.origin, () => { /* 来源已经有了 */ });
+  // 翻出来的代码里也没有写它的地方：照实说，给个入口自己看
+  const end = undecided;
+  if (end && end.seq === session.provSeq && end.vms.length && end.vms.every((x) => !x.writers)) out.append(provLink('info', list[0].why + '；翻出来的代码里没有找到写「' + f.path + '」的地方，名字可能是运行时拼出来的', '点一下打开右栏的「字节码还原」', () => pane.reveal(list[0].sc)));
 }
 /**
  * 值的来源要向页面取的（HTML、更早的返回内容）等这么久，还没有就先往下做。页面自己的代码占着主线程时一样也取不回来
@@ -487,6 +546,21 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     }
   }
   if (seq !== session.provSeq) return;
+  // 调用栈经过 JSVMP 解释器、字节码已经翻出来的：写它的代码也在翻出来的代码里找。浏览器记的位置只到解释器那一行，
+  // 对不到是翻出来的哪一行，所以不参加上面按调用栈的分类
+  const vms: { sc: Script; writers: number }[] = [], ready = (x: Script): boolean => !!session.bytecode?.translated(x);
+  const passed = await vmOnStack([...r.frames, ...(recorded?.frames ?? [])], live, ready), given = (behind.get(behindKey(r, f)) ?? []).filter((x) => ready(x.sc) && !passed.some((y) => y.sc === x.sc)).map((x) => ({ sc: x.sc, frame: null }));
+  for (const { sc, frame } of [...passed, ...given]) {
+    const made = session.bytecode!.translated(sc)!;
+    progress('正在 ' + scriptLabel(made) + ' 里找写「' + f.path + '」的位置…');
+    const p = await look(made, '', [], false);
+    if (!live()) return;
+    vms.push({ sc, writers: p?.writers.length ?? 0 });
+    if (!p) continue;
+    prepared.push(p);
+    res.related.push(p.writers.map((w) => ({ ...w, role: 'vm' as const, frame })));
+  }
+  if (!live()) return;
   // 先往下做了的：来源还没查完，先把看过的写入位置列出来；查完了，下面才写结论（查到了来源的已经从头写了，seq 变了）
   if (ahead) {
     said = asking + '（页面正忙，等它答复）';
@@ -510,19 +584,20 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
   // 往里追的起点（记录加密调用时用）：这个字段的写入位置，对回原文
   {
     const seeds: TraceSeed[] = [];
-    for (const x of found.slice(0, 8)) {
+    // 翻出来的代码不在页面里，下不了断点
+    for (const x of found.filter((y) => !y.sc.vmOf).slice(0, 8)) {
       const pm = x.restored ? pairsOf(x.sc, x.code) : null;
       const o = !x.restored ? { start: x.w.start, end: x.w.end } : pm ? mapRange(pm, 'gen-to-input', x.w.start, x.w.end, x.sc.source) : null;
       if (o && o.start >= 0) seeds.push({ sc: x.sc, start: o.start, end: o.end });
     }
-    session.traceSeedsFor = { field: f.field, header: f.where === 'header', seeds, scan: prepared.filter((x) => !x.offStack).map((x) => x.sc), value: f.value };
+    session.traceSeedsFor = { field: f.field, header: f.where === 'header', seeds, scan: prepared.filter((x) => !x.offStack && !x.sc.vmOf).map((x) => x.sc), value: f.value };
   }
   // 调用栈上的脚本比一次找的多时照实说：只找了离发请求最近的几个；另外看了不在调用栈上的脚本也照实说
   const extra = prepared.filter((p) => p.offStack).length;
-  const onStack = prepared.length - extra;
+  const fromVm = prepared.filter((p) => p.sc.vmOf).length, onStack = prepared.length - extra - fromVm;
   const searched = (byScript.size <= onStack ? '在这次请求调用栈上的 ' + byScript.size + ' 个脚本'
     : '这次请求调用栈上有 ' + byScript.size + ' 个脚本，在' + (onStack === PROV_SCRIPT_MAX ? '离发请求最近的 ' + PROV_SCRIPT_MAX + ' 个' : '其中 ' + onStack + ' 个'))
-    + (extra ? '、另外 ' + extra + ' 个不在调用栈上的脚本' : '') + (skipped ? '（还有 ' + skipped + ' 个像是写了这个字段的脚本没看）' : '') + '里';
+    + (fromVm ? '（连同字节码翻出来的代码）' : '') + (extra ? '、另外 ' + extra + ' 个不在调用栈上的脚本' : '') + (skipped ? '（还有 ' + skipped + ' 个像是写了这个字段的脚本没看）' : '') + '里';
   // 2026-12-06 同花顺：请求头是在页面换上去的 XMLHttpRequest 方法、fetch 里设的（发请求那一刻的调用栈上没有它，名字是运行时算出来的）
   let hooked: { lines: HTMLElement[]; seeds: TraceSeed[] } | null = null;
   if (found.length === 0 && (f.where === 'header' || f.where === 'cookie') && !nat?.found && !recorded?.nameComputed && session.rtStatus === 'connected') {
@@ -595,6 +670,7 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     for (const x of verdict) if ((unsure.includes(x) && /不确定/.test(x.textContent ?? '')) || x.dataset.role === 'action' || x.dataset.role === 'before') x.style.display = 'none';
   }
   verdictPending.replaceWith(...verdict);
+  if (unsure.length) undecided = { seq, origin, frames: [...r.frames, ...(recorded?.frames ?? [])], found, vms };
   // 2026-12-14 第 5 步：搜到的管线把那句提醒里的每一个值（同一个请求里的第二个、别的站点同名接口的也算）都逐字算出来了：
   // 长度不同是输入长短不同，不是有几条写入路径（独立复核 #6：只看「全都对上」会把没搜到的值也算进去）
   const ex = verdict.map((h) => explained.get(h)).find((x) => !!x);

@@ -75,6 +75,7 @@ function flash(line: number, sticky: boolean): void {
 /** 盖上去。offset：打开到脚本原文的这一处；不给就是现在看着的地方 */
 function show(sc: Script, map: SourceMapData, offset?: number): void {
   const at = offset ?? lookingAt(sc);
+  session.bytecode?.uncover();
   if (shown?.map !== map) listFiles(map);
   shown = { sc, map, src: shown?.map === map ? shown.src : -1 };
   const o = at >= 0 ? near(at) : null;
@@ -110,7 +111,7 @@ function middleLine(): number {
   return row && codeMapped.contains(row) ? Number(row.dataset.ln) : -1;
 }
 /** 右栏的搜索框搜的是看得见的那一份 */
-function moveSearch(pre: HTMLPreElement): void {
+export function moveSearch(pre: HTMLPreElement): void {
   const st = searchStates.recovered;
   if (st.pre === pre) return;
   clearSearch('recovered');
@@ -173,6 +174,7 @@ export function wireMappedView(): void {
       want = true;
       if (session.activeScript === sc && shown?.sc !== sc) void open(sc, offset);
     },
+    close: () => { want = false; if (shown) hide(false); },
   };
   btnMapped.addEventListener('click', () => {
     const sc = session.activeScript;

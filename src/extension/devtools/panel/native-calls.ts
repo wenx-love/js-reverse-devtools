@@ -54,21 +54,25 @@ export function watchesFor(r: NetworkRequestInfo): CallRecordWatch[] {
 export const watchText = (ws: CallRecordWatch[]): string => [...new Set(ws.map((w) => WATCH_TEXT[w.what] + (w.names?.length ? '（' + w.names.join('、') + '）' : '')))].join('、');
 /** 认出的 JSVMP 解释器（按脚本编号和长度记住：同一份源码只分析一次） */
 const vmSpotsBy = new Map<string, VmInterpreterSpot[]>();
+/** 这份脚本里认出的 JSVMP 解释器。undefined：看不了（太大、分析出错） */
+export async function interpretersOf(scriptId: string, src: string, url: string, alive: () => boolean): Promise<VmInterpreterSpot[] | undefined> {
+  if (!src || src.length > ENTRY_SCAN_MAX) return undefined;
+  const key = scriptId + ':' + src.length, had = vmSpotsBy.get(key);
+  if (had) return had;
+  const got = await localTry<VmInterpreterSpot[]>({ job: 'vm-interpreters', code: src }, 'field', 'JSVMP：分析 ' + (url ? shortUrl(url) : '没有地址的脚本') + ' 出错');
+  if (!alive() || !got) return undefined;
+  if (vmSpotsBy.size >= 24) vmSpotsBy.delete(vmSpotsBy.keys().next().value as string);
+  vmSpotsBy.set(key, got);
+  return got;
+}
 /** 这一帧在不在认出的 JSVMP 解释器里（jsvmp.ts：循环里按字节码分发到一个个处理分支）。undefined：看不了（没有源码、分析出错） */
-async function vmOfFrame(fr: CallRecordFrame, alive: () => boolean): Promise<VmInterpreterSpot | null | undefined> {
+export async function vmOfFrame(fr: Pick<CallRecordFrame, 'scriptId' | 'lineNumber' | 'columnNumber'> & { url?: string }, alive: () => boolean): Promise<VmInterpreterSpot | null | undefined> {
   const ds = discoveredScripts.get(fr.scriptId);
   let src: string | null = ds && typeof ds.source === 'string' && ds.source ? ds.source : null;
   if (src === null) { src = await fetchScriptSource(fr.scriptId); if (!alive()) return undefined; }
-  if (!src || src.length > ENTRY_SCAN_MAX) return undefined;
-  const key = fr.scriptId + ':' + src.length;
-  let spots = vmSpotsBy.get(key);
-  if (!spots) {
-    const got = await localTry<VmInterpreterSpot[]>({ job: 'vm-interpreters', code: src }, 'field', 'JSVMP：分析 ' + (fr.url ? shortUrl(fr.url) : '没有地址的脚本') + ' 出错');
-    if (!alive() || !got) return undefined;
-    spots = got;
-    if (vmSpotsBy.size >= 24) vmSpotsBy.delete(vmSpotsBy.keys().next().value as string);
-    vmSpotsBy.set(key, spots);
-  }
+  if (!src) return undefined;
+  const spots = await interpretersOf(fr.scriptId, src, fr.url ?? '', alive);
+  if (!spots) return undefined;
   const starts = lineStartOffsets(src);
   const sl = ds?.startLine ?? 0;
   const line = fr.lineNumber - sl;
@@ -93,7 +97,7 @@ export async function vmBelow(c: CallRecordRow, upTo: number, alive: () => boole
 export function vmText(c: CallRecordRow, v: { frame: number; spot: VmInterpreterSpot }, did: string): string {
   const s = v.spot;
   return '帧 #' + v.frame + '（' + nativeFrameText(c.frames[v.frame]) + '）在一个 JSVMP 解释器里：函数 ' + (s.fnName || '(匿名函数)') + '，' + DISPATCH_TEXT[s.dispatch] + '，' + s.handlers + ' 个处理分支'
-    + (s.programLength !== null ? '，字节码 ' + s.programLength + ' 个' : '，字节码运行时组装，长度未知') + '。' + did + '是解释器一条条执行字节码做的，算法不以源码的形式出现';
+    + (s.programLength !== null ? '，字节码 ' + s.programLength + ' 个' : '，字节码运行时组装，长度未知') + '。' + did + '是解释器一条条执行字节码做的：在文件列表里点这个脚本下面的「字节码还原」，看翻出来的代码';
 }
 /** 一帧在哪：左侧列表里有这个脚本的照常写；没有的（eval 出来的）写「没有地址的脚本」和它有多大 */
 export function nativeFrameText(fr: CallRecordFrame): string {
@@ -217,7 +221,7 @@ export function chainFrame(c: CallRecordRow, texts: string[], bytes: Uint8Array)
   return c.frames[Math.min(Math.max(1, k), c.frames.length - 1)];
 }
 /** 左侧列表里的脚本叫什么：没有地址的（eval、new Function 生成的）写明，不留空 */
-export const scriptLabel = (sc: Script): string => sc.url ? shortUrl(sc.url) + (isInlineScript(sc) ? '（内联脚本）' : '')
+export const scriptLabel = (sc: Script): string => sc.vmOf ? scriptLabel(sc.vmOf) + ' 的字节码还原' : sc.url ? shortUrl(sc.url) + (isInlineScript(sc) ? '（内联脚本）' : '')
   : (sc.scriptId ? 'VM' + plainId(sc.scriptId) + '（eval 之类生成的，' : '没有地址的脚本（eval 之类生成的，') + sc.source.length.toLocaleString() + ' 个字符）';
 type ViewRename = { original: string; renamedTo: string; declStart: number };
 /** 这一帧的函数在右栏里的改名记录；同一个原名在几个函数里都有的，取这一帧前面最近的那个声明 */

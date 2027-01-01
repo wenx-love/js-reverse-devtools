@@ -103,6 +103,7 @@ export function revealOffset(sc: Script, offset: number, spot?: ViewSpot): { lef
 const flashing = new WeakMap<Element, ReturnType<typeof setTimeout>>();
 export function flashRow(pre: HTMLPreElement, line: number, sticky = false): boolean {
   if (line < 0) return false;
+  if (pre === codeRecovered) session.bytecode?.uncover();
   revealLine(pre, line);
   const row = paneRow(pre, line);
   if (!row) return false;
@@ -146,6 +147,7 @@ export function revealPause(frame: { scriptId: string; location: { lineNumber: n
   pauseLog('reveal: Lh=' + codeOriginal.clientHeight + ' Rh=' + codeRecovered.clientHeight);
   // 搜索框开着时（用户正在看搜索结果）：只标出断点行，不自动跳过去，以免分析结束的那一刻把画面从搜索结果拉走
   const searching = !!document.querySelector('.code-panel.searching');
+  if (early && !searching) session.bytecode?.uncover();
   const r = applyPauseMark(session.activeScript, searching ? false : early ? true : 'soft');
   if (early) return;
   if (searching) rtLog('info', '搜索框开着：断点行已标出，没有自动跳转（关掉搜索框后可在 Sources 里继续操作）');

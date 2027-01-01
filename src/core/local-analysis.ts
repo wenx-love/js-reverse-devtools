@@ -36,6 +36,7 @@ import { rsaDecryptWithKeys, rsaKeySpots, usedRsaKey, type RsaKeyDecrypt, type R
 import { rsaModuli } from './body-facts.js';
 import { detectInterpreters, vmReturnChain, type VmInterpreter, type VmChainStep } from './jsvmp.js';
 import { viewGain, sourceMayName, stringTableHas, type ViewGain } from './view-gain.js';
+import { outsideCalls, type ValueCall, valueCalls } from './value-call.js';
 import { xorEnvelope, scriptLiterals, type EnvelopeSample, type SeenPair, type XorEnvelope } from './xor-envelope.js';
 import { charTableOf, type CharTable } from './char-table.js';
 import { envelopeWriter, type EnvelopeWriter } from './envelope-writer.js';
@@ -163,6 +164,10 @@ export type LocalJob =
   | { job: 'rsa-moduli'; code: string }
   /** 2026-12-06 chng（瑞数）：调用栈上的一帧在不在 JSVMP 解释器里（任意脚本，含 eval 生成的；只看代码形状） */
   | { job: 'vm-interpreters'; code: string }
+  /** 2027-01-01：值是调用谁算出来的、那些函数用到了哪些代码（value-call.ts）。starts：算出它的式子（FieldWriter.valueAt）的开头 */
+  | { job: 'value-call'; code: string; starts: number[] }
+  /** 写进字段的值是页面上别的脚本里的哪个函数给的（value-call.ts 的 outsideCalls）。spots：写入的范围 */
+  | { job: 'value-outside'; code: string; spots: { start: number; end: number }[]; field: string }
   /** 从 fnStart 处的函数沿 return 的调用往下追，追到字节码解释器所在的函数（jsvmp.ts vmReturnChain） */
   | { job: 'vm-return-chain'; code: string; fnStart: number }
   /** 自定义编码的信封（分段明文 → 循环密钥异或 → Base64）：这一页带这个字段的各次请求一起认，认出来再在脚本里找写入位置。stack：这次请求的调用栈经过这个脚本；seen：记录加密调用时，返回这几个值的那几次调用录到的串 */
@@ -234,7 +239,7 @@ const rsaOpened = (r: RsaCallDecrypt | null, texts: string[]): RsaOpened | null 
 };
 /** field-scan 的结果。gain：还原视图比原文多得出什么（要等还原视图）；null 时 writers 是原文里的写入位置 */
 export interface FieldScan { gain: ViewGain; writers: FieldWriter[] | null }
-export type LocalResult = NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
+export type LocalResult = ValueCall[] | NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
@@ -533,6 +538,10 @@ function runJob(j: LocalJob): LocalResult {
       return rsaKeySpots(j.code);
     case 'rsa-moduli':
       return rsaModuli(j.code);
+    case 'value-call':
+      return valueCalls(astOf(j.code) as any, j.code, j.starts);
+    case 'value-outside':
+      return outsideCalls(astOf(j.code) as any, j.code, j.spots, j.field);
     case 'vm-interpreters':
       // 2026-12-07：原来截到前 12 个。一份 SDK 脚本里认出 29 个，签名用的那几个排在第 13 个以后，帧对不上（vmOfFrame）。每个只有一百多字节
       return detectInterpreters(astOnce(j.code) as any).slice(0, 200).map(vmSpot);

@@ -18,6 +18,14 @@ export const mappedBox = document.getElementById('mapped') as HTMLElement;
 export const mappedFile = document.getElementById('mapped-file') as HTMLSelectElement;
 export const mappedNote = document.getElementById('mapped-note') as HTMLElement;
 export const codeMapped = document.getElementById('code-mapped') as HTMLPreElement;
+/** 字节码还原：同样盖在右栏上，从上到下是要说的话、函数列表、代码 */
+export const bytecodeBox = document.getElementById('bytecode') as HTMLElement;
+export const bytecodeNote = document.getElementById('bytecode-note') as HTMLElement;
+export const btnBytecodeCopy = document.getElementById('bytecode-copy') as HTMLButtonElement;
+export const btnBytecodeBack = document.getElementById('bytecode-back') as HTMLButtonElement;
+export const bytecodeSay = document.getElementById('bytecode-say') as HTMLElement;
+export const bytecodeInfo = document.getElementById('bytecode-info') as HTMLElement;
+export const codeBytecode = document.getElementById('code-bytecode') as HTMLPreElement;
 export const statsOriginal = document.getElementById('stats-original') as HTMLSpanElement;
 export const statsRecovered = document.getElementById('stats-recovered') as HTMLSpanElement;
 export const transformCountEl = document.getElementById('transform-count') as HTMLSpanElement;

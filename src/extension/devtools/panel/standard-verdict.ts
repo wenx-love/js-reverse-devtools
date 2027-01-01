@@ -4,6 +4,7 @@
 import { type WireField } from '../../../core/semantic-names.js';
 import { type FieldWriter } from '../../../core/field-writers.js';
 import { type CryptoFinding } from '../../../core/crypto-detect.js';
+import type { ValueCall } from '../../../core/value-call.js';
 import { valueShape, canBeDigest, isChanged, digestsOfSize, requestAtoms, variantsFromFindings, variantMatches, jwtKeyAmong, keyLike, type Atom, type DigestKind } from '../../../core/field-verdict.js';
 import type { CharArithConst, CharArithMatch } from '../../../core/char-arith.js';
 import { detectCustomJsonEnvelope } from '../../../core/custom-envelope.js';
@@ -32,7 +33,7 @@ import { wasmDataSaltsFor } from './script-flow.js';
 import { type FieldOrigin, bodyPlainAtoms, bodyRsaNote, charArithLines, cryptoBy, cryptoOf, customEnvelopeLines, digestVectorsOf, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
 import { charArithSamples, recomputeHint, recomputeStep } from './requests.js';
 import { type RecordedVerdict, scriptLabel, stackFrames } from './native-calls.js';
-import { callFrameRow, codePlaceRows, codeSpot, placeInView } from './code-links.js';
+import { callFrameRow, codePlaceRows, codeRow, codeSpot, placeInView } from './code-links.js';
 import { secretWritten, withParamOrigins } from './value-origin.js';
 import { cookieTwinLines, envelopeScriptsFor, uuidVerdictLines } from './field-origin-lines.js';
 import { localHitLines } from './decrypt-lines.js';
@@ -130,6 +131,44 @@ export async function encodedLines(r: NetworkRequestInfo, f: WireField, prepared
   if (!near) return [];
   const lines = await encodedPipe(r, f, smp, near.consts, writerScripts(prepared), near.changed);
   return alive() ? lines : [];
+}
+
+/** 像是算出来的值（摘要、密文、编码过的一段）：页码、开关这些不为它去翻字节码，也不列算法 */
+export const secretLike = (v: string): boolean => (valueShape(v).bytes?.length ?? 0) >= 8 || v.length >= 16;
+/**
+ * 2027-01-01 JSVMP 升级第 5 步：算法定不下来、写它的代码在字节码里：沿翻出来的代码看它是调用谁算出来的、那些函数里认出了哪些算法。
+ * 都是从代码里看出来的事实，不说「它就是某某算法」；没用到的不列（同一份脚本里标准的 RC4 是给别的字段用的）。返回 null：用户已经点了别的字段
+ */
+async function vmOrigin(prepared: Prepared[], f: WireField, alive: () => boolean): Promise<HTMLElement[] | null> {
+  const out: HTMLElement[] = [];
+  if (!secretLike(f.value)) return out;
+  for (const p of prepared) {
+    if (!p.sc.vmOf || !p.writers.length) continue;
+    const starts = [...new Set(p.writers.flatMap((w) => (w.valueAt ? [w.valueAt.start] : [])))], src = { sc: p.sc, code: p.code, restored: false }, notes = session.bytecode?.notes(p.sc) ?? [];
+    const calls = starts.length ? await localTry<ValueCall[]>({ job: 'value-call', code: p.code, starts }, 'field', '加密方式核对：看 ' + scriptLabel(p.sc) + ' 里是谁算的出错') : [];
+    if (!alive()) return null;
+    // 几处写入多半是同一个函数算的：只写一次
+    const one = new Map<number, ValueCall>();
+    for (const c of calls ?? []) if (!one.has(c.steps[0].fn.start)) one.set(c.steps[0].fn.start, c);
+    const brief = (x: string): string => (x.length > 90 ? x.slice(0, 88) + '…' : x), rowOf = (at: number, tag: string, where: string): HTMLElement => {
+      const end = p.code.indexOf('\n', at), row = codeRow(src, at, (end < 0 ? p.code.length : end), brief(tag), where, false);
+      // 行尾的说明上面已经写了
+      const code = row.querySelector('.req-writer-code');
+      if (code) code.textContent = (code.textContent ?? '').replace(/ \/\/ 识别：.*$/, '');
+      if (tag.length > 90) row.title = tag;
+      return row;
+    };
+    for (const c of one.values()) {
+      out.push(provHead('info', '算它的函数', '', { hint: '点一行在代码里定位', tip: '沿从字节码翻出来的代码看的：写它的地方用的是哪个函数的结果，那个函数返回的又是谁算的' }));
+      c.steps.forEach((s, i) => { out.push(rowOf(s.fn.start, (i ? '返回的是 ' : '') + s.text, s.fn.name || '(匿名函数)')); });
+      for (const s of c.given) out.push(rowOf(s.fn.start, '其中 ' + s.name + ' = ' + s.text, s.fn.name || '(匿名函数)'));
+      const used = notes.filter((x) => c.uses.some(([from, to]) => x.at >= from && x.at < to));
+      if (used.length) out.push(provHead('info', '它们用到的算法', '', { tip: '上面几个函数和它们用到的代码里，认得出的加密算法。怎么组合起来的，看代码' }), ...used.slice(0, 16).map((x) => rowOf(x.at, x.label, x.fn || '(匿名函数)')));
+    }
+    // 看不出是谁算的：认出的都列出来，用没用到要看代码
+    if (!one.size && notes.length) out.push(provHead('info', '字节码里认出的算法', '', { hint: '点一行在代码里定位', tip: '从 ' + scriptLabel(p.sc.vmOf) + ' 的字节码翻出来的代码里认得出的加密算法。「' + f.path + '」用了其中哪几种，要看写它的代码' }), ...notes.slice(0, 16).map((x) => rowOf(x.at, x.label, x.fn || '(匿名函数)')));
+  }
+  return out;
 }
 
 /**
@@ -338,6 +377,9 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   else {
     out.push(provHead('warn', '加密方式', '不确定'), ...reasons);
   }
+  const origins = await vmOrigin(prepared, f, alive);
+  if (!origins) return null;
+  out.push(...origins);
   // 2026-12-08 用户（birdreport 的 sign）：请求体是 RSA 公钥密文、没有明文时写明核对不了的原因
   const rsaNote = await bodyRsaNote(r, f);
   if (!alive()) return null;
