@@ -14606,7 +14606,7 @@ function requireVirtualTypesValidator() {
   virtualTypesValidator.isFlow = isFlow;
   virtualTypesValidator.isForAwaitStatement = isForAwaitStatement;
   virtualTypesValidator.isGenerated = isGenerated;
-  virtualTypesValidator.isPure = isPure;
+  virtualTypesValidator.isPure = isPure2;
   virtualTypesValidator.isReferenced = isReferenced2;
   virtualTypesValidator.isReferencedIdentifier = isReferencedIdentifier;
   virtualTypesValidator.isReferencedMemberExpression = isReferencedMemberExpression;
@@ -14717,7 +14717,7 @@ function requireVirtualTypesValidator() {
   function isGenerated() {
     return !this.isUser();
   }
-  function isPure(constantsOnly) {
+  function isPure2(constantsOnly) {
     return this.scope.isPure(this.node, constantsOnly);
   }
   function isFlow() {
@@ -16603,25 +16603,25 @@ function requireSourcemapCodec_umd() {
         return scopes;
       }
       function encodeOriginalScopes(scopes) {
-        const writer2 = new StringWriter();
+        const writer = new StringWriter();
         for (let i = 0; i < scopes.length; ) {
-          i = _encodeOriginalScopes(scopes, i, writer2, [0]);
+          i = _encodeOriginalScopes(scopes, i, writer, [0]);
         }
-        return writer2.flush();
+        return writer.flush();
       }
-      function _encodeOriginalScopes(scopes, index, writer2, state) {
+      function _encodeOriginalScopes(scopes, index, writer, state) {
         const scope2 = scopes[index];
         const { 0: startLine, 1: startColumn, 2: endLine, 3: endColumn, 4: kind, vars } = scope2;
-        if (index > 0) writer2.write(comma);
-        encodeInteger(writer2, encodeSign(startLine - state[0]));
+        if (index > 0) writer.write(comma);
+        encodeInteger(writer, encodeSign(startLine - state[0]));
         state[0] = startLine;
-        encodeInteger(writer2, encodeSign(startColumn));
-        encodeInteger(writer2, encodeSign(kind));
+        encodeInteger(writer, encodeSign(startColumn));
+        encodeInteger(writer, encodeSign(kind));
         const fields = scope2.length === 6 ? 1 : 0;
-        encodeInteger(writer2, encodeSign(fields));
-        if (scope2.length === 6) encodeInteger(writer2, encodeSign(scope2[5]));
+        encodeInteger(writer, encodeSign(fields));
+        if (scope2.length === 6) encodeInteger(writer, encodeSign(scope2[5]));
         for (const v of vars) {
-          encodeInteger(writer2, encodeSign(v));
+          encodeInteger(writer, encodeSign(v));
         }
         for (index++; index < scopes.length; ) {
           const next = scopes[index];
@@ -16629,12 +16629,12 @@ function requireSourcemapCodec_umd() {
           if (l > endLine || l === endLine && c >= endColumn) {
             break;
           }
-          index = _encodeOriginalScopes(scopes, index, writer2, state);
+          index = _encodeOriginalScopes(scopes, index, writer, state);
         }
-        writer2.write(comma);
-        encodeInteger(writer2, encodeSign(endLine - state[0]));
+        writer.write(comma);
+        encodeInteger(writer, encodeSign(endLine - state[0]));
         state[0] = endLine;
-        encodeInteger(writer2, encodeSign(endColumn));
+        encodeInteger(writer, encodeSign(endColumn));
         return index;
       }
       function decodeGeneratedRanges(input) {
@@ -16720,13 +16720,13 @@ function requireSourcemapCodec_umd() {
       }
       function encodeGeneratedRanges(ranges) {
         if (ranges.length === 0) return "";
-        const writer2 = new StringWriter();
+        const writer = new StringWriter();
         for (let i = 0; i < ranges.length; ) {
-          i = _encodeGeneratedRanges(ranges, i, writer2, [0, 0, 0, 0, 0, 0, 0]);
+          i = _encodeGeneratedRanges(ranges, i, writer, [0, 0, 0, 0, 0, 0, 0]);
         }
-        return writer2.flush();
+        return writer.flush();
       }
-      function _encodeGeneratedRanges(ranges, index, writer2, state) {
+      function _encodeGeneratedRanges(ranges, index, writer, state) {
         const range2 = ranges[index];
         const {
           0: startLine,
@@ -16738,24 +16738,24 @@ function requireSourcemapCodec_umd() {
           bindings
         } = range2;
         if (state[0] < startLine) {
-          catchupLine(writer2, state[0], startLine);
+          catchupLine(writer, state[0], startLine);
           state[0] = startLine;
           state[1] = 0;
         } else if (index > 0) {
-          writer2.write(comma);
+          writer.write(comma);
         }
-        encodeInteger(writer2, encodeSign(range2[1] - state[1]));
+        encodeInteger(writer, encodeSign(range2[1] - state[1]));
         state[1] = range2[1];
         const fields = (range2.length === 6 ? 1 : 0) | (callsite ? 2 : 0) | (isScope2 ? 4 : 0);
-        encodeInteger(writer2, encodeSign(fields));
+        encodeInteger(writer, encodeSign(fields));
         if (range2.length === 6) {
           const { 4: sourcesIndex, 5: scopesIndex } = range2;
           if (sourcesIndex !== state[2]) {
             state[3] = 0;
           }
-          encodeInteger(writer2, encodeSign(sourcesIndex - state[2]));
+          encodeInteger(writer, encodeSign(sourcesIndex - state[2]));
           state[2] = sourcesIndex;
-          encodeInteger(writer2, encodeSign(scopesIndex - state[3]));
+          encodeInteger(writer, encodeSign(scopesIndex - state[3]));
           state[3] = scopesIndex;
         }
         if (callsite) {
@@ -16766,27 +16766,27 @@ function requireSourcemapCodec_umd() {
           } else if (callLine !== state[5]) {
             state[6] = 0;
           }
-          encodeInteger(writer2, encodeSign(sourcesIndex - state[4]));
+          encodeInteger(writer, encodeSign(sourcesIndex - state[4]));
           state[4] = sourcesIndex;
-          encodeInteger(writer2, encodeSign(callLine - state[5]));
+          encodeInteger(writer, encodeSign(callLine - state[5]));
           state[5] = callLine;
-          encodeInteger(writer2, encodeSign(callColumn - state[6]));
+          encodeInteger(writer, encodeSign(callColumn - state[6]));
           state[6] = callColumn;
         }
         if (bindings) {
           for (const binding2 of bindings) {
-            if (binding2.length > 1) encodeInteger(writer2, encodeSign(-binding2.length));
+            if (binding2.length > 1) encodeInteger(writer, encodeSign(-binding2.length));
             const expression = binding2[0][0];
-            encodeInteger(writer2, encodeSign(expression));
+            encodeInteger(writer, encodeSign(expression));
             let bindingStartLine = startLine;
             let bindingStartColumn = startColumn;
             for (let i = 1; i < binding2.length; i++) {
               const expRange = binding2[i];
-              encodeInteger(writer2, encodeSign(expRange[1] - bindingStartLine));
+              encodeInteger(writer, encodeSign(expRange[1] - bindingStartLine));
               bindingStartLine = expRange[1];
-              encodeInteger(writer2, encodeSign(expRange[2] - bindingStartColumn));
+              encodeInteger(writer, encodeSign(expRange[2] - bindingStartColumn));
               bindingStartColumn = expRange[2];
-              encodeInteger(writer2, encodeSign(expRange[0]));
+              encodeInteger(writer, encodeSign(expRange[0]));
             }
           }
         }
@@ -16796,22 +16796,22 @@ function requireSourcemapCodec_umd() {
           if (l > endLine || l === endLine && c >= endColumn) {
             break;
           }
-          index = _encodeGeneratedRanges(ranges, index, writer2, state);
+          index = _encodeGeneratedRanges(ranges, index, writer, state);
         }
         if (state[0] < endLine) {
-          catchupLine(writer2, state[0], endLine);
+          catchupLine(writer, state[0], endLine);
           state[0] = endLine;
           state[1] = 0;
         } else {
-          writer2.write(comma);
+          writer.write(comma);
         }
-        encodeInteger(writer2, encodeSign(endColumn - state[1]));
+        encodeInteger(writer, encodeSign(endColumn - state[1]));
         state[1] = endColumn;
         return index;
       }
-      function catchupLine(writer2, lastLine, line) {
+      function catchupLine(writer, lastLine, line) {
         do {
-          writer2.write(semicolon);
+          writer.write(semicolon);
         } while (++lastLine < line);
       }
       function decodeRangeMappings(input) {
@@ -16833,18 +16833,18 @@ function requireSourcemapCodec_umd() {
       }
       function encodeRangeMappings(decoded2) {
         if (decoded2.length === 0) return "";
-        const writer2 = new StringWriter();
+        const writer = new StringWriter();
         for (let i = 0; i < decoded2.length; i++) {
           const indices = decoded2[i];
-          if (i > 0) writer2.write(semicolon);
+          if (i > 0) writer.write(semicolon);
           let index = 0;
           for (let j = 0; j < indices.length; j++) {
             const offset = indices[j];
-            encodeInteger(writer2, offset - index);
+            encodeInteger(writer, offset - index);
             index = offset;
           }
         }
-        return writer2.flush();
+        return writer.flush();
       }
       function decode(mappings) {
         const { length } = mappings;
@@ -16895,34 +16895,34 @@ function requireSourcemapCodec_umd() {
         return a[0] - b[0];
       }
       function encode(decoded2) {
-        const writer2 = new StringWriter();
+        const writer = new StringWriter();
         let sourcesIndex = 0;
         let sourceLine = 0;
         let sourceColumn = 0;
         let namesIndex = 0;
         for (let i = 0; i < decoded2.length; i++) {
           const line = decoded2[i];
-          if (i > 0) writer2.write(semicolon);
+          if (i > 0) writer.write(semicolon);
           if (line.length === 0) continue;
           let genColumn = 0;
           for (let j = 0; j < line.length; j++) {
             const segment = line[j];
-            if (j > 0) writer2.write(comma);
-            encodeInteger(writer2, encodeSign(segment[0] - genColumn));
+            if (j > 0) writer.write(comma);
+            encodeInteger(writer, encodeSign(segment[0] - genColumn));
             genColumn = segment[0];
             if (segment.length === 1) continue;
-            encodeInteger(writer2, encodeSign(segment[1] - sourcesIndex));
-            encodeInteger(writer2, encodeSign(segment[2] - sourceLine));
-            encodeInteger(writer2, encodeSign(segment[3] - sourceColumn));
+            encodeInteger(writer, encodeSign(segment[1] - sourcesIndex));
+            encodeInteger(writer, encodeSign(segment[2] - sourceLine));
+            encodeInteger(writer, encodeSign(segment[3] - sourceColumn));
             sourcesIndex = segment[1];
             sourceLine = segment[2];
             sourceColumn = segment[3];
             if (segment.length === 4) continue;
-            encodeInteger(writer2, encodeSign(segment[4] - namesIndex));
+            encodeInteger(writer, encodeSign(segment[4] - namesIndex));
             namesIndex = segment[4];
           }
         }
-        return writer2.flush();
+        return writer.flush();
       }
     }));
   })(sourcemapCodec_umd$1);
@@ -46044,7 +46044,7 @@ const GIVE_UP = Symbol("give up");
 const INFO = /* @__PURE__ */ Object.create(null);
 {
   const alias = $FLIPPED_ALIAS_KEYS, is2 = (a, type) => !!alias[a]?.includes(type);
-  const acts = {
+  const acts2 = {
     Identifier: 1,
     VariableDeclaration: 2,
     FunctionDeclaration: 3,
@@ -46064,7 +46064,7 @@ const INFO = /* @__PURE__ */ Object.create(null);
   };
   for (const type of alias.Standardized ?? []) {
     const flags = (is2("Scopable", type) ? 1 : 0) | (type === "BlockStatement" ? 2 : 0) | (is2("Pattern", type) ? 4 : 0) | (is2("Function", type) ? 8 : 0) | (type === "CatchClause" ? 16 : 0) | (is2("Method", type) ? 32 : 0) | (type === "SwitchStatement" ? 64 : 0) | (is2("FunctionParent", type) || type === "Program" ? 128 : 0) | (is2("BlockParent", type) ? 256 : 0) | (type === "ArrowFunctionExpression" ? 512 : 0);
-    INFO[type] = { keys: $VISITOR_KEYS[type] ?? [], flags, act: acts[type] ?? (is2("Function", type) ? 4 : 0) };
+    INFO[type] = { keys: $VISITOR_KEYS[type] ?? [], flags, act: acts2[type] ?? (is2("Function", type) ? 4 : 0) };
   }
 }
 const WAS_VAR = Symbol.for("var used to be block scoped"), NOT_LOCAL = Symbol.for("should not be considered a local binding");
@@ -46609,7 +46609,7 @@ class LightPath {
     this.skipped = true;
   }
   traverse(visitor) {
-    under(this, compile(visitor));
+    under$1(this, compile(visitor));
   }
 }
 for (const type of $TYPES) LightPath.prototype["is" + type] ??= function(opts) {
@@ -46625,10 +46625,10 @@ function visitLight(node2, up, key2, listKey, h) {
     fn(p);
     if (p.skipped) return;
   }
-  under(p, h);
+  under$1(p, h);
   if (f) for (const fn of f.exit) fn(p);
 }
-function under(p, h) {
+function under$1(p, h) {
   const n = p.node, keys = KEYS$2[n.type] ?? [];
   for (let i = 0; i < keys.length; i++) {
     const v = n[keys[i]];
@@ -48611,8 +48611,8 @@ function analyzeFunctionFeatures(fnPath) {
         reads.push({ name, m });
         continue;
       }
-      const isFresh = $isAssignmentExpression(w.node, { operator: "=" }) && w.node.left === m.node && freshLiteral(w.node.right);
-      fields.set(name, (fields.get(name) ?? true) && isFresh);
+      const isFresh2 = $isAssignmentExpression(w.node, { operator: "=" }) && w.node.left === m.node && freshLiteral(w.node.right);
+      fields.set(name, (fields.get(name) ?? true) && isFresh2);
     }
     for (const { name, m } of reads) {
       const direct = m.key === "callee" && m.parentPath.isCallExpression();
@@ -50267,7 +50267,7 @@ function declaredBeforeAnyCall(b) {
   }
   return true;
 }
-function elementsInjectiveProblem(ev, side) {
+function elementsInjectiveProblem(ev, side2) {
   if (ev.duplicate !== null) return `字符串数组里不同位置可能取到同一个值 ${JSON.stringify(ev.duplicate)}，旋转后同一个首元素可能对应不同的数组排列`;
   const elements = ev.values.filter((v) => typeof v === "string");
   const numbers = ev.values.filter((v) => typeof v === "number");
@@ -50276,11 +50276,11 @@ function elementsInjectiveProblem(ev, side) {
   if (numbers.length > 1) return `数组元素可能取到多个数字（${numbers.slice(0, 3).join("、")}），P + 数字会同键`;
   if (numbers.length === 1) {
     if (!Number.isSafeInteger(numbers[0])) return `数组元素可能取到非整数 ${numbers[0]}`;
-    const digitLike = elements.find((e) => (side === "P+E" ? /^[0-9]+$/ : /^-?[0-9]*$/).test(e));
+    const digitLike = elements.find((e) => (side2 === "P+E" ? /^[0-9]+$/ : /^-?[0-9]*$/).test(e));
     if (digitLike !== void 0) return `数组元素可能取到数字 ${numbers[0]}，又有全是数字的字符串元素 ${JSON.stringify(digitLike)}，两类键可能相同`;
   }
   for (const e of elements) {
-    if (side === "P+E") {
+    if (side2 === "P+E") {
       const digits = /^[0-9]+/.exec(e)?.[0].length ?? 0;
       for (let k = 1; k <= digits; k++) {
         if (set.has(e.slice(k))) return `数组元素 ${JSON.stringify(e.slice(0, 16))} 等于数字 ${JSON.stringify(e.slice(0, k))} 加另一个元素，形参与它们拼接后会同键`;
@@ -50487,7 +50487,7 @@ function cacheShapeRecipe(entryFn) {
     }
     const pb = pId ? inner.scope.getBinding(pId.name) : void 0;
     if (!pId || !pb || pb.kind !== "param" || pb.scope !== inner.scope) continue;
-    const side = $isIdentifier(init) || $isBinaryExpression(init) && init.left === pId ? "P+E" : "E+P";
+    const side2 = $isIdentifier(init) || $isBinaryExpression(init) && init.left === pId ? "P+E" : "E+P";
     let e = null;
     if (other) {
       if ($isNumericLiteral(other) || $isStringLiteral(other)) e = { kind: "literal", value: other.value };
@@ -50512,7 +50512,7 @@ function cacheShapeRecipe(entryFn) {
     }
     const j = inner.node.params.findIndex((p) => $isIdentifier(p, { name: pId.name }));
     if (j < 0) continue;
-    return { cacheName: rd.cache.identifier.name, paramIndex: j, delta, side, e };
+    return { cacheName: rd.cache.identifier.name, paramIndex: j, delta, side: side2, e };
   }
   return null;
 }
@@ -56139,10 +56139,10 @@ function digestPass(value, shape2, atoms, kinds, opts) {
   const tryCompositeHmac = () => {
     if (!literalPairs.length || !compositeSubsets.length) return null;
     const attempt = (prefix, message, sep, trailing, fs) => {
-      const keyText = prefix.text + sep + fs.map((f) => f.text).join(sep) + (sep ? sep.repeat(trailing) : "");
+      const keyText2 = prefix.text + sep + fs.map((f) => f.text).join(sep) + (sep ? sep.repeat(trailing) : "");
       const qsep = JSON.stringify(sep);
       const keyLabel = prefix.label + " + " + qsep + " + " + fs.map((f) => f.label).join(" + " + qsep + " + ") + (trailing && sep ? " + " + JSON.stringify(sep.repeat(trailing)) : "");
-      const keyAtom = { label: keyLabel, text: keyText, kind: "canon" };
+      const keyAtom = { label: keyLabel, text: keyText2, kind: "canon" };
       return tryMsg([message], B(message), keyAtom);
     };
     if (compositeTemplates.length) {
@@ -59380,12 +59380,12 @@ function exportStatic(ast, code, start, end) {
   if (!fn) return { at: [start, end], fn: null, outside: null, fa: null, nested: [] };
   return { at: [start, end], fn, outside: outsideRefFor(ast, code, fn.start, fn.end), fa: fnRangeAt(ast, fn.start, fn.end), nested: nestedFnRanges(ast, fn.start, fn.end) };
 }
-const MAX_TEXT$1 = 4e3;
+const MAX_TEXT$2 = 4e3;
 const MAX_NODES$1 = 5e4;
 const compact$3 = (n) => generate(n, { compact: true, comments: false }).code;
 function parseSelection(text2) {
   const s = text2.trim().replace(/[;,]+$/, "").trim();
-  if (!s || s.length > MAX_TEXT$1) return null;
+  if (!s || s.length > MAX_TEXT$2) return null;
   try {
     return libExports$1.parseExpression(s, { sourceType: "script", allowReturnOutsideFunction: true });
   } catch {
@@ -59435,7 +59435,7 @@ function scopeAt(ast, offset) {
 }
 function planSelectionEval(ast, source, req, frames, decoded2) {
   const expr = parseSelection(req.text);
-  if (!expr) return { ok: false, reason: req.text.trim().length > MAX_TEXT$1 ? "选中的太长了" : "选中的不是一个完整的表达式（例如少了括号，或选到了半个名字）" };
+  if (!expr) return { ok: false, reason: req.text.trim().length > MAX_TEXT$2 ? "选中的太长了" : "选中的不是一个完整的表达式（例如少了括号，或选到了半个名字）" };
   if ($isAssignmentExpression(expr) || $isUpdateExpression(expr) || $isUnaryExpression(expr) && expr.operator === "delete") {
     return { ok: false, reason: "选中的是赋值、自增或 delete，求值会改变页面状态，不求" };
   }
@@ -59759,7 +59759,7 @@ const leaves = (b) => {
   const x = b.body[b.body.length - 1];
   return $isReturnStatement(x) || $isThrowStatement(x) || $isBreakStatement(x) || $isContinueStatement(x);
 };
-function after$1(p, via) {
+function after$2(p, via) {
   const out = [];
   const add = (r, kind = "next") => {
     if (r.length) out.push({ ...spotOf(r, kind), ...via && kind === "next" ? { via: true } : {} });
@@ -59798,7 +59798,7 @@ function thrownAt(p) {
     if (parent.isTryStatement() && (cur.key === "block" || cur.key === "handler" && parent.node.finalizer)) {
       const h = cur.key === "block" ? parent.node.handler : null, r = firstOf((h ? h.body : parent.node.finalizer).body);
       if (r.length) return [{ ...spotOf(r, "thrown"), ...h && $isIdentifier(h.param) ? { param: h.param.name } : {}, ...cur.key === "block" && parent.node.block.body[0] === p.node ? { via: true } : {} }];
-      if (h) return after$1(parent.get("block"), false).map((x) => ({ ...x, kind: "thrown" }));
+      if (h) return after$2(parent.get("block"), false).map((x) => ({ ...x, kind: "thrown" }));
     }
     cur = parent;
   }
@@ -60175,12 +60175,12 @@ function planFinish(ast, source, call, decoded2) {
       if (touches(writtenIn(stmt, from), kept2)) return no("页面拿到结果以后，同一句里又把它改了");
       spots.push({ start: from, end, kind: "next", ...sure ? { via: true } : {} });
     }
-    spots.push(...after$1(stmt, sure));
+    spots.push(...after$2(stmt, sure));
     if (Array.isArray(stmt.container) && typeof stmt.key === "number" && sure && !touches(late, given)) {
       const list = stmt.container, block = stmt.parentPath;
       let last = (block?.isProgram() || block?.isBlockStatement() ? block.node : list[list.length - 1]).end;
-      const either = [...kept2, ...given];
-      for (let k = stmt.key + 1; k < list.length; k++) if (list[k].end - from > FAR || touches(writtenIn(stmt.getSibling(k)), either)) {
+      const either2 = [...kept2, ...given];
+      for (let k = stmt.key + 1; k < list.length; k++) if (list[k].end - from > FAR || touches(writtenIn(stmt.getSibling(k)), either2)) {
         last = list[k].start + 1;
         break;
       }
@@ -61694,7 +61694,7 @@ function apiRoleNames(ast, toOriginal, constants2 = detectCryptoConstants(ast)) 
 }
 const sub = (p, k) => p.get(k);
 const subs = (p, k) => p.get(k);
-const strip = (p) => {
+const strip$1 = (p) => {
   let x = p;
   while ($isParenthesizedExpression(x.node)) x = sub(x, "expression");
   return x;
@@ -63042,7 +63042,7 @@ function executionOrder(body, initializers) {
   return { items, index, firstEffect };
 }
 const declared$1 = (p) => (p.isExportNamedDeclaration() || p.isExportDefaultDeclaration()) && p.node.declaration ? p.get("declaration") : p;
-function after(read2, order, at2, early, rotation2 = -1) {
+function after$1(read2, order, at2, early, rotation2 = -1) {
   for (let p = read2; p; p = p.parentPath) {
     const i = order.index.get(p.node);
     if (i === void 0) continue;
@@ -63156,7 +63156,7 @@ function nameStability(ast, globals2, names2, targets, collect) {
     const order = orderOf(parent.node);
     const start = order.index.get(d.node);
     if (start === void 0) return false;
-    return c.body === parent.node ? start < at2 : after(c.path, order, start, mayRunEarly) === true;
+    return c.body === parent.node ? start < at2 : after$1(c.path, order, start, mayRunEarly) === true;
   }
   function assigned2(p, id2, value) {
     if (!$isIdentifier(id2) || !value || !names2.has(id2.name)) return;
@@ -63273,7 +63273,7 @@ function nameStability(ast, globals2, names2, targets, collect) {
       if (s.constantViolations.length) return name + " 被重新赋值";
     }
   }
-  const ready = (read2, order, at2, rotation2 = -1) => after(read2, order, at2, mayRunEarly, rotation2);
+  const ready = (read2, order, at2, rotation2 = -1) => after$1(read2, order, at2, mayRunEarly, rotation2);
   const setOnHost = (s) => global$1(s) && setProperties.has(typeof s === "string" ? s : s.identifier.name);
   return { refs, unsafeReceivers, orderOf, initialized, rewritten, outside, setOnHost, risk, ready };
 }
@@ -63456,8 +63456,8 @@ function inlineNamespaceAlias(ast, globals2, holds = () => false) {
         if (!prop) continue;
         const name = prop.target.name, source = identity(c.scope, name);
         const checkable = global$1(memberCand.symbol) && global$1(source) && ast.program.sourceType === "script";
-        const when = m.isMemberExpression() && (ready(m, order, Math.max(prop.at, ownAt), memberCand === c && c.afterRotation ? at2 - 1 : -1) || !!c.inner && checkable && elsewhere(m, c.path) && "读取它的函数可能在赋值之前就被调用");
-        if (!when) {
+        const when2 = m.isMemberExpression() && (ready(m, order, Math.max(prop.at, ownAt), memberCand === c && c.afterRotation ? at2 - 1 : -1) || !!c.inner && checkable && elsewhere(m, c.path) && "读取它的函数可能在赋值之前就被调用");
+        if (!when2) {
           reject2(memberCand, key2 + " 是可选访问或可能在初始化前读取");
           continue;
         }
@@ -63474,7 +63474,7 @@ function inlineNamespaceAlias(ast, globals2, holds = () => false) {
           reject2(memberCand, name + " 的 var 初值可能尚未执行");
           continue;
         }
-        const doubt = groupDoubt ?? why?.reason ?? (typeof when === "string" ? when : void 0);
+        const doubt = groupDoubt ?? why?.reason ?? (typeof when2 === "string" ? when2 : void 0);
         let check;
         if (doubt) {
           if (!checkable) {
@@ -63657,9 +63657,9 @@ function inlineFixedMaterial(ast, globals2, holds = () => false) {
     }
     const ok = reads.filter((r) => {
       if (rootSymbol && identity(r.scope, e.root.name) !== rootSymbol) return false;
-      const when = st.ready(r, order, at2, m.afterRotation ? at2 - 1 : -1);
-      if (typeof when === "string") doubt ??= when;
-      return !!when;
+      const when2 = st.ready(r, order, at2, m.afterRotation ? at2 - 1 : -1);
+      if (typeof when2 === "string") doubt ??= when2;
+      return !!when2;
     });
     if (!ok.length) {
       hold2(name + " 可能在赋值前读取");
@@ -64288,11 +64288,11 @@ function pureDecoderOf(b) {
     }
   }
   if (!expr) return null;
-  expr = strip(expr);
+  expr = strip$1(expr);
   let root = expr, inner = null;
   if (!$isFunction(expr.node)) {
     if (!$isCallExpression(expr.node)) return null;
-    const maker = strip(sub(expr, "callee"));
+    const maker = strip$1(sub(expr, "callee"));
     if (!isPlain$2(maker.node) || calledByName(maker)) return null;
     root = maker;
     let ret = sub(maker, "body");
@@ -64300,7 +64300,7 @@ function pureDecoderOf(b) {
       const last = subs(ret, "body").slice(-1)[0];
       ret = last && $isReturnStatement(last.node) && last.node.argument ? sub(last, "argument") : null;
     }
-    inner = ret && isPlain$2(strip(ret).node) ? strip(ret) : null;
+    inner = ret && isPlain$2(strip$1(ret).node) ? strip$1(ret) : null;
     if (!inner) return null;
   }
   const used = /* @__PURE__ */ new Set();
@@ -64347,7 +64347,7 @@ const decoderReady = (d, at2, order) => d.writes.every((w) => order.after(w, at2
 const newPureDecodeState = () => ({ scopes: /* @__PURE__ */ new Set() });
 const compact$1 = (n) => generate(n, { compact: true, comments: false }).code;
 const rangeOf = (n) => ({ start: n.start ?? null, end: n.end ?? null });
-const at = (n, from) => {
+const at$1 = (n, from) => {
   n.start = from.start;
   n.end = from.end;
   n.loc = from.loc;
@@ -64456,7 +64456,7 @@ function decodeCalls(ast, scopes, out) {
     }
   }
   for (const { p, value, effects: effects2 } of todo) {
-    const n = p.node, lit2 = at($stringLiteral(value), n), next = effects2.length ? at($sequenceExpression([...effects2, lit2]), n) : lit2;
+    const n = p.node, lit2 = at$1($stringLiteral(value), n), next = effects2.length ? at$1($sequenceExpression([...effects2, lit2]), n) : lit2;
     out.push({ rule: "pure-decoder", range: rangeOf(n), original: compact$1(n), replaced: compact$1(next) });
     p.replaceWith(next);
     p.skip();
@@ -64487,7 +64487,7 @@ function inlineAliases(ast, scopes, out) {
     }
   }
   for (const { r, value, name } of todo) {
-    const n = r.node, parent = r.parent, lit2 = at($cloneNode(value, true, true), n);
+    const n = r.node, parent = r.parent, lit2 = at$1($cloneNode(value, true, true), n);
     if ($isObjectProperty(parent) && parent.shorthand && parent.value === n) parent.shorthand = false;
     out.push({ rule: "decoded-local", range: rangeOf(n), original: name, replaced: compact$1(lit2) });
     r.replaceWith(lit2);
@@ -64733,7 +64733,7 @@ class Definitions {
   /** 表达式的值一定是哪个函数；不知道：null */
   resolve(expr, depth = 0) {
     if (depth > 8) return null;
-    const p = strip(expr), n = p.node;
+    const p = strip$1(expr), n = p.node;
     if ($isFunctionExpression(n) || $isArrowFunctionExpression(n)) return p;
     if ($isIdentifier(n)) {
       const b = p.scope.getBinding(n.name);
@@ -64753,18 +64753,18 @@ class Definitions {
   }
   /** 一个对象有哪些属性（名字 → 值）；不知道：null */
   members(obj, depth) {
-    const p = strip(obj), n = p.node;
+    const p = strip$1(obj), n = p.node;
     if (depth > 8) return null;
     if ($isCallExpression(n)) return this.required(p, n);
     const b = $isIdentifier(n) ? p.scope.getBinding(n.name) : void 0, w = singleWrite(b);
     if (!b || !w) return null;
-    const v = strip(w.value);
+    const v = strip$1(w.value);
     if ($isCallExpression(v.node)) return this.required(v, v.node);
     return $isObjectExpression(v.node) ? this.literal(b, v) : null;
   }
   /** e(21725)：那个模块导出的 */
   required(call, n) {
-    const callee = strip(sub(call, "callee")), id2 = n.arguments[0];
+    const callee = strip$1(sub(call, "callee")), id2 = n.arguments[0];
     if (!$isIdentifier(callee.node) || n.arguments.length !== 1 || !($isNumericLiteral(id2) || $isStringLiteral(id2))) return null;
     const name = callee.node.name, b = callee.scope.getBinding(name), from = b?.scope.path;
     if (!b || !from || b.kind !== "param" || b.constantViolations.length || !$isFunction(from.node) || !$isIdentifier(from.node.params[2], { name }) || evalMayWrite(from.node, name)) return null;
@@ -64796,18 +64796,18 @@ class Definitions {
     for (const r of exp.referencePaths) {
       const call = r.parentPath;
       if (!call || !$isCallExpression(call.node) || call.node.arguments[0] !== r.node) return null;
-      const c = strip(sub(call, "callee"));
+      const c = strip$1(sub(call, "callee"));
       if (!$isMemberExpression(c.node) || !$isIdentifier(c.node.object) || c.scope.getBinding(c.node.object.name) !== req) return null;
       const how = memberName$3(c.node), args = subs(call, "arguments"), what = args[1]?.node;
       if (how === "r" && args.length === 1) continue;
       if (how !== "d") return null;
       if (args.length === 3 && $isStringLiteral(what)) {
-        if (!add(what.value, strip(args[2]))) return null;
+        if (!add(what.value, strip$1(args[2]))) return null;
         continue;
       }
       if (args.length !== 2 || !$isObjectExpression(what)) return null;
       for (const p of subs(args[1], "properties")) {
-        if ($isSpreadElement(p.node) || !add(keyOf$6(p.node), $isObjectMethod(p.node) ? p : strip(sub(p, "value")))) return null;
+        if ($isSpreadElement(p.node) || !add(keyOf$6(p.node), $isObjectMethod(p.node) ? p : strip$1(sub(p, "value")))) return null;
       }
     }
     this.exportsOf.set(fn.node, out);
@@ -64822,7 +64822,7 @@ class Definitions {
     for (const p of subs(v, "properties")) {
       const n = p.node, k = $isObjectProperty(n) || $isObjectMethod(n, { kind: "method" }) ? keyOf$6(n) : null;
       if (k === null || k === "__proto__" || out.has(k)) return null;
-      out.set(k, $isObjectProperty(n) ? strip(sub(p, "value")) : p);
+      out.set(k, $isObjectProperty(n) ? strip$1(sub(p, "value")) : p);
     }
     for (const r of b.referencePaths) {
       const m = r.parentPath;
@@ -64854,7 +64854,7 @@ class Definitions {
         const n = p.node;
         if (list && !n) continue;
         const k = list ? String(i) : $isObjectProperty(n) || $isObjectMethod(n, { kind: "method" }) ? keyOf$6(n) : null;
-        const f = $isObjectProperty(n) ? strip(sub(p, "value")) : p;
+        const f = $isObjectProperty(n) ? strip$1(sub(p, "value")) : p;
         if (k === null || !$isFunction(f.node) || out.has(k)) {
           out = null;
           break;
@@ -64872,7 +64872,7 @@ function isModuleTable(box) {
     const call = box.parentPath.parent;
     return $isCallExpression(call) && call.arguments[0] === p && $isMemberExpression(call.callee) && memberName$3(call.callee) === "push";
   }
-  if ($isCallExpression(p)) return p.arguments[0] === box.node && $isFunctionExpression(strip(sub(box.parentPath, "callee")).node);
+  if ($isCallExpression(p)) return p.arguments[0] === box.node && $isFunctionExpression(strip$1(sub(box.parentPath, "callee")).node);
   return $isVariableDeclarator(p) && p.init === box.node;
 }
 const isZeroPair = (n) => $isSequenceExpression(n) && n.expressions.length === 2 && $isNumericLiteral(n.expressions[0], { value: 0 });
@@ -64945,7 +64945,7 @@ function unwrapSafeCallees(ast) {
     CallExpression(p) {
       const x = target(p.node.callee);
       if (!x || $isIdentifier(x, { name: "eval" }) || insideWith(p)) return;
-      const callee = strip(p.get("callee")), fn = defs.resolve(subs(callee, "expressions")[1]);
+      const callee = strip$1(p.get("callee")), fn = defs.resolve(subs(callee, "expressions")[1]);
       if (!fn) return;
       let safe = known2.get(fn.node);
       if (safe === void 0) {
@@ -67608,7 +67608,7 @@ class Machine2 {
     }
     if (c.op === "bin") {
       const [x, y] = c.a;
-      const [e, k, op] = x instanceof Res && isPrim(y) ? [x, y, c.x] : y instanceof Res && isPrim(x) ? [y, x, FLIP$1[c.x] ?? ""] : [null, null, ""];
+      const [e, k, op] = x instanceof Res && isPrim(y) ? [x, y, c.x] : y instanceof Res && isPrim(x) ? [y, x, FLIP$2[c.x] ?? ""] : [null, null, ""];
       if (e && op) {
         const old = st.cmps.get(e.id + op + typeof k + String(k));
         if (old !== void 0) return old;
@@ -67704,25 +67704,57 @@ class Machine2 {
     };
     return go(v) ? out : null;
   }
-  /** 操作数定了才走得下去（循环几次、切几个）：挑一个样本数代进去。挑过的记在 samples */
-  samples = /* @__PURE__ */ new Set();
+  /** 操作数和位置异或过的那几段（n ^ (pc + 1) % 251）：一边是字节码里的数，另一边只由指针算出来。真正的数是异或以后的 */
+  masked(v) {
+    const out = [], seen = /* @__PURE__ */ new Set();
+    const place = (x, depth = 0) => x instanceof Res && depth < 20 && (x === this.pcCell || !this.isWord?.(x) && x.a.some((y) => place(y, depth + 1)));
+    const go = (x) => {
+      if (!(x instanceof Res) || seen.has(x.id)) return;
+      seen.add(x.id);
+      if (x.op === "bin" && x.x === "^" && !this.isWord?.(x) && x.a.some((y, i) => place(y) && !this.words(y)?.size && !place(x.a[1 - i]) && this.words(x.a[1 - i])?.size)) out.push(x);
+      else x.a.forEach(go);
+    };
+    if (this.pcCell) go(v);
+    return out;
+  }
+  /** 一格里装着好几样东西的（操作码和操作数打包在一起）：取出操作数的那几段，(w >>> 6) & 63。只看一位的（c & 128）不是 */
+  fields(v) {
+    const out = [], seen = /* @__PURE__ */ new Set();
+    const mask = (x) => x instanceof Res && x.op === "bin" && x.x === "&" && typeof x.a[1] === "number" ? x.a[0] : x;
+    const field = (x) => {
+      const y = mask(x), w = y instanceof Res && y.op === "bin" && [">>>", ">>"].includes(y.x) && typeof y.a[1] === "number" && y.a[1] > 0 ? mask(y.a[0]) : null;
+      return w instanceof Res && !!this.isWord?.(w);
+    };
+    const go = (x) => {
+      if (!(x instanceof Res) || seen.has(x.id) || this.isWord?.(x)) return;
+      seen.add(x.id);
+      if (field(x)) out.push(x);
+      else x.a.forEach(go);
+    };
+    go(v);
+    return out;
+  }
+  /** 操作数定了才走得下去（循环几次、切几个）：挑一个样本数代进去，记着是挑的（Dom.pin） */
   pin(st, v, n = 2) {
     const was = this.value(st, v);
     if (was) return was;
     const ws = this.words(v);
     if (!ws || !ws.size) return null;
+    const part2 = [...this.masked(v), ...this.fields(v)];
+    if (part2.length) {
+      st.own();
+      for (const r of part2) if (!st.doms.get(r.id)?.is) st.doms.set(r.id, { lo: n, hi: n, not: null, is: { v: n }, pin: r });
+      const got = this.value(st, v);
+      if (got) return got;
+    }
     if (ws.size > 1) {
-      const free = [...ws].filter((w) => !st.doms.get(w.id)?.is), one = (k) => ({ lo: k, hi: k, not: null, is: { v: k } });
-      for (const low of free) {
+      const free = [...ws].filter((w) => !st.doms.get(w.id)?.is), one = (whole, k) => ({ lo: k, hi: k, not: null, is: { v: k }, pin: whole });
+      for (let x = v; x; x = x.a.find((y) => y instanceof Res && this.words(y)?.size === ws.size)) for (const low of free) {
         const b = new Map(st.doms);
-        for (const w of free) b.set(w.id, one(w === low ? n : 0));
+        for (const w of free) b.set(w.id, one(x, w === low ? n : 0));
         const was2 = st.own().doms;
         st.doms = b;
-        const got = this.value(st, v);
-        if (got && got.v === n) {
-          for (const w of free) this.samples.add(w.id);
-          return got;
-        }
+        if (this.value(st, x)?.v === n) return this.value(st, v);
         st.doms = was2;
       }
     }
@@ -67732,8 +67764,7 @@ class Machine2 {
       if (d?.is) continue;
       const k = d ? Math.max(Math.min(n, d.hi), d.lo) : n;
       if (!Number.isFinite(k)) return null;
-      st.doms.set(w.id, { lo: k, hi: k, not: null, is: { v: k } });
-      this.samples.add(w.id);
+      st.doms.set(w.id, { lo: k, hi: k, not: null, is: { v: k }, pin: w });
     }
     return this.value(st, v);
   }
@@ -67746,7 +67777,7 @@ class Machine2 {
     }
     if (c.op !== "bin") return;
     const [x, y] = c.a;
-    const [e, k, op] = x instanceof Res && isPrim(y) ? [x, y, c.x] : y instanceof Res && isPrim(x) ? [y, x, FLIP$1[c.x] ?? ""] : [null, null, ""];
+    const [e, k, op] = x instanceof Res && isPrim(y) ? [x, y, c.x] : y instanceof Res && isPrim(x) ? [y, x, FLIP$2[c.x] ?? ""] : [null, null, ""];
     if (!e || !op) return;
     st.cmps.set(e.id + op + typeof k + String(k), yes);
     if (NEG_EQ[op]) st.cmps.set(e.id + NEG_EQ[op] + typeof k + String(k), !yes);
@@ -67780,6 +67811,7 @@ class Machine2 {
   /** 取值只会是整数的（字节码里的数）：区间端点可以收紧一格 */
   ints(e) {
     if (!this.sym) return false;
+    if (this.isWord && (e.op === "elem" || e.op === "part")) return this.isWord(e);
     const old = this.intIds.get(e.id);
     if (old !== void 0) return old;
     const r = e.op === "elem" || e.op === "part" || e.op === "call" || e.op === "bin" && (["&", "|", "^", ">>", ">>>", "<<"].includes(e.x) || e.a.every((x) => typeof x === "number" || x instanceof Res && this.ints(x)));
@@ -68011,6 +68043,10 @@ class Machine2 {
       }
       case "putc": {
         const v = s.pop(), k = s.pop();
+        if (!isPrim(k) && this.sym) {
+          this.set(st, s[s.length - 1], k, v, i.n);
+          return null;
+        }
         if (!isPrim(k)) throw new Fail("对象字面量里算不出来的键", i.n);
         (this.w(st, s[s.length - 1]).props ??= /* @__PURE__ */ new Map()).set(String(k), v);
         return null;
@@ -68381,7 +68417,7 @@ class Machine2 {
         const hx = this.h(st, x), hy = this.h(st, y);
         if (!hx.res && !hy.res) return (x.id === y.id || hx.cls === "nat" && hy.cls === "nat" && hx.nat === hy.nat && !hx.from && !hy.from) === eq;
       }
-      if (x === y && (!(x instanceof Res) || this.sym)) return eq;
+      if (x === y && (!(x instanceof Res) || this.sym && (x === this.pcCell || x.op === "lin" || !!this.words(x)?.size))) return eq;
       const [r2, p] = x instanceof Ref ? [x, y] : [y, x];
       if (r2 instanceof Ref && isPrim(p) && (op.length === 3 || p === null || p === void 0 || typeof p === "boolean")) return !eq;
       if (!this.sym && r2 instanceof Ref && p instanceof Res) {
@@ -68839,25 +68875,27 @@ class Machine2 {
   }
   /** to - from：两个都是「同一个变量 ± 几」，几里有操作数的先挑个样本 */
   span(st, from, to, n) {
-    const flat2 = (v, sign, out) => {
-      if (typeof v === "number") return sign * v;
+    const flat2 = (v, sign2, out) => {
+      if (typeof v === "number") return sign2 * v;
       if (v instanceof Res && v.op === "lin") {
         const e = out.get(v.a[0].id);
-        if (e) e.k += sign;
-        else out.set(v.a[0].id, { r: v.a[0], k: sign });
-        return sign * v.x;
+        if (e) e.k += sign2;
+        else out.set(v.a[0].id, { r: v.a[0], k: sign2 });
+        return sign2 * v.x;
       }
-      if (v instanceof Res && v.op === "bin" && (v.x === "+" || v.x === "-")) return flat2(v.a[0], sign, out) + flat2(v.a[1], v.x === "+" ? sign : -sign, out);
+      if (v instanceof Res && v.op === "bin" && (v.x === "+" || v.x === "-")) return flat2(v.a[0], sign2, out) + flat2(v.a[1], v.x === "+" ? sign2 : -sign2, out);
       if (v instanceof Res) {
         const e = out.get(v.id);
-        if (e) e.k += sign;
-        else out.set(v.id, { r: v, k: sign });
+        if (e) e.k += sign2;
+        else out.set(v.id, { r: v, k: sign2 });
         return 0;
       }
       return NaN;
     };
     const m = /* @__PURE__ */ new Map();
     let c = flat2(to, 1, m) + flat2(from, -1, m);
+    const parts2 = [...m.values()].filter((x) => x.k === 1 && this.words(x.r)?.size);
+    if (parts2.length > 1) this.pin(st, parts2.slice(1).reduce((a, x) => this.bin(st, "+", a, x.r, n), parts2[0].r));
     for (const { r, k } of m.values()) {
       if (!k) continue;
       const q2 = this.pin(st, r);
@@ -69573,7 +69611,7 @@ function writesLit(n) {
   return $isMemberExpression(m) && (!m.computed || $isLiteral(m.property));
 }
 const EXT = -1e6;
-const FLIP$1 = { "<": ">", "<=": ">=", ">": "<", ">=": "<=", "===": "===", "==": "==", "!==": "!==", "!=": "!=" };
+const FLIP$2 = { "<": ">", "<=": ">=", ">": "<", ">=": "<=", "===": "===", "==": "==", "!==": "!==", "!=": "!=" };
 const NEG = { "<": ">=", "<=": ">", ">": "<=", ">=": "<", "===": "!==", "==": "!=", "!==": "===", "!=": "==" };
 const NEG_EQ = { "===": "!==", "==": "!=", "!==": "===", "!=": "==" };
 const cmp = (op, a, b) => op in NEG ? !!calc(op, a, b) : null;
@@ -70582,6 +70620,7 @@ const KEYS$1 = $VISITOR_KEYS;
 const PER_OP = 256;
 const MAX_LEAVES = 8e3;
 const PAUSE = 1e4;
+const RERUN = 1e5;
 class Session {
   constructor(ast, sites2) {
     this.sites = sites2;
@@ -70764,7 +70803,6 @@ class Probe {
     m.fuel = steps;
     m.isWord = null;
     m.pcCell = null;
-    m.samples.clear();
     m.again = site.loop ? null : fn;
     m.opaque = new Set(ses.sites.filter((x) => x.kind !== "table").flatMap((x) => [x.fn, ...x.via ?? []]).filter((x) => !via.has(x)));
     this.code = unit.codeOf(fn);
@@ -70776,8 +70814,10 @@ class Probe {
     const layout = site.loop ? this.layoutAt(site.loop) : this.code.layout;
     const st = this.start = new State();
     const f = m.frame(this.code, m.outerEnv(layout), m.cell("this"), void 0, void 0);
-    if (site.loop) f.ip = this.ip + 1;
-    else {
+    if (site.loop) {
+      f.ip = this.ip + 1;
+      f.args = m.cell("arguments");
+    } else {
       const a = m.array(st, fn.params.map((p, i) => m.cell($isIdentifier(p) ? p.name : "arg" + i)));
       m.w(st, a).isArgs = true;
       f.args = a;
@@ -70793,6 +70833,7 @@ class Probe {
       }
       return ses.slicer(s, name);
     };
+    this.hooks = { method: m.method, opaque: m.opaque, again: m.again };
   }
   m;
   unit;
@@ -70800,6 +70841,31 @@ class Probe {
   /** 循环头在小指令里的位置；没有循环的函数是 -1 */
   ip;
   start;
+  hooks;
+  /** 后来又推过别的解释器以后，还照推这一个时的样子用机器（写说明是用到时才写的）。word、pc：哪些是字节码里的数，指针是哪个 */
+  within(word, pc, f) {
+    const m = this.m, was = { method: m.method, opaque: m.opaque, again: m.again, isWord: m.isWord, pcCell: m.pcCell, fuel: m.fuel };
+    Object.assign(m, this.hooks, { isWord: word, pcCell: pc });
+    try {
+      return f();
+    } finally {
+      Object.assign(m, was);
+    }
+  }
+  /** 一个选择值是不是选操作码的（两层分发有两个）；别的 switch 是处理代码自己的，写成条件。modelOf 认出字节码以后给 */
+  chooses = null;
+  /** 这个操作码再走一遍：循环几次、切几个由操作数定的，样本数换成 n */
+  again(leaf, n) {
+    const j = leaf.root, m = this.m, pin = m.pin;
+    if (!j) return [];
+    m.fuel = RERUN;
+    m.pin = (st, v) => pin.call(m, st, v, n);
+    try {
+      return this.leaves(null, 0, { ...j, turns: /* @__PURE__ */ new Map() });
+    } finally {
+      m.pin = pin;
+    }
+  }
   layoutAt(loop) {
     return ($isFor(loop) ? this.unit.scopeOf(loop) : this.unit.scopeAround(loop)).layout;
   }
@@ -70879,6 +70945,66 @@ class Probe {
     }
     return out;
   }
+  /** 走到过的处理代码：一条指令一个函数的，这些函数不算别的指令造出来的 */
+  nodes = /* @__PURE__ */ new Set();
+  ears = null;
+  /**
+   * 当成临时变量不算的改动，别的指令造的函数会读它（一条存 v，另一条压入 function () { return v; }）：不是临时变量。
+   * 处理代码自己写的回调（a.forEach(function (x) { b.push(x); })）不算
+   */
+  heard(c, node2) {
+    const l = this.ses.locs.get(c.id);
+    return !!l && "env" in l && this.hears(this.m.base.get(l.env).layout, l.slot, node2);
+  }
+  /** 同上，还没有当成变量认过的（没有哪条路先读后写） */
+  unread(st, node2) {
+    const out = [];
+    for (const [id2, h] of st.heap) if (h.cls === "env" && h.kind === "outer" && h.layout === this.code.layout) for (const k of Object.keys(h.list)) {
+      const slot = Number(k), base2 = this.m.base.get(id2);
+      if (!(slot in base2.list)) {
+        if (!this.hears(h.layout, slot, node2)) continue;
+        base2.list[slot] = this.ses.variable(h.layout, slot);
+        this.late.add(id2 + ":" + slot);
+      } else if (!this.late.has(id2 + ":" + slot) || !this.hears(h.layout, slot, node2)) continue;
+      if (base2.list[slot] instanceof Res) out.push({ c: base2.list[slot], v: h.list[slot] });
+    }
+    return out;
+  }
+  late = /* @__PURE__ */ new Set();
+  hears(layout, slot, node2) {
+    if (!node2) return false;
+    if (!this.ears) {
+      const m = this.ears = /* @__PURE__ */ new Map();
+      const go = (n, fn) => {
+        if (!n || typeof n.type !== "string") return;
+        if (fn && n.type === "Identifier") {
+          const l = m.get(n.name);
+          if (!l) m.set(n.name, [n]);
+          else l.push(n);
+        }
+        const into = FNS(n) && n !== this.site.fn && !this.site.via?.includes(n) && !this.nodes.has(n) && !this.atOnce(n) ? n : fn;
+        for (const k of KEYS$1[n.type] ?? []) {
+          const v = n[k];
+          if (Array.isArray(v)) for (const e of v) go(e, into);
+          else go(v, into);
+        }
+      };
+      go(this.site.fn, null);
+    }
+    const name = layout.names[slot];
+    return (this.ears.get(name) ?? []).some((x) => {
+      const r = this.unit.resolve(this.unit.scopeAround(x), name);
+      return !!r && r.scope.layout === layout && r.slot === slot && !this.inside(x, node2);
+    });
+  }
+  /** 当场就执行完的函数：写完就调用的、交给 forEach 这一类方法的。不会留到别的指令改了变量以后再执行 */
+  atOnce(f) {
+    const up = this.unit.parentOf(f);
+    if (up?.type !== "CallExpression" && up?.type !== "OptionalCallExpression") return false;
+    if (up.callee === f) return !f.async && !f.generator;
+    const p = up.callee.type === "MemberExpression" ? up.callee.property : null;
+    return up.arguments[0] === f && /^(?:forEach|map|filter|some|every|reduce|reduceRight|find|findIndex|sort|replace)$/.test(p?.type === "StringLiteral" ? p.value : p?.type === "Identifier" && !up.callee.computed ? p.name : "");
+  }
   inner = /* @__PURE__ */ new Map();
   /** 这一层的变量有没有被里面的函数用到。分发单独写在一个函数里的（execute、step），那个函数自己用的不算：处理代码的临时变量声明在外面 */
   usedInside(layout, slot) {
@@ -70945,15 +71071,16 @@ class Probe {
     }
     return null;
   }
+  /** x 在 y 里面（或者就是 y）。按上下级看，不按位置（还原过的代码里有的节点没有位置） */
+  inside(x, y) {
+    for (let p = x; p; p = this.unit.parentOf(p)) if (p === y) return true;
+    return false;
+  }
   /** 停下的地方是不是要找的那个分发 */
   covers(n) {
     const a = this.site.at;
     if (!n) return false;
-    const within2 = (x, y) => {
-      for (let p = x; p; p = this.unit.parentOf(p)) if (p === y) return true;
-      return false;
-    };
-    return within2(n, a) || !$isLoop(n) && within2(a, n);
+    return this.inside(n, a) || !$isLoop(n) && this.inside(a, n);
   }
   /** 条件里和数字比较的那个值 */
   compared(c) {
@@ -70974,9 +71101,9 @@ class Probe {
         return b;
       };
       const sel = this.isSel(s.cond), n = s.n;
-      const side = (yes) => !sel || !n ? null : $isIfStatement(n) || $isConditionalExpression(n) ? yes ? n.consequent : n.alternate ?? null : $isLogicalExpression(n) ? n.operator === "&&" === yes ? n.right : null : $isSwitchCase(n) && yes ? n : null;
+      const side2 = (yes) => !sel || !n ? null : $isIfStatement(n) || $isConditionalExpression(n) ? yes ? n.consequent : n.alternate ?? null : $isLogicalExpression(n) ? n.operator === "&&" === yes ? n.right : null : $isSwitchCase(n) && yes ? n : null;
       const sw = sel && $isSwitchCase(n) ? this.unit.parentOf(n) : null, last = sw ? sw.cases.filter((x) => x.test).pop() === n : false;
-      return [{ make: go(false), c: s.cond, yes: false, pick: last ? { on: this.compared(s.cond), v: null } : null, node: last ? sw.cases.find((x) => !x.test) ?? null : side(false) }, { make: go(true), c: s.cond, yes: true, pick: null, node: side(true) }];
+      return [{ make: go(false), c: s.cond, yes: false, pick: last ? { on: this.compared(s.cond), v: null } : null, node: last ? sw.cases.find((x) => !x.test) ?? null : side2(false) }, { make: go(true), c: s.cond, yes: true, pick: null, node: side2(true) }];
     }
     if (s.k === "cases") {
       const out = [];
@@ -71001,11 +71128,19 @@ class Probe {
       return out.reverse();
     }
     return s.keys.map((key2) => {
-      const b = st.clone();
-      s.go(b, key2);
+      const go = () => {
+        const b2 = st.clone();
+        s.go(b2, key2);
+        return b2;
+      };
+      let b = go();
       const f = b.top.st[b.top.st.length - 1];
       const h = f instanceof Ref ? this.m.h(b, f) : null;
-      return { make: () => b, c: null, yes: true, pick: { on: s.on, v: key2 }, node: h?.code?.node ?? null };
+      return { make: () => {
+        const r = b ?? go();
+        b = null;
+        return r;
+      }, c: null, yes: true, pick: { on: s.on, v: key2 }, node: h?.code?.node ?? null };
     }).reverse();
   }
   /**
@@ -71014,9 +71149,9 @@ class Probe {
    * 步数、条数用完了，剩下的路不走，但都记一条（cut）：没有走完的指令要写明，不能拿走过的那一半当它的意思。
    * few：先试试，从后面的分支看起，每条指令只看两条正常走完的（解释器自己检查出错、抛异常的不算，但也有上限），一共最多走这么多步
    */
-  leaves(stop = null, few = 0) {
+  leaves(stop = null, few = 0, start = null) {
     const out = [];
-    const todo = [{ make: () => this.start.clone(), conds: [], picks: [], turns: /* @__PURE__ */ new Map(), node: null }];
+    const todo = [start ?? { make: () => this.start.clone(), conds: [], asked: 0, picks: [], last: null, turns: /* @__PURE__ */ new Map(), node: null, root: null }];
     const most = few ? 16 : PER_OP, per = /* @__PURE__ */ new Map(), share2 = this.m.fuel / 4;
     const from = this.m.fuel;
     let first = true, round = 1;
@@ -71041,16 +71176,17 @@ class Probe {
       if (over2) {
         if (!mine?.short) {
           if (mine) mine.short = true;
-          out.push({ st, end: "fail", v: void 0, why: over2, conds: j.conds, picks: j.picks, node: j.node, cut: true });
+          out.push({ st, end: "fail", v: void 0, why: over2, conds: j.conds, picks: j.picks, node: j.node, root: j.root, cut: true });
         }
         continue;
       }
+      if (j.node) this.nodes.add(j.node);
       const done = (end, v = void 0, why = "", cut2 = false) => {
         if (mine) {
           mine.paths += few && (end === "loop" || end === "ret") ? most / 2 : 1;
           mine.steps += began - this.m.fuel;
         }
-        out.push({ st, end, v, why, conds: j.conds, picks: j.picks, node: j.node, ...cut2 ? { cut: cut2 } : {} });
+        out.push({ st, end, v, why, conds: j.conds, picks: j.picks, node: j.node, root: j.root, ...cut2 ? { cut: cut2 } : {} });
       };
       try {
         for (; ; ) {
@@ -71082,7 +71218,7 @@ class Probe {
             break;
           }
           if (s.k === "fork" && $isLoop(s.n) && !this.isSel(s.cond)) {
-            const q2 = this.m.pin(st, s.cond);
+            const q2 = this.m.masked(s.cond).length ? null : this.m.pin(st, s.cond);
             if (q2) {
               st.top.ip = q2.v ? s.yes : s.no;
               continue;
@@ -71094,14 +71230,21 @@ class Probe {
               break;
             }
           }
-          if (j.conds.length > 40) {
+          if (j.asked > 40) {
             done("deep", void 0, "条件太多");
             break;
           }
           const sel = s.k === "fork" && this.isSel(s.cond);
           const ways = this.split(st, s);
           if (few && ways.length > 2) ways.reverse();
-          for (const x of ways) todo.push({ make: x.make, conds: x.c && !sel ? [...j.conds, { c: x.c, yes: x.yes }] : j.conds, picks: x.pick ? [...j.picks, x.pick] : j.picks, turns: new Map(j.turns), node: x.node ?? j.node });
+          const inner = s.k === "cases" && this.chooses && !this.chooses(s.on) ? ways.map((x) => x.pick.v).filter((v) => v !== null).reverse() : null;
+          const loop = s.k === "fork" && $isLoop(s.n) && !this.inside(this.site.at, s.n) && !(this.site.loop && this.inside(this.site.loop, s.n)) ? s.n : null;
+          for (const x of ways) {
+            const more = inner ? [{ c: x.pick.on, yes: true, pick: { v: x.pick.v, of: inner } }] : x.c && !sel ? [{ c: x.c, yes: x.yes, ...loop ? { loop } : {} }] : [];
+            const next = { make: x.make, conds: more.length ? [...j.conds, ...more] : j.conds, asked: j.asked + (inner ? 0 : more.length), picks: x.pick && !inner ? [...j.picks, x.pick] : j.picks, last: x.pick ?? j.last, turns: new Map(j.turns), node: inner ? j.node : x.node ?? j.node, root: j.root };
+            if (sel || x.pick && !inner) next.root = next;
+            todo.push(next);
+          }
           break;
         }
       } catch (e) {
@@ -71124,7 +71267,7 @@ class Probe {
       if (d?.is) return "op" + String(d.is.v);
       if (d && d.lo === d.hi) return "op" + d.lo;
     }
-    const p = j.picks[j.picks.length - 1];
+    const p = j.last;
     return p && p.v !== null ? "op" + String(p.v) : j.node;
   }
   sels = /* @__PURE__ */ new Set();
@@ -71188,41 +71331,36 @@ function show(m, st, v, depth = 0) {
   }
 }
 const ARITH$1 = /* @__PURE__ */ new Set(["+", "-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>"]);
+const NUMERIC = /* @__PURE__ */ new Set(["-", "*", "/", "%", "**", "&", "|", "^", "<<", ">>", ">>>"]);
+const RELATION = /* @__PURE__ */ new Set(["<", ">", "<=", ">="]);
 const COMPARE$3 = /* @__PURE__ */ new Set(["<", ">", "<=", ">=", "==", "===", "!=", "!==", "instanceof"]);
-const MAX_STEPS$2 = 10;
-function effects(l) {
-  let n = 0;
-  for (let o = l.st.out; o; o = o.prev) {
-    const r = o.r;
-    if (EFFECT.has(r.op) && !(r.op === "call" && r.a[0] instanceof Res && r.a[0].op === "builtin" && PURE_CALLS.has(r.a[0].x))) n++;
-  }
-  return n;
-}
-const q$1 = (name) => "" + name + "";
+const quoted = (name, alone) => "" + (alone ? "" : "") + name + "";
 function opText(s, rename) {
+  const last = [...s.replace(/\u0001[^\u0002]*\u0002|"(?:[^"\\]|\\.)*"/g, " ").matchAll(/(?<![\w$.])[a-z](?![\w$:])/g)].reduce((x, y) => y[0] > x ? y[0] : x, "d");
   return s.replace(/\u0001([^\u0002]*)\u0002/g, (_m, x) => {
-    if (!rename) return x;
-    const m = /^([\w$]+)(.*)$/s.exec(x);
-    return m ? rename(m[1]) + m[2] : x;
+    const alone = x[0] === "", y = alone ? x.slice(1) : x, m = rename ? /^([\w$]+)(.*)$/s.exec(y) : null, n = m ? rename(m[1]) + m[2] : y, first = /^[\w$]*/.exec(n)[0];
+    return /^n\d+$/.test(first) || !alone && first.length === 1 && first >= "a" && first <= last ? "变量 " + n : n;
   });
 }
-const INTS = [0, 1, -1, 2, 3, 5, 7, -4, 13, 100, 255, 256, -129, 1023, 65535, 1 << 20, -123456, 2147483647, -2147483648, 1.0009765625, 0.5];
+const INTS = [0, 1, -1, 2, 3, 5, 7, -4, 13, 100, 255, 256, -129, 1023, 65535, 1 << 20, -123456, 2147483647, -2147483648, 1.0009765625, 0.5, NaN];
 const near$1 = (x, y) => Object.is(x, y) || typeof x === "number" && typeof y === "number" && (x === y || Number.isFinite(x) && Math.abs(x - y) <= 1e-9 * Math.max(1, Math.abs(x)));
-function plainOp(v) {
+function plainOp(v, atom) {
   if (v.op !== "bin" && v.op !== "un") return null;
   const vars = [];
-  let size2 = 0;
-  const scan = (x) => {
+  let size2 = 0, raw = false;
+  const scan = (x, number) => {
     if (isPrim(x)) return typeof x === "number" || typeof x === "boolean";
     if (!(x instanceof Res) || size2 > 40) return false;
-    if (x.op === "bin" && (ARITH$1.has(x.x) || COMPARE$3.has(x.x) && x.x !== "instanceof") || x.op === "un" && ["-", "+", "~", "!"].includes(x.x)) {
+    if (!(x !== v && atom?.(x)) && (x.op === "bin" && (ARITH$1.has(x.x) || COMPARE$3.has(x.x) && x.x !== "instanceof") || x.op === "un" && ["-", "+", "~", "!"].includes(x.x))) {
       size2++;
-      return x.a.every(scan);
+      const all2 = x.op === "un" ? x.x !== "!" : NUMERIC.has(x.x);
+      return x.a.every((y, i) => scan(y, all2 || x.op === "bin" && RELATION.has(x.x) && typeof x.a[1 - i] === "number"));
     }
+    if (!number) raw = true;
     if (!vars.includes(x)) vars.push(x);
     return vars.length <= 2;
   };
-  if (!scan(v) || size2 < 2 || !vars.length) return null;
+  if (!scan(v, false) || size2 < 2 || !vars.length) return null;
   const run = (x, m) => {
     if (isPrim(x)) return x;
     const k = m.get(x);
@@ -71233,15 +71371,16 @@ function plainOp(v) {
     return r.x === "-" ? -y : r.x === "+" ? +y : r.x === "~" ? ~y : !y;
   };
   const all = (f) => INTS.every((a) => INTS.every((b) => near$1(run(v, new Map([[vars[0], a], ...vars[1] !== void 0 ? [[vars[1], b]] : []])), f(a, b))));
+  const is2 = (op, args) => ({ op, args, exact: !raw && (NUMERIC.has(op) || op === "un-" || op === "un~"), size: size2 });
   if (vars.length === 1) {
-    for (const op of ["-", "~", "!", "+"]) if (all((a) => op === "-" ? -a : op === "~" ? ~a : op === "!" ? !a : a)) return op === "+" ? null : { op: "un" + op, args: [vars[0]] };
+    for (const op of ["-", "~", "!", "+"]) if (all((a) => op === "-" ? -a : op === "~" ? ~a : op === "!" ? !a : a)) return op === "+" ? null : is2("un" + op, [vars[0]]);
     const k = run(v, /* @__PURE__ */ new Map([[vars[0], 0]]));
-    if (typeof k === "number" && Number.isInteger(k) && k !== 0 && all((a) => a + k)) return { op: k > 0 ? "+" : "-", args: [vars[0], Math.abs(k)] };
+    if (typeof k === "number" && Number.isInteger(k) && k !== 0 && all((a) => a + k)) return is2(k > 0 ? "+" : "-", [vars[0], Math.abs(k)]);
     return null;
   }
   const list = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", ">>>", "<", "<=", ">", ">=", "===", "!=="];
-  for (const op of list) if (all((a, b) => calc(op, a, b))) return { op, args: [vars[0], vars[1]] };
-  for (const op of list) if (all((a, b) => calc(op, b, a))) return { op, args: [vars[1], vars[0]] };
+  for (const op of list) if (all((a, b) => calc(op, a, b))) return is2(op, [vars[0], vars[1]]);
+  for (const op of list) if (all((a, b) => calc(op, b, a))) return is2(op, [vars[1], vars[0]]);
   return null;
 }
 function reach$1(v, m, st, seen, f) {
@@ -71262,14 +71401,1475 @@ function reach$1(v, m, st, seen, f) {
   f(v);
   for (const x of v.a) reach$1(x, m, st, seen, f);
 }
+const acts = (r) => ["call", "vmcall", "new", "set", "setglob", "delete"].includes(r.op);
+const isPure = (r) => r.op === "call" && r.a[0] instanceof Res && r.a[0].op === "builtin" && PURE_CALLS.has(r.a[0].x);
+const EFFECT = /* @__PURE__ */ new Set(["call", "new", "set", "delete", "setglob", "vmcall", "get", "glob", "keysin", "closure", "in", "lookup", "array", "object"]);
+function effects(l) {
+  let n = 0;
+  for (let o = l.st.out; o; o = o.prev) {
+    const r = o.r;
+    if (EFFECT.has(r.op) && !isPure(r)) n++;
+  }
+  return n;
+}
+function seenOf(leaf, probe, sel) {
+  const m = probe.m, writes = [], changed = [], all = [], vis = /* @__PURE__ */ new Set();
+  for (const { cell: cell2, h } of m.exts(leaf.st)) {
+    const last = /* @__PURE__ */ new Map();
+    for (const [k, v] of h.map ?? []) last.set(isPrim(k) ? "p" + String(k) : "r" + k.id, { key: k, v });
+    for (const w of last.values()) if (!isPrim(w.key)) writes.push({ arr: cell2, ...w });
+  }
+  changed.push(...probe.changes(leaf.st));
+  const ops = leaf.st.ops().filter((r) => EFFECT.has(r.op));
+  for (const w of writes) {
+    reach$1(w.key, m, leaf.st, vis, (r) => all.push(r));
+    reach$1(w.v, m, leaf.st, vis, (r) => all.push(r));
+  }
+  for (const w of changed) reach$1(w.v, m, leaf.st, vis, (r) => all.push(r));
+  for (const r of ops) reach$1(r, m, leaf.st, vis, (x) => all.push(x));
+  for (const c of leaf.conds) reach$1(c.c, m, leaf.st, vis, (r) => all.push(r));
+  for (const d2 of leaf.st.doms.values()) if (d2.pin) reach$1(d2.pin, m, leaf.st, vis, (r) => all.push(r));
+  reach$1(leaf.v, m, leaf.st, vis, (r) => all.push(r));
+  const d = leaf.st.doms.get(sel.id);
+  return { leaf, writes, changed, dropped: [], all, ops, own: /* @__PURE__ */ new Map(), open: !d?.is && !Number.isFinite(d?.hi ?? Infinity), kindOf: (r) => m.h(leaf.st, r).kind };
+}
 function rawOf(r, arrs, m) {
   if (r.op === "elem") return arrs.has(r.a[0]) ? r : null;
   if (r.op === "part") return rawOf(r.a[0], arrs, m);
   if (r.op === "bin" && r.x === "^") {
-    for (const [x, y] of [[r.a[0], r.a[1]], [r.a[1], r.a[0]]]) if (x instanceof Res && (x.op === "elem" || x.op === "part") && (isPrim(y) || m.linear(y))) return rawOf(x, arrs, m);
+    for (const [x, y] of [[r.a[0], r.a[1]], [r.a[1], r.a[0]]]) if (x instanceof Res && (x.op === "elem" || x.op === "part") && (typeof y === "number" || sameBase(y, x, m))) return rawOf(x, arrs, m);
   }
   return null;
 }
+function spread(l, m) {
+  if (l.conds.some((k) => k.pick)) l.conds = l.conds.flatMap((k) => {
+    if (!k.pick) return [k];
+    const { v, of } = k.pick, i = v === null ? of.length : of.indexOf(v), is2 = (x) => m.res("bin", [k.c, x], "===");
+    return [...of.slice(0, i).map((x) => ({ c: is2(x), yes: false })), ...v === null ? [] : [{ c: is2(v), yes: true }]];
+  });
+  return l;
+}
+const sameBase = (y, x, m) => {
+  const l = m.linear(y), e = x.op === "part" ? x.a[0] : x, k = e instanceof Res && e.op === "elem" ? m.linear(e.a[1]) : null;
+  return !!l && !!k && l.base === k.base;
+};
+const askKey = (r, l, c) => {
+  const now = c.probe.now(l.st, c.pc), i = r.op === "bin" ? r.a.findIndex((x) => x === now || c.m.linear(x)?.base === c.pc) : -1;
+  return i < 0 ? String(r.id) : [r.x, i, ...r.a.map((x, j) => j === i ? "pc" : x instanceof Res ? x.id : String(x))].join("|");
+};
+const storeKey = (x) => x.c.id + "|" + (x.v instanceof Res ? x.v.id : x.v instanceof Ref ? "&" + x.v.id : typeof x.v + String(x.v));
+function nameOf$2(r, m, st) {
+  return r.op === "cell" ? r.x : show(m, st, r);
+}
+function linear(m, st, v) {
+  const l = m.linear(v);
+  if (l) return l;
+  if (!(v instanceof Res) || v.op !== "bin" || v.x !== "+" && v.x !== "-") return null;
+  const a = linear(m, st, v.a[0]);
+  if (a) {
+    const k = m.value(st, v.a[1]);
+    return k && typeof k.v === "number" ? { base: a.base, off: v.x === "+" ? a.off + k.v : a.off - k.v } : null;
+  }
+  if (v.x === "+") {
+    const b = linear(m, st, v.a[1]), k = m.value(st, v.a[0]);
+    return b && k && typeof k.v === "number" ? { base: b.base, off: b.off + k.v } : null;
+  }
+  return null;
+}
+function onList(x, c) {
+  if (!c.lists.size || !(x instanceof Res) || x.op !== "cell") return false;
+  for (const k of c.lists) if (String(x.x).startsWith(k) && /^[.[]/.test(String(x.x).slice(k.length))) return true;
+  return false;
+}
+function programValue(v, s, c) {
+  if (isPrim(v)) return false;
+  const known2 = v instanceof Res ? s.own.get(v.id) : void 0;
+  if (known2 !== void 0) return known2;
+  let hit = false;
+  reach$1(v, c.m, s.leaf.st, /* @__PURE__ */ new Set(), (r) => {
+    if (hit) return;
+    if (r.op === "elem" && r.a[0] instanceof Res && r.a[0] !== c.program && !c.consts.has(nameOf$2(r.a[0], c.m, s.leaf.st))) hit = true;
+    if (r.op === "cell" && (c.locals.has(r.x) || onList(r, c))) hit = true;
+    if (r.op === "call" || r.op === "new" || r.op === "vmcall" || r.op === "get" && !(r.a[0] instanceof Res && r.a[0].op === "cell")) hit = true;
+  });
+  if (v instanceof Res) s.own.set(v.id, hit);
+  return hit;
+}
+function posOf(w, c) {
+  const e = rawOf(w, c.arrs, c.m);
+  if (!e) return null;
+  const l = c.m.linear(e.a[1]);
+  return l ? { arr: e.a[0], ...l } : null;
+}
+function operandsIn(v, c, out = []) {
+  if (v instanceof Res && v !== c.pc) {
+    if (c.m.words(v)?.size) out.push(v);
+    else for (const x of v.a) operandsIn(x, c, out);
+  }
+  return out;
+}
+function sample(s, c, ws, n) {
+  const { m } = c, give2 = (x) => {
+    const b = s.leaf.st.clone();
+    for (const w of ws) m.pin(b, w, x);
+    return b;
+  };
+  const agrees = (b) => s.leaf.conds.every((k) => {
+    const ks = m.words(k.c);
+    if (!ks?.size) return true;
+    const t0 = new State();
+    t0.doms = new Map([...ks].flatMap((w) => {
+      const d = b.doms.get(w.id);
+      return d ? [[w.id, d]] : [];
+    }));
+    const v = m.value(t0, k.c);
+    return !v || !!v.v === k.yes;
+  });
+  for (const x of [n, 0, 1, 2, 3, 4, 5, 6, 7, 8]) {
+    const b = give2(x);
+    if (agrees(b)) return { st: b, n: x };
+  }
+  return { st: give2(n), n };
+}
+function shapeOf$1(s, c, n = 2) {
+  const k = c.stack, { m } = c;
+  let st = s.leaf.st;
+  if (!k) return { pops: 0, pushes: 0, pushed: [], low: 1, peeks: 0, back: void 0, sampled: false, n: null, st };
+  const top = c.probe.now(st, k.ptr);
+  let now = linear(m, st, top), sampled = false, at2 = null;
+  if (!now) {
+    const ws = operandsIn(top, c);
+    if (ws.length) {
+      const b = sample(s, c, ws, n);
+      now = linear(m, b.st, top);
+      if (now) {
+        st = b.st;
+        at2 = b.n;
+        sampled = b.n === n;
+      }
+    }
+  }
+  const lost = !now || now.base !== k.ptr, height = lost ? 0 : now.off * k.dir;
+  const slot = (v) => {
+    const l = linear(m, st, v);
+    return l && l.base === k.ptr ? (l.off - k.top) * k.dir : null;
+  };
+  const wrote = /* @__PURE__ */ new Map();
+  for (const w of s.writes) if (w.arr === k.arr) {
+    const i = slot(w.key);
+    if (i !== null) wrote.set(i, w.v);
+  }
+  const read2 = /* @__PURE__ */ new Set();
+  for (const r of s.all) if (r.op === "elem" && r.a[0] === k.arr) {
+    const i = slot(r.a[1]);
+    if (i !== null && i <= 0) read2.add(i);
+  }
+  let keep = Math.min(height, 0);
+  for (const i of wrote.keys()) if (i <= height && i - 1 < keep) keep = i - 1;
+  const low = Math.min(keep + 1, ...read2, 1);
+  if (lost) return { pops: 0, pushes: 0, pushed: [], low, peeks: read2.size, back: top, sampled, n: at2, st };
+  const pushed = [];
+  for (let i = keep + 1; i <= height; i++) pushed.push(wrote.has(i) ? wrote.get(i) : m.emit(st, "elem", [k.arr, m.shift(st, k.ptr, i * k.dir + k.top)], void 0, null, true));
+  return { pops: 0 - keep, pushes: height - keep, pushed, low, peeks: [...read2].filter((i) => i <= keep).length, back: void 0, sampled, n: at2, st };
+}
+function slotOf(r, sh, c) {
+  const k = c.stack;
+  if (!k || r.op !== "elem" || r.a[0] !== k.arr) return null;
+  const l = linear(c.m, sh.st, r.a[1]);
+  return l && l.base === k.ptr ? (l.off - k.top) * k.dir : null;
+}
+function usesOperand(v, s, c) {
+  let hit = false;
+  reach$1(v, c.m, s.leaf.st, /* @__PURE__ */ new Set(), (r) => {
+    if (hit || !c.word(r)) return;
+    const l = posOf(r, c);
+    if (l && (l.arr !== c.program || l.base !== c.pc || l.off >= c.lo + c.cell || r.op === "part" && !c.m.words(c.sel)?.has(r) || c.m.words(c.sel)?.has(r) && v !== c.sel)) hit = true;
+  });
+  return hit;
+}
+function ownValue(x, s, c) {
+  while (x instanceof Res && x.op === "num") x = x.a[0];
+  return x instanceof Res && (x.op === "elem" && x.a[0] instanceof Res && !c.arrs.has(x.a[0]) && !c.consts.has(nameOf$2(x.a[0], c.m, s.leaf.st)) || x.op === "cell" && c.locals.has(x.x) || onList(x, c));
+}
+function callsValue(r, s, c) {
+  if (r.op !== "call" && r.op !== "new") return false;
+  const f = r.a[0];
+  return ownValue(f, s, c) || f instanceof Res && f.op === "get" && !isPrim(f.a[1]) && ownValue(f.a[0], s, c);
+}
+const FLIP$1 = { "==": "!=", "!=": "==", "===": "!==", "!==": "===" };
+const MIRROR = { "==": "==", "!=": "!=", "===": "===", "!==": "!==", "<": ">", ">": "<", "<=": ">=", ">=": "<=" };
+function calcOf(v, s, c) {
+  if (v instanceof Ref && c.lists.size) {
+    const h = c.m.h(s.leaf.st, v);
+    for (const x of h.res || h.len !== void 0 ? [] : h.cls === "arr" ? c.m.itemsOf(h) : h.cls === "obj" ? [...h.props?.values() ?? []] : []) {
+      const r = x instanceof Res ? calcOf(x, s, c) : null;
+      if (r) return r;
+    }
+  }
+  if (!(v instanceof Res)) return null;
+  const own2 = (x) => ownValue(x, s, c);
+  if (v.op === "un" && v.x === "!" && v.a[0] instanceof Res && v.a[0].op === "bin" && COMPARE$3.has(v.a[0].x)) {
+    const r = calcOf(v.a[0], s, c);
+    return r && (FLIP$1[r] ?? "!" + r);
+  }
+  const p = plainOp(v);
+  const [op, args] = p ? [p.op.replace(/^un/, "u"), p.args] : v.op === "bin" ? [v.x, v.a] : v.op === "un" ? ["u" + v.x, v.a] : v.op === "in" ? ["in", v.a] : [null, []];
+  if (!op) return null;
+  const vals = args.filter((x) => !isPrim(x));
+  return vals.length > 0 && vals.every(own2) ? op : null;
+}
+const isCheck = (s, m) => {
+  const err = (v) => v instanceof Ref && ["TypeError", "ReferenceError", "Error", "SyntaxError", "RangeError"].includes(m.h(s.leaf.st, v).kind);
+  if (s.leaf.end === "throw") return err(s.leaf.v);
+  return s.changed.some((x) => err(x.v));
+};
+function hintsOf(node2) {
+  const h = { thrown: null, ret: false, tried: false, caught: false };
+  const go = (n, sure) => {
+    if (!n || typeof n.type !== "string") return;
+    if ($isThrowStatement(n) && sure) h.thrown ??= n.argument;
+    if ($isReturnStatement(n)) h.ret = true;
+    if ($isTryStatement(n)) {
+      h.tried = true;
+      if (n.handler) h.caught = true;
+    }
+    if ($isFunction(n) && n !== node2) {
+      if ($isBlockStatement(n.body)) {
+        for (const x of n.body.body) if ($isTryStatement(x)) h.tried = true;
+      }
+      return;
+    }
+    const on = sure && (n === node2 || $isBlockStatement(n) || $isExpressionStatement(n) || $isSwitchCase(n) || $isLabeledStatement(n));
+    for (const k of $VISITOR_KEYS[n.type] ?? []) {
+      const v = n[k];
+      if (Array.isArray(v)) v.forEach((x) => go(x, on));
+      else go(v, on);
+    }
+  };
+  go(node2, true);
+  return h;
+}
+const isNewError = (n) => $isNewExpression(n) && $isIdentifier(n.callee) && /Error$/.test(n.callee.name);
+function internalCall(r, c) {
+  if (r.op !== "call") return false;
+  const f = r.a[0];
+  if (!(f instanceof Res)) return false;
+  if (f.op === "builtin") return /^(?:Object\.|Math\.|String|Number|parseInt|Reflect\.)/.test(f.x);
+  const from = (x) => x instanceof Res && (x.op === "cell" && !c.locals.has(x.x) || x.op === "get" && typeof x.a[1] === "string" && from(x.a[0]));
+  return from(f) && !(f.op === "cell" && c.stack === null);
+}
+const isFresh = (r, c, st) => {
+  const o = r.op === "set" ? r.a[0] : void 0;
+  return o instanceof Res && o.op === "table" && o.a[0] instanceof Ref && !c.probe.ses.held.has(o.a[0].id) && !c.m.h(st, o.a[0]).res;
+};
+const madeBy = (r, c, st) => {
+  const o = r.op === "set" ? r.a[0] : void 0, x = o instanceof Res && o.op === "table" && o.a[0] instanceof Ref && !c.probe.ses.held.has(o.a[0].id) ? c.m.h(st, o.a[0]).res : o;
+  return x instanceof Res && (x.op === "object" || x.op === "array") ? x : null;
+};
+const readsCell = (v, x, m, st) => {
+  let hit = false;
+  reach$1(v, m, st, /* @__PURE__ */ new Set(), (r) => {
+    if (r === x || r.op === "cell" && under(String(r.x), String(x.x))) hit = true;
+  });
+  return hit;
+};
+const under = (x, y) => x.startsWith(y) && /^[.[]/.test(x.slice(y.length));
+const defines = (r) => r.op === "call" && r.a[0] instanceof Res && r.a[0].op === "builtin" && /^(?:Object|Reflect)\.define/.test(r.a[0].x);
+function planOf(s, c, full = true) {
+  const sh = shapeOf$1(s, c), { m } = c, k = c.stack, stores = [];
+  const isPtr = (x) => x === c.pc || x === k?.ptr || c.streams.some((y) => y.ptr === x);
+  for (const w of s.writes) {
+    if (w.arr !== k?.arr) {
+      const at2 = m.linear(w.key), len = at2 && at2.base.x === w.arr.x + ".length" ? m.linear(c.probe.now(s.leaf.st, at2.base)) : null;
+      if (!(len && len.base === at2.base && at2.off >= len.off)) stores.push({ where: "reg", c: w.arr, key: w.key, v: w.v });
+      continue;
+    }
+    const l = linear(m, sh.st, w.key);
+    if (!l || l.base !== k.ptr) stores.push({ where: "slot", c: w.arr, key: w.key, v: w.v });
+  }
+  for (const x of [...s.changed, ...full ? [...s.dropped.filter((x2) => c.probe.heard(x2.c, s.leaf.node)), ...c.probe.unread(s.leaf.st, s.leaf.node)] : []]) {
+    const name = String(x.c.x);
+    const moved = full && (x.c === k?.arr || x.c !== c.pc && x.c !== k?.ptr && m.linear(x.v)?.base !== x.c);
+    if (!moved && (isPtr(x.c) || k && (x.c === k.arr || name === k.arr.x + ".length"))) continue;
+    if (full && (c.usual.has(storeKey(x)) || c.temps.has(name) && !c.probe.heard(x.c, s.leaf.node))) continue;
+    if (name.endsWith(".length")) {
+      const l = m.linear(x.v), arr = name.slice(0, -7), more = l && l.base === x.c ? l.off : null;
+      if (more === null || more < 0 || more > s.writes.filter((w) => w.arr.x === arr).length) stores.push({ where: "len", c: x.c, key: void 0, v: x.v });
+      continue;
+    }
+    stores.push({ where: "var", c: x.c, key: void 0, v: x.v });
+  }
+  if (full) for (const x of stores) reach$1(x.v, m, sh.st, /* @__PURE__ */ new Set(), (r) => {
+    const i = slotOf(r, sh, c);
+    if (i !== null && i <= 0) sh.low = Math.min(sh.low, i);
+  });
+  if (sh.back !== void 0 && k && !(sh.back instanceof Res && sh.back === k.ptr)) stores.push({ where: "len", c: k.ptr, key: void 0, v: sh.back });
+  return { s, sh, calls: s.ops.filter((r) => r.op === "call" && !internalCall(r, c)), sets: s.ops.filter((r) => r.op === "set" || r.op === "setglob"), stores };
+}
+const MAX_TEXT$1 = 170;
+const PREC = { "**": 13, "*": 12, "/": 12, "%": 12, "+": 11, "-": 11, "<<": 10, ">>": 10, ">>>": 10, "<": 9, "<=": 9, ">": 9, ">=": 9, "in": 9, "instanceof": 9, "==": 8, "!=": 8, "===": 8, "!==": 8, "&": 7, "^": 6, "|": 5 };
+const NAME = /^[A-Za-z_$][\w$]*$/;
+const keyText = (k) => NAME.test(k) || /^\d+$/.test(k) ? k : JSON.stringify(k);
+const tight$1 = (x) => {
+  let d = 0;
+  for (const ch of x) {
+    if ("([{".includes(ch)) d++;
+    else if (")]}".includes(ch)) d--;
+    else if (ch === " " && !d) return "(" + x + ")";
+  }
+  return x;
+};
+const sign = (op, x) => op + (x[0] === op[0] && op !== "!" && op !== "~" ? "(" + x + ")" : x);
+const strip = (v) => v instanceof Res && v.op === "num" ? v.a[0] : v;
+const cat = (p) => p.v === null ? p.head : p.head + " = " + p.v;
+const sameWay = (x, y) => x.end === y.end && x.to === y.to && x.pops === y.pops && x.value === y.value && x.pushed.join("\n") === y.pushed.join("\n") && x.late.join() === y.late.join() && x.parts.map(cat).join("\n") === y.parts.map(cat).join("\n");
+const after = (x, y) => x + (/[\u4e00-\u9fff]$/.test(x) ? "" : " ") + y;
+const at = (x) => after(x, "时");
+const when = (c, yes) => c.bool ? yes ? c.t : c.not : after(c.t, c.word ? yes ? "不为 0" : "为 0" : yes ? "为真" : "为假");
+const both = (op, x, y) => {
+  const nil = op === "||" ? /^(.+) === (null|undefined) \|\| \1 === (null|undefined)$/.exec(x.t + " || " + y.t) : null;
+  if (nil && nil[2] !== nil[3]) return { t: nil[1] + " == null", not: nil[1] + " != null", bool: true, word: false, at: x.at, moved: x.moved };
+  const side2 = (c) => / (?:\?|\|\||&&) /.test(c.t) && !c.t.includes(" " + op + " ") ? "(" + c.t + ")" : c.t, a = side2(x) + " " + op + " " + side2(y);
+  return { t: a, not: "!(" + a + ")", bool: x.bool && y.bool, word: x.word && y.word, at: Math.min(x.at ?? 1e9, y.at ?? 1e9), moved: x.moved || y.moved };
+};
+const negate = (c) => ({ ...c, t: c.not, not: c.t, bool: true });
+const side = (x) => {
+  let d = 0;
+  for (let i = 0; i < x.length; i++) {
+    const ch = x[i];
+    if ("([{".includes(ch)) d++;
+    else if (")]}".includes(ch)) d--;
+    else if (!d && / (?:\?|\|\||&&|\?\?) /y.test(x.slice(i, i + 4))) return "(" + x + ")";
+  }
+  return x;
+};
+function either(c, x, y) {
+  if (x === y) return x;
+  if (x === c.t || x === "true" && c.bool) return y === "false" && c.bool ? c.t : side(c.t) + " || " + side(y);
+  if (y === c.t || y === "false" && c.bool) return x === "true" && c.bool ? c.t : side(c.t) + " && " + side(x);
+  if (x === "true" && y === "false") return c.bool ? c.t : "!!" + tight$1(c.t);
+  if (x === "false" && y === "true") return c.bool ? c.not : "!" + tight$1(c.t);
+  const nil = / == null$/.test(c.t) ? c.t.slice(0, -8) : null;
+  if (nil !== null && y === nil) return tight$1(nil) + " ?? " + tight$1(x);
+  return (/ \? /.test(c.t) ? "(" + c.t + ")" : c.t) + " ? " + (/ \? /.test(x) ? "(" + x + ")" : x) + " : " + y;
+}
+function mergeWays(c, x, y) {
+  if (c.moved || x.end !== y.end || x.pops !== y.pops || x.late.join() !== y.late.join() || x.n + y.n > 3 || x.pushed.length !== y.pushed.length || x.parts.length !== y.parts.length || x.to === null !== (y.to === null) || x.value === null !== (y.value === null)) return null;
+  if (x.parts.some((p, i) => p.k !== y.parts[i].k || p.v === null !== (y.parts[i].v === null) || p.v === null && p.head !== y.parts[i].head)) return null;
+  let diff = 0;
+  const one = (a, b) => {
+    if (a !== b) diff++;
+    return either(c, a, b);
+  };
+  const r = { ...x, n: x.n + y.n, copies: x.copies && y.copies, to: x.to === null ? null : one(x.to, y.to), value: x.value === null ? null : one(x.value, y.value), pushed: x.pushed.map((a, i) => one(a, y.pushed[i])), parts: x.parts.map((p, i) => p.v === null ? p : { ...p, v: one(p.v, y.parts[i].v) }) };
+  return diff === 1 ? r : null;
+}
+const sameTree = (x, y) => "w" in x ? "w" in y && sameWay(x.w, y.w) : !("w" in y) && x.c.t === y.c.t && sameTree(x.y, y.y) && sameTree(x.n, y.n);
+function prune$1(x) {
+  if ("w" in x) return x;
+  const y = prune$1(x.y), n = prune$1(x.n), { c } = x;
+  if (sameTree(y, n)) return y;
+  if ("w" in y && "w" in n) {
+    const m = mergeWays(c, y.w, n.w);
+    return m ? { w: m } : { c, y, n };
+  }
+  if ("w" in y && !("w" in n)) {
+    if ("w" in n.y && sameWay(n.y.w, y.w)) return prune$1({ c: both("||", c, n.c), y, n: n.n });
+    if ("w" in n.n && sameWay(n.n.w, y.w)) return prune$1({ c: both("||", c, negate(n.c)), y, n: n.y });
+  }
+  if ("w" in n && !("w" in y)) {
+    if ("w" in y.n && sameWay(y.n.w, n.w)) return prune$1({ c: both("&&", c, y.c), y: y.y, n });
+    if ("w" in y.y && sameWay(y.y.w, n.w)) return prune$1({ c: both("&&", c, negate(y.c)), y: y.n, n });
+  }
+  return { c, y, n };
+}
+const leavesOf$1 = (x) => "w" in x ? [x.w] : [...leavesOf$1(x.y), ...leavesOf$1(x.n)];
+const condsOf = (x) => "w" in x ? [] : [x.c, ...condsOf(x.y), ...condsOf(x.n)];
+function describe$2(main, paths, open, enters, thrown, leaps, c) {
+  const { m } = c, notes = [], q2 = (name) => quoted(name, !c.stack);
+  const turns = (x) => {
+    const now = /* @__PURE__ */ new Map(), most = /* @__PURE__ */ new Map();
+    for (const k of x.leaf.conds) if (k.loop) {
+      const n = k.yes ? (now.get(k.loop) ?? 0) + 1 : 0;
+      now.set(k.loop, n);
+      most.set(k.loop, Math.max(n, most.get(k.loop) ?? 0));
+    }
+    return [...most.values()];
+  };
+  let list = thrown ? [thrown] : paths;
+  const looped = list.some((x) => x.leaf.conds.some((k) => k.loop));
+  let sext = true;
+  const folds = /* @__PURE__ */ new Set(), signs = /* @__PURE__ */ new Map();
+  const signCond = (k) => {
+    if (k.op !== "bin") return null;
+    const swap = typeof k.a[0] === "number", w = k.a[swap ? 1 : 0], n = k.a[swap ? 0 : 1], op = swap ? MIRROR[k.x] ?? k.x : k.x;
+    if (!(w instanceof Res) || typeof n !== "number" || !m.words(w)?.size || !unitOf(w)) return null;
+    for (const half of [128, 32768]) {
+      if (op === ">" && n === half - 1 || (op === ">=" || op === "&") && n === half) return { w, size: 2 * half, yes: true };
+      if (op === "<" && n === half || op === "<=" && n === half - 1) return { w, size: 2 * half, yes: false };
+    }
+    return null;
+  };
+  const decoded2 = (r) => {
+    if (!sext || r.op !== "bin" && r.op !== "lin") return null;
+    if (r.x === "^" && (c.word(r) || m.masked(r)[0] === r)) {
+      const i = r.a.findIndex((y2) => y2 instanceof Res && !!m.words(y2)?.size), w2 = r.a[i];
+      if (!(w2 instanceof Res)) return null;
+      const under1 = decoded2(w2);
+      return { w: w2, how: (under1 ? under1.how + "，再" : "是") + "和 " + plainTxt(r.a[1 - i]) + " 异或以后的数" };
+    }
+    const [x, y] = r.a;
+    if (r.x === ">>" && typeof y === "number" && y > 0 && y < 32 && x instanceof Res && x.op === "bin" && x.x === "<<" && x.a[1] === y && x.a[0] instanceof Res) return asSigned(x.a[0], 32 - y);
+    const [w, k] = r.op === "lin" ? [x, r.x] : typeof y === "number" ? [x, r.x === "-" ? -y : r.x === "+" || r.x === "|" ? y : 0] : typeof x === "number" && (r.x === "+" || r.x === "|") ? [y, x] : [x, 0];
+    return w instanceof Res && k < 0 && folds.has(w.id + "|" + -k) ? asSigned(w, Math.log2(-k)) : null;
+  };
+  const each2 = (r) => {
+    const ws = [...m.words(r) ?? []], hows = new Set(ws.map((w) => decoded2(w)?.how ?? ""));
+    return ws.length > 1 && hows.size === 1 && !hows.has("") ? { w: r, how: "的每一格都" + [...hows][0] } : null;
+  };
+  const asSigned = (w, bits2) => {
+    const in1 = decoded2(w) ?? each2(w);
+    return { w, how: (in1 ? in1.how + "，" : "") + "是 " + bits2 + " 位有符号数" };
+  };
+  const plainTxt = (v, prec = 0) => {
+    if (!(v instanceof Res)) return String(v);
+    if (v === c.pc) return "pc";
+    const y = v.op === "lin" ? plainTxt(v.a[0], 11) + (v.x < 0 ? " - " + -v.x : " + " + v.x) : v.op === "bin" ? plainTxt(v.a[0], PREC[v.x] ?? 1) + " " + v.x + " " + plainTxt(v.a[1], (PREC[v.x] ?? 1) + 1) : "…", p = v.op === "lin" ? 11 : v.op === "bin" ? PREC[v.x] ?? 1 : 20;
+    return p < prec ? "(" + y + ")" : y;
+  };
+  const nums = /* @__PURE__ */ new Map();
+  const partOf = (r) => r.op === "part" ? r.a[1] : r.op === "bin" ? partOf(r.a[0] instanceof Res && (r.a[0].op === "part" || r.a[0].op === "elem") ? r.a[0] : r.a[1]) : void 0;
+  const single = (r) => {
+    const l = posOf(r, c);
+    if (!l) return null;
+    const p = partOf(r);
+    if (p !== void 0) return m.words(c.sel)?.has(r) ? null : { k: "i" + String(p), at: typeof p === "number" ? p : 1e3 + [...String(p)].reduce((a, x) => a * 31 + x.charCodeAt(0), 7) % 1e5 };
+    if (l.arr === c.program && l.base === c.pc) return l.off >= c.lo + c.cell ? { k: "p" + l.off, at: l.off } : null;
+    const i = c.streams.findIndex((x) => x.arr === l.arr && x.ptr === l.base);
+    return { k: i + "s" + l.off, at: 1e6 * (i + 1) + l.off };
+  };
+  const usesPc = (v, depth = 0) => v instanceof Res && depth < 40 && !c.word(v) && (v === c.pc || v.a.some((x) => usesPc(x, depth + 1)));
+  const given = (r, ws, xs) => {
+    const s = new State();
+    s.doms = new Map(ws.map((w, i) => [w.id, { lo: -Infinity, hi: Infinity, not: null, is: { v: xs[i] } }]));
+    return m.value(s, r)?.v;
+  };
+  const packed2 = (r, ws) => {
+    const k = ws.length, unit = ws.map((_, i) => given(r, ws, ws.map((_x, j) => i === j ? 1 : 0)));
+    if (given(r, ws, ws.map(() => 0)) === 0 && unit.every((x) => typeof x === "number")) {
+      const big2 = unit[k - 1] === 1, base2 = big2 ? unit[k - 2] : unit[1];
+      if ((big2 || unit[0] === 1) && base2 > 1 && unit.every((x, i) => x === base2 ** (big2 ? k - 1 - i : i))) {
+        const tries = [[7, 200, 3, 90], [255, 0, 255, 1], [18, 52, 86, 120], [1, 254, 99, 17], [127, 129, 0, 255]].map((x) => ws.map((_, i) => x[i % 4] % base2));
+        if (tries.every((x) => {
+          const sum = x.reduce((a, y, i) => a + y * unit[i], 0), got = given(r, ws, x);
+          return got === sum || got === (sum | 0);
+        })) return true;
+      }
+    }
+    return ["1a", "f0", "07", "c9"].every((x) => {
+      const cs = ws.map((_, i) => x[i % 2]);
+      return given(r, ws, cs) === parseInt(cs.join(""), 16);
+    });
+  };
+  const field = (r, w) => {
+    const at2 = (x) => given(r, [w], [x]);
+    let from = -1, mask = 0;
+    for (let b = 0; b < 31; b++) {
+      const x = at2(2 ** b);
+      if (typeof x !== "number") return null;
+      if (x && from < 0) {
+        if (x !== 1) return null;
+        from = b;
+      }
+      if (x) {
+        if (x !== 2 ** (b - from)) return null;
+        mask += x;
+      } else if (from >= 0) break;
+    }
+    return from > 0 && [305419896, 267242409, 1437217740, 77777].every((x) => at2(x) === Math.floor(x / 2 ** from) % (mask + 1)) ? from : null;
+  };
+  const unitOf = (r) => {
+    let u = nums.get(r.id);
+    if (u !== void 0) return u;
+    u = null;
+    const inner = decoded2(r);
+    if (inner) u = unitOf(inner.w);
+    else if (c.word(r)) u = r.op === "bin" && !sext ? null : single(r);
+    else {
+      const ws = m.words(r), at2 = ws?.size && !usesPc(r) ? [...ws].map((x) => ({ x, p: posOf(x, c) })) : [];
+      if (at2.length && at2.every((x) => x.p && x.p.arr === at2[0].p.arr && x.p.base === at2[0].p.base)) {
+        at2.sort((x, y) => x.p.off - y.p.off);
+        const from = at2[0].p.off, own2 = at2[0].p.arr === c.program && at2[0].p.base === c.pc;
+        if (at2.length === 1) {
+          const f = own2 && from < c.lo + c.cell ? field(r, at2[0].x) : null;
+          if (f !== null) u = { k: "f" + f, at: c.lo + f / 64 };
+        } else if (!(own2 && from < c.lo + c.cell) && at2.every((x, i) => x.p.off === from + i && x.x.op !== "part") && packed2(r, at2.map((x) => x.x))) {
+          const s = single(at2[0].x);
+          u = { k: s.k + "+" + at2.length, at: s.at };
+        }
+      }
+    }
+    nums.set(r.id, u);
+    return u;
+  };
+  const units = /* @__PURE__ */ new Map();
+  let order = [];
+  const opnd = (r) => {
+    const u = unitOf(r);
+    return u ? "n" + (order.indexOf(u.k) + 1) : "操作码";
+  };
+  let extra = /* @__PURE__ */ new Map();
+  const count2 = (v, st, vis, how2) => {
+    if (isPrim(v) || vis.has(v)) return;
+    vis.add(v);
+    if (v instanceof Ref) {
+      for (const x of kids2(v, st)) count2(x, st, vis, how2);
+      for (const r of extra.get(v.id) ?? []) {
+        count2(r.a[1], st, vis, how2);
+        count2(r.a[2], st, vis, how2);
+      }
+      return;
+    }
+    const u = unitOf(v);
+    if (u) {
+      const g = decoded2(v) ?? each2(v);
+      units.set(u.k, u.at);
+      if (g) {
+        if (signs.has(u.k) && signs.get(u.k) !== g.how) how2.plain.add(u.k);
+        signs.set(u.k, g.how);
+        how2.signed.add(u.k);
+      } else how2.plain.add(u.k);
+      return;
+    }
+    if (!c.word(v) || v.op === "bin") for (const x of v.a) count2(x, st, vis, how2);
+  };
+  const picked = (x) => [...new Set([...x.leaf.st.doms.values()].flatMap((d) => d.pin ? [d.pin] : []))];
+  const notesOf = (h, st) => {
+    const own2 = h.cls === "fn" ? [...h.props ?? []].filter(([k]) => !["prototype", "name", "length"].includes(k)) : [];
+    return own2.length < 7 ? own2.map(([k, y]) => [k, y instanceof Ref && ["fn", "obj"].includes(m.h(st, y).cls) ? void 0 : y]) : [];
+  };
+  const kids2 = (v, st) => {
+    if (v instanceof Res) return v.a;
+    if (!(v instanceof Ref)) return [];
+    const h = m.h(st, v);
+    return h.res ? [h.res] : h.cls === "arr" ? h.len === void 0 && h.list && m.lengthOf(h) < 200 ? m.itemsOf(h) : [] : h.cls === "obj" ? [...h.props?.values() ?? []] : notesOf(h, st).map(([, y]) => y);
+  };
+  const plans = /* @__PURE__ */ new Map();
+  const plan = (x) => {
+    let p = plans.get(x);
+    if (!p) plans.set(x, p = planOf(x, c));
+    return p;
+  };
+  let low = 1;
+  const letter = (i) => String.fromCharCode(97 + Math.min(25, i - low));
+  const told2 = (x) => {
+    const p = plan(x), at2 = new Map(x.ops.map((r, i) => [r, i]));
+    return [...x.ops.filter((r) => acts(r) && !isPure(r) && !isFresh(r, c, p.sh.st)).map((r) => ({ v: r, at: at2.get(r) })), ...p.stores.flatMap((s) => [{ v: s.key, at: 1e9 }, { v: s.v, at: 1e9 }]), ...x.leaf.end === "loop" ? p.sh.pushed.map((v) => ({ v, at: 1e9 })) : [], { v: x.leaf.v, at: 1e9 }, ...picked(x).map((v) => ({ v, at: 1e9 })), ...p.sh.sampled ? [{ v: c.probe.now(x.leaf.st, c.stack.ptr), at: 1e9 }] : [], ...x.leaf.end === "loop" ? [{ v: c.probe.now(x.leaf.st, c.pc), at: 1e9 }] : []];
+  };
+  const named = /* @__PURE__ */ new Map();
+  const penOf = (x) => {
+    const p = plan(x), { st } = p.sh, at2 = new Map(x.ops.map((r, i) => [r, i]));
+    let left = 260;
+    const added = /* @__PURE__ */ new Map();
+    const bumped = /* @__PURE__ */ new Map();
+    const gone = /* @__PURE__ */ new Set();
+    const mark = (y) => {
+      const z = y.replace(/[\u0001-\u0003]/g, "");
+      return [...gone].some((g) => z === g || under(z, g)) ? "(" + y + " 原来的值)" : y;
+    };
+    const place = (o, k) => go(o, 20, false) + (typeof k === "string" && NAME.test(k) ? "." + k : "[" + go(k, 0, false) + "]");
+    const txt = (v, prec = 0) => {
+      left = 260;
+      return go(v, prec, false);
+    };
+    const args = (a) => a.map((y) => go(y, 0, false)).join(", ");
+    const call = (r) => {
+      if (r.op === "new") return "new " + go(r.a[0], 19, false) + "(" + args(r.a.slice(1)) + ")";
+      if (r.a[0] instanceof Res && r.a[0].op === "builtin" && r.a[1] !== void 0 && /\.prototype\.\w+$/.test(r.a[0].x)) return go(r.a[1], 20, false) + "." + r.a[0].x.split(".").pop() + "(" + args(r.a.slice(2)) + ")";
+      const f = r.op === "vmcall" ? q2(r.x || "解释器") : go(r.a[0], 20, false), a = r.op === "vmcall" ? r.a.slice(1) : r.a.slice(2), self2 = r.op === "vmcall" ? void 0 : r.a[1];
+      if (r.a[0] instanceof Res && (r.a[0].op === "get" && r.a[0].a[0] === self2 || r.a[0].op === "cell" && self2 instanceof Res && self2.op === "cell" && under(r.a[0].x, self2.x))) return f + "(" + args(a) + ")";
+      if (self2 === void 0 || r.a[0] instanceof Res && r.a[0].op === "builtin") return f + "(" + args(a) + ")";
+      return f + ".call(" + args([self2, ...a]) + ")";
+    };
+    const busy = /* @__PURE__ */ new Set();
+    const ref = (v, h) => {
+      if (h.cls === "arr" && h.len === void 0 && !c.probe.ses.held.has(v.id)) {
+        const n = m.lengthOf(h);
+        return n > 8 ? "[… " + n + " 项]" : "[" + m.itemsOf(h).map((y) => go(y, 0, false)).join(", ") + "]";
+      }
+      if (h.re) return String(h.re);
+      if (h.cls === "obj") return h.kind ? "new " + h.kind + "(…)" : "{" + [...[...h.props ?? []].map(([k, y]) => keyText(k) + ": " + go(y, 0, false)), ...(added.get(v.id) ?? []).map((r) => "[" + go(r.a[1], 0, false) + "]: " + go(r.a[2], 0, false))].join(", ") + "}";
+      const held = c.probe.ses.held.get(v.id);
+      if (held && (h.cls === "fn" || h.cls === "arr")) return q2(held);
+      const own2 = notesOf(h, st);
+      if (own2.length) return "function {" + own2.map(([k, y]) => keyText(k) + ": " + (y === void 0 ? "…" : go(y, 0, false))).join(", ") + "}";
+      const outer2 = h.cls === "fn" ? m.base.get(v.id)?.code?.name : void 0;
+      if (outer2) return q2(outer2);
+      return h.cls === "fn" ? "function" : h.cls === "nat" ? h.nat : h.cls === "glob" ? "globalThis" : "…";
+    };
+    const go = (v, prec, number) => {
+      if (--left < 0) return "…";
+      if (isPrim(v)) return typeof v === "string" ? JSON.stringify(v) : Object.is(v, -0) ? "-0" : String(v);
+      if (v instanceof Ref) {
+        const h = m.h(st, v);
+        if (h.res) return go(h.res, prec, number);
+        if (h.isArgs) return "arguments";
+        if (busy.has(v.id)) return h.cls === "fn" ? "function" : "…";
+        busy.add(v.id);
+        try {
+          return ref(v, h);
+        } finally {
+          busy.delete(v.id);
+        }
+      }
+      const r = v, par = (p2, y) => prec > p2 ? "(" + y + ")" : y;
+      if (named.has(r.id)) return named.get(r.id);
+      if (unitOf(r) || c.word(r) && !(r.op === "bin" && !sext && r.a.some((y) => y instanceof Res && unitOf(y)))) return opnd(r);
+      const b = bumped.get(r) ?? (r.op === "num" && r.a[0] instanceof Res ? bumped.get(r.a[0]) : void 0);
+      if (b) return b;
+      switch (r.op) {
+        case "cell":
+          return r === c.pc ? "pc" : r.x === "this" || r.x === "arguments" ? r.x : mark(q2(r.x));
+        case "lin":
+          return par(11, go(r.a[0], 11, false) + (r.x < 0 ? " - " + -r.x : " + " + r.x));
+        case "elem": {
+          if (c.arrs.has(r.a[0])) return "字节码[" + go(r.a[1], 0, false) + "]";
+          const i = slotOf(r, p.sh, c);
+          if (i !== null) return i <= 0 && i >= low ? letter(i) : "栈[" + i + "]";
+          return mark(go(r.a[0], 20, false) + (r.x ? "." + r.x + "(" + go(r.a[1], 0, false) + ")" : "[" + go(r.a[1], 0, false) + "]"));
+        }
+        case "table": {
+          const k = c.probe.ses.tableName(r);
+          return k ? q2(k) : r.a[0] instanceof Ref ? go(r.a[0], prec, false) : "常量表";
+        }
+        case "bin": {
+          const o = plainOp(r, (y2) => !!unitOf(y2));
+          if (o && (o.exact || o.size > 2 || m.words(r)?.size)) {
+            if (!o.exact && !m.words(r)?.size) loose = true;
+            if (o.op.startsWith("un")) return par(14, sign(o.op.slice(2), go(o.args[0], 14, o.op !== "un!")));
+            const pr2 = PREC[o.op];
+            return par(pr2, go(o.args[0], pr2, NUMERIC.has(o.op)) + " " + o.op + " " + go(o.args[1], pr2 + 1, NUMERIC.has(o.op)));
+          }
+          const ws = m.words(r);
+          if (ws?.size) {
+            const z = r.a[1] === 0 ? r.a[0] : r.a[0] === 0 && "|+".includes(r.x) ? r.a[1] : null;
+            if (["|", "<<", ">>", "+"].includes(r.x) && z instanceof Res && !(z.op === "bin" && COMPARE$3.has(z.x)) && !(z.op === "un" && z.x === "!")) return go(z, prec, number);
+            const one = ws.size === 1 && !ws.has(r) && !usesPc(r) ? [...ws][0] : null;
+            if (one && [0, 1, 2, 3, 7, 100, 255, 256, 1023, 65535, 1 << 20].every((y2) => given(r, [one], [y2]) === y2)) return go(one, prec, number);
+          }
+          const pr = PREC[r.x] ?? 1, num = NUMERIC.has(r.x), turn = isPrim(r.a[0]) && !isPrim(r.a[1]) ? MIRROR[r.x] : void 0, [x2, y] = turn ? [r.a[1], r.a[0]] : r.a;
+          return par(pr, go(x2, pr, num) + " " + (turn ?? r.x) + " " + go(y, pr + 1, num));
+        }
+        case "in":
+          return par(9, go(r.a[0], 9, false) + " in " + go(r.a[1], 10, false));
+        case "un": {
+          const y = r.a[0];
+          if (r.x === "!" && y instanceof Res && y.op === "bin" && FLIP$1[y.x]) {
+            const [p1, p2] = isPrim(y.a[0]) && !isPrim(y.a[1]) ? [y.a[1], y.a[0]] : y.a;
+            return par(8, go(p1, 8, false) + " " + FLIP$1[y.x] + " " + go(p2, 9, false));
+          }
+          const o = plainOp(r);
+          if (o && (o.exact || o.size > 2)) {
+            if (!o.exact) loose = true;
+            if (o.op.startsWith("un")) return par(14, sign(o.op.slice(2), go(o.args[0], 14, o.op !== "un!")));
+            const pr = PREC[o.op];
+            return par(pr, go(o.args[0], pr, NUMERIC.has(o.op)) + " " + o.op + " " + go(o.args[1], pr + 1, NUMERIC.has(o.op)));
+          }
+          return par(14, sign(r.x + (r.x.length > 1 ? " " : ""), go(y, 14, r.x === "-" || r.x === "~" || r.x === "+")));
+        }
+        case "num":
+          return number || r.a[0] instanceof Res && r.a[0].num ? go(r.a[0], prec, number) : par(14, sign("+", go(r.a[0], 14, true)));
+        case "get": {
+          const y = go(r.a[0], 20, false) + (typeof r.a[1] === "string" && NAME.test(r.a[1]) ? "." + r.a[1] : "[" + go(r.a[1], 0, false) + "]");
+          return y;
+        }
+        case "call":
+        case "vmcall":
+          return call(r);
+        case "new":
+          return par(18, call(r));
+        case "array":
+          return "[" + args(r.a) + "]";
+        case "object":
+          return "{" + r.x.keys.map((k, i) => keyText(k) + ": " + go(r.a[i], 0, false)).join(", ") + "}";
+        case "closure":
+          return "function";
+        case "builtin":
+        case "glob":
+          return r.x;
+        case "globalThis":
+        case "arguments":
+          return r.op;
+        case "typeofglob":
+          return "typeof " + r.x;
+        case "spread":
+          return "..." + go(r.a[0], 0, false);
+        case "keysin":
+          return go(r.a[0], 20, false) + " 的所有键";
+        case "lookup":
+          return "是不是虚拟机里的函数(" + go(r.a[0], 0, false) + ")";
+        case "delete":
+          return "delete " + go(r.a[0], 20, false) + "[" + go(r.a[1], 0, false) + "]";
+        case "regex":
+          return String(r.x);
+        default:
+          return r.op + "(" + args(r.a) + ")";
+      }
+    };
+    const sum = (v) => {
+      let k = 0, ok = true;
+      const plus = [], minus = [];
+      const add = (y, sign2) => {
+        if (typeof y === "number") {
+          k += sign2 * y;
+          return;
+        }
+        if (!(y instanceof Res)) {
+          ok = false;
+          return;
+        }
+        if (!c.word(y) && !unitOf(y)) {
+          if (y.op === "lin") {
+            k += sign2 * y.x;
+            add(y.a[0], sign2);
+            return;
+          }
+          if (y.op === "bin" && (y.x === "+" || y.x === "-")) {
+            add(y.a[0], sign2);
+            add(y.a[1], y.x === "+" ? sign2 : -sign2);
+            return;
+          }
+          if (y !== c.pc && !m.words(y)?.size && !y.num) {
+            ok = false;
+            return;
+          }
+        }
+        (sign2 > 0 ? plus : minus).push(go(y, 11, true));
+      };
+      left = 260;
+      add(v, 1);
+      if (!ok || !plus.length || plus.length === 1 && !k && !minus.length) return txt(v);
+      const first = plus.includes("pc") ? ["pc", ...k > 0 ? [String(k)] : [], ...plus.filter((y) => y !== "pc")] : [...plus, ...k > 0 ? [String(k)] : []];
+      return first.join(" + ") + (k < 0 ? " - " + -k : "") + minus.map((y) => " - " + y).join("");
+    };
+    return { p, at: at2, txt, call: (r) => {
+      left = 260;
+      return call(r);
+    }, place: (r) => {
+      left = 260;
+      return place(r.a[0], r.a[1]);
+    }, sum, added, gone, bumped };
+  };
+  let loose = false;
+  const pens = /* @__PURE__ */ new Map();
+  const pen = (x) => {
+    let y = pens.get(x);
+    if (!y) pens.set(x, y = penOf(x));
+    return y;
+  };
+  const quiet2 = (r) => r.op === "call" && (internalCall(r, c) && !defines(r) || isPure(r));
+  const extras = (x) => {
+    const o = /* @__PURE__ */ new Map(), p = plan(x);
+    for (const r of p.sets) if (isFresh(r, c, p.sh.st)) {
+      const id2 = r.a[0].a[0].id;
+      o.set(id2, [...o.get(id2) ?? [], r]);
+    }
+    return o;
+  };
+  const within2 = (v, x) => {
+    const at2 = new Map(x.ops.map((r, i) => [r, i])), o = [];
+    reach$1(v, m, plan(x).sh.st, /* @__PURE__ */ new Set(), (r) => {
+      const i = at2.get(r);
+      if (i !== void 0) o.push(i);
+    });
+    return o;
+  };
+  const usesOf = (x) => {
+    const uses = /* @__PURE__ */ new Map(), { st } = plan(x).sh, more2 = extras(x);
+    const mark = (v, at2) => {
+      const vis = /* @__PURE__ */ new Set();
+      const go = (y, top2) => {
+        if (isPrim(y) || vis.has(y)) return;
+        vis.add(y);
+        if (y instanceof Ref) {
+          for (const z of kids2(y, st)) go(z, false);
+          for (const r of more2.get(y.id) ?? []) {
+            go(r.a[1], false);
+            go(r.a[2], false);
+          }
+          return;
+        }
+        if (y.op === "get" || !top2 && acts(y)) uses.set(y.id, [...uses.get(y.id) ?? [], at2]);
+        if (!top2 && acts(y)) return;
+        for (const z of y.a) go(z, false);
+      };
+      go(v, at2 < 1e9);
+    };
+    for (const { v, at: at2 } of told2(x)) mark(v, at2);
+    if (!alone) {
+      for (const k of x.leaf.conds) if (!k.loop) mark(k.c, Math.max(-1, ...within2(k.c, x)) + 0.5);
+    }
+    return uses;
+  };
+  let alone = false;
+  const allUses = /* @__PURE__ */ new Map();
+  const usage = (x) => {
+    let y = allUses.get(x);
+    if (!y) allUses.set(x, y = usesOf(x));
+    return y;
+  };
+  const stepOf = (v) => {
+    if (!(v instanceof Res)) return null;
+    const d = v.op === "lin" ? v.x : v.op === "bin" && (v.x === "+" || v.x === "-") && v.a[1] === 1 ? v.x === "+" ? 1 : -1 : 0, from = d === 1 || d === -1 ? v.a[0] : void 0, g = strip(from);
+    return g instanceof Res && (d === -1 || from !== g || g.num || v.op === "lin") ? { g, by: d === 1 ? "++" : "--" } : null;
+  };
+  let marks = null;
+  const stepped = (name) => {
+    if (!marks) {
+      const seen = marks = /* @__PURE__ */ new Set();
+      if (main.leaf.node) $traverseFast(main.leaf.node, (n) => {
+        if ($isUpdateExpression(n)) {
+          const a = n.argument, x = $isMemberExpression(a) ? a.property : a;
+          seen.add($isIdentifier(x) ? x.name : $isStringLiteral(x) ? x.value : $isNumericLiteral(x) ? "[" + x.value + "]" : "");
+        }
+      });
+    }
+    const last = /\[[^[\]]*\]$/.exec(name)?.[0] ?? name.split(".").pop();
+    return marks.has(last.replace(/\$\d+$/, "")) || marks.has(last);
+  };
+  const bumpOf = (x) => {
+    const out = /* @__PURE__ */ new Map(), w = pen(x), p = plan(x), { st } = p.sh;
+    const note = (r, old, neu, by, place) => {
+      const none = /* @__PURE__ */ new Set(), open1 = /* @__PURE__ */ new Set(), i = w.at.get(r);
+      const times = (v) => {
+        if (v === old || v === neu) return 1;
+        if (isPrim(v) || none.has(v) || open1.has(v)) return 0;
+        open1.add(v);
+        let n = 0;
+        for (const y of kids2(v, st)) if ((n += times(y)) > 1) break;
+        open1.delete(v);
+        if (!n) none.add(v);
+        return n;
+      };
+      const calls2 = x.ops.filter((o) => acts(o) && o !== r), early = calls2.some((o) => i === void 0 ? times(o) : w.at.get(o) > i || times(o));
+      const again = i !== void 0 && x.ops.some((g) => g.op === "get" && w.at.get(g) > i && w.txt(g.a[0]) === w.txt(r.a[0]));
+      const ends = [...calls2, ...p.stores.flatMap((s) => s.where === "var" && s.c === r ? [] : [s.key, s.v]), x.leaf.v, ...x.leaf.end === "loop" ? [...p.sh.pushed, c.probe.now(x.leaf.st, c.pc)] : [], ...x.leaf.conds.map((k) => k.c)];
+      const line2 = inOrder(p.stores, st), here = line2.findIndex((o) => o.c !== r && times(o.v)), sooner = here < 0 ? line2 : line2.slice(0, here);
+      const spoils = sooner.some((o) => o.c !== r && (o.where === "var" || o.where === "reg") && place.includes(o.where === "var" ? q2(String(o.c.x)) : q2(String(o.c.x)) + "[" + w.txt(o.key) + "]"));
+      out.set(r, { old, neu, by, place, inline: !early && !again && !named.has(old.id) && !spoils && !x.leaf.conds.some((k) => times(k.c)) && ends.reduce((n, v) => n + times(v), 0) === 1 });
+    };
+    for (const r of p.sets) {
+      const b = r.op === "set" ? stepOf(r.a[2]) : null;
+      if (b && b.g.op === "get" && w.place(b.g) === w.place(r)) note(r, b.g, r.a[2], b.by, w.place(r));
+    }
+    for (const s of p.stores) {
+      const b = s.where === "var" ? stepOf(s.v) : null;
+      if (b && b.g === s.c && stepped(String(s.c.x))) note(s.c, s.c, s.v, b.by, q2(String(s.c.x)));
+    }
+    return out;
+  };
+  const inOrder = (stores, st) => {
+    const left = [...stores], out = [];
+    while (left.length) {
+      const i = left.findIndex((s) => s.where !== "var" || !left.some((o) => o !== s && [o.v, o.key, o.c].some((v) => readsCell(v, s.c, m, st))));
+      out.push(...left.splice(i < 0 ? 0 : i, 1));
+    }
+    return out;
+  };
+  const bare2 = (r, f) => {
+    const n = named.get(r.id);
+    named.delete(r.id);
+    try {
+      return f();
+    } finally {
+      if (n) named.set(r.id, n);
+    }
+  };
+  const changer = (x, g) => {
+    const w = pen(x), i = w.at.get(g);
+    return x.ops.find((r) => (r.op === "set" || r.op === "delete") && w.at.get(r) > i && !isFresh(r, c, w.p.sh.st) && (w.place(r) === w.place(g) || !(isPrim(r.a[1]) && isPrim(g.a[1])) && w.txt(r.a[0]) === w.txt(g.a[0])));
+  };
+  const after1 = /* @__PURE__ */ new Map();
+  const wayOf = (x) => {
+    const p = plan(x), w = pen(x), uses = usage(x), bumps = bumpOf(x), parts2 = [], late2 = [], made = /* @__PURE__ */ new Set(), ends = /* @__PURE__ */ new Map(), forget = () => {
+      w.added.clear();
+      w.gone.clear();
+      w.bumped.clear();
+    };
+    forget();
+    for (const [id2, rs] of extras(x)) w.added.set(id2, rs);
+    const asked2 = /* @__PURE__ */ new Set();
+    for (const k of x.leaf.conds) reach$1(k.c, m, p.sh.st, /* @__PURE__ */ new Set(), (r) => {
+      if (acts(r)) asked2.add(r);
+    });
+    for (const [, b] of bumps) if (b.inline) {
+      w.bumped.set(b.old, b.place + b.by);
+      w.bumped.set(b.neu, b.by + b.place);
+    }
+    for (const r of x.ops) {
+      const at2 = w.at.get(r), name = named.get(r.id), first = madeBy(r, c, p.sh.st);
+      const call = (y) => {
+        const n = named.get(y.id);
+        if (!made.has(y)) parts2.push({ k: n, head: n, v: bare2(y, () => y.op === "call" || y.op === "vmcall" || y.op === "new" ? w.call(y) : w.txt(y)), at: at2 });
+        made.add(y);
+      };
+      if (first && named.has(first.id)) call(first);
+      if (name) {
+        call(r);
+        continue;
+      }
+      if (!acts(r)) continue;
+      if (r.op === "set") {
+        if (r.a[0] instanceof Res && r.a[0].a[0] instanceof Ref && w.added.get(r.a[0].a[0].id)?.includes(r)) continue;
+        const b = bumps.get(r), to2 = w.place(r);
+        if (b) {
+          if (!b.inline) parts2.push({ k: "bump " + to2, head: to2 + b.by, v: null, at: at2 });
+          continue;
+        }
+        parts2.push({ k: "set " + to2, head: to2, v: w.txt(r.a[2]), at: at2 });
+      } else if (r.op === "setglob") parts2.push({ k: "set " + r.x, head: r.x, v: w.txt(r.a[0]), at: at2 });
+      else if (uses.has(r.id)) continue;
+      else if (isPure(r) || quiet2(r) && asked2.has(r)) continue;
+      else parts2.push({ k: r.op, head: r.op === "delete" ? w.txt(r) : w.call(r), v: null, at: at2 });
+    }
+    for (const s of inOrder(p.stores, p.sh.st)) {
+      const name = String(s.c.x);
+      if (s.where === "len") {
+        const l = m.linear(s.v), arr = q2(name.replace(/\.length$/, ""));
+        if (s.c === c.stack?.ptr) parts2.push({ k: "back", head: "栈退回到 " + w.txt(s.v), v: null });
+        else if (l && l.base === s.c && l.off < 0) {
+          const arrName = name.slice(0, -7), gives = p.stores.some((o) => o !== s && o.where === "var" && o.c.x === arrName);
+          if (gives) parts2.push({ k: "len " + name, head: arr + " 弹掉 " + -l.off + " 个", v: null });
+          else late2.push(arr + " 弹掉 " + -l.off + " 个");
+        } else parts2.push({ k: "len " + name, head: q2(name), v: w.txt(s.v) });
+        continue;
+      }
+      const b = s.where === "var" ? bumps.get(s.c) : void 0;
+      if (b) {
+        if (!b.inline) {
+          parts2.push({ k: "var " + name, head: q2(name) + b.by, v: null });
+          w.gone.add(name);
+        }
+        continue;
+      }
+      const at2 = s.where === "reg" ? m.linear(s.key) : null;
+      if (at2 && at2.base.x === name + ".length" && at2.off === (ends.get(name) ?? 0)) {
+        ends.set(name, at2.off + 1);
+        parts2.push({ k: "push " + name, head: q2(name) + ".push(" + w.txt(s.v) + ")", v: null });
+        w.gone.add(name + ".length");
+        continue;
+      }
+      const head = s.where === "var" ? q2(name) : q2(name) + (typeof s.key === "string" && NAME.test(s.key) ? "." + s.key : "[" + w.txt(s.key) + "]"), v = w.txt(s.v);
+      if (v === head) continue;
+      parts2.push({ k: s.where + " " + head, head, v });
+      w.gone.add(head.replace(/[\u0001-\u0003]/g, ""));
+    }
+    const pushed = x.leaf.end === "loop" ? p.sh.pushed.map((v) => w.txt(v)) : [], value = x.leaf.end === "loop" ? null : w.txt(x.leaf.v), to = x.leaf.end === "loop" && leaps(x) ? w.sum(c.probe.now(x.leaf.st, c.pc)) : null;
+    after1.set(x, new Set(w.gone));
+    forget();
+    return { end: x.leaf.end, to, pops: p.sh.pops, pushed, copies: pushed.length > 0 && !p.sh.pops && p.sh.pushed.every((v) => v instanceof Res && v.op === "elem" && v.a[0] === c.stack?.arr), parts: parts2, late: late2, value, n: 1 };
+  };
+  const getsIn = (r, w) => {
+    const o = [], saw = /* @__PURE__ */ new Set(), go = (y) => {
+      if (!(y instanceof Res) || named.has(y.id) || saw.has(y)) return;
+      saw.add(y);
+      if (y.op === "get" && w.at.has(y)) o.push(y);
+      y.a.forEach(go);
+    };
+    go(r);
+    return o;
+  };
+  const condOf = (r, w) => {
+    let flip = false, at2 = 1e9;
+    while (r.op === "un" && r.x === "!" && r.a[0] instanceof Res) {
+      r = r.a[0];
+      flip = !flip;
+    }
+    const g = sext ? signCond(r) : null;
+    if (g) {
+      const u = opnd(g.w);
+      return { c: { t: u + " < 0", not: u + " >= 0", bool: true, word: true }, flip: flip === g.yes };
+    }
+    if (r.op === "bin" && FLIP$1[r.x] && r.a.includes(0)) {
+      const z = r.a.find((y) => y instanceof Res && !!m.words(y)?.size);
+      if (z) {
+        if (r.x[0] === "=") flip = !flip;
+        r = z;
+      }
+    }
+    for (const y of getsIn(r, w)) at2 = Math.min(at2, w.at.get(y));
+    const same2 = r.op === "bin" ? FLIP$1[r.x] : void 0, t0 = w.txt(r), bool = r.op === "bin" && COMPARE$3.has(r.x) || r.op === "in" || r.op === "delete" || r.op === "call" && r.a[0] instanceof Res && r.a[0].op === "builtin" && /\.(?:is\w+|has\w*)$/.test(r.a[0].x);
+    return { c: { t: t0, not: same2 ? w.txt(m.res("bin", r.a, same2)) : "!" + tight$1(t0), bool, word: !!m.words(r)?.size, at: at2 }, flip };
+  };
+  const movedIn = (k, x) => {
+    const w = pen(x), t0 = condOf(k, w).c.t;
+    const read2 = getsIn(k, w).some((y) => changer(x, y));
+    for (const g of after1.get(x) ?? []) w.gone.add(g);
+    const t1 = condOf(k, w).c.t;
+    w.gone.clear();
+    return read2 || t0 !== t1;
+  };
+  const strays = [];
+  const grow = (xs, d) => {
+    const first = xs.find((y2) => y2.ks.length > d);
+    if (xs.length === 1 || !first) {
+      const ws = xs.map((y2) => wayOf(y2.x));
+      strays.push(...ws.slice(1).filter((y2) => !sameWay(y2, ws[0])));
+      return { w: ws[0] };
+    }
+    const k = first.ks[d].c, side2 = (yes2) => xs.filter((y2) => y2.ks[d]?.c === k && y2.ks[d].yes === yes2), yes = side2(true), no = side2(false);
+    strays.push(...xs.filter((y2) => y2.ks[d]?.c !== k).map((y2) => wayOf(y2.x)));
+    if (!yes.length || !no.length) return grow([...yes, ...no], d + 1);
+    const y = grow(yes, d + 1), n = grow(no, d + 1), { c: cond, flip } = condOf(k, pen(yes[0].x));
+    cond.moved = [yes[0].x, no[0].x].some((z) => movedIn(k, z));
+    return flip ? { c: cond, y: n, n: y } : { c: cond, y, n };
+  };
+  const prepare = (xs, mine = xs) => {
+    nums.clear();
+    units.clear();
+    folds.clear();
+    signs.clear();
+    if (sext) {
+      for (const x of xs) for (const k of x.leaf.conds) {
+        const g = signCond(k.c);
+        if (g) folds.add(g.w.id + "|" + g.size);
+      }
+      nums.clear();
+    }
+    const reads = xs.map((x) => {
+      const { st } = plan(x).sh, vis = /* @__PURE__ */ new Set(), how2 = { plain: /* @__PURE__ */ new Set(), signed: /* @__PURE__ */ new Set() }, above = /* @__PURE__ */ new Set();
+      extra = extras(x);
+      for (const { v } of told2(x)) count2(v, st, vis, how2);
+      for (const k of x.leaf.conds) if (!k.loop) {
+        const g = sext ? signCond(k.c) : null;
+        if (!g) count2(k.c, st, vis, how2);
+        else if (k.yes !== g.yes) above.add(unitOf(g.w).k);
+      }
+      return { how: how2, above };
+    });
+    if (sext && reads.some(({ how: how2, above }) => [...how2.plain].some((k) => signs.has(k) && (how2.signed.has(k) || !above.has(k))))) {
+      sext = false;
+      prepare(xs, mine);
+      return;
+    }
+    order = [...units].sort((a, b) => a[1] - b[1]).map(([k]) => k);
+    low = Math.min(1, ...mine.map((x) => plan(x).sh.low));
+    pens.clear();
+    named.clear();
+    allUses.clear();
+    const need = /* @__PURE__ */ new Map(), objects = /* @__PURE__ */ new Map(), values = /* @__PURE__ */ new Map();
+    for (const x of mine) {
+      const uses = usage(x), at2 = new Map(x.ops.map((r, i) => [r.id, i])), p = plan(x);
+      const own2 = x.ops.filter((r) => acts(r) && !isPure(r) && (!uses.has(r.id) || r.op === "set" || r.op === "setglob"));
+      const inline = new Set([...bumpOf(x).values()].filter((b) => b.inline).map((b) => b.old.id));
+      for (const [id2, where] of uses) {
+        const r = x.ops.find((y) => y.id === id2), i = at2.get(id2);
+        if (r?.op === "get") {
+          const by = inline.has(id2) ? void 0 : changer(x, r);
+          if (by && i !== void 0 && where.some((y) => y > at2.get(by.id))) values.set(id2, Math.min(i, values.get(id2) ?? i));
+          continue;
+        }
+        if (!r || i === void 0 || isPure(r) || r.op === "set" || r.op === "setglob") continue;
+        const holds = (o) => o.a.some((y) => {
+          let hit = false;
+          reach$1(y, m, p.sh.st, /* @__PURE__ */ new Set(), (z) => {
+            if (z === r) hit = true;
+          });
+          return hit;
+        });
+        if (where.length > 1 || own2.some((o) => at2.get(o.id) > i && at2.get(o.id) < where[0] && !holds(o))) need.set(id2, Math.min(i, need.get(id2) ?? i));
+      }
+      if (!alone) {
+        const asked2 = /* @__PURE__ */ new Set();
+        for (const k of x.leaf.conds) if (!k.loop) reach$1(k.c, m, p.sh.st, /* @__PURE__ */ new Set(), (v) => {
+          if (acts(v) && !isPure(v) && at2.has(v.id) && (!quiet2(v) || own2.some((o) => at2.get(o.id) > at2.get(v.id)))) asked2.add(v.id);
+        });
+        const last = Math.max(-1, ...[...asked2].map((id2) => at2.get(id2)));
+        for (const id2 of asked2) need.set(id2, at2.get(id2));
+        for (const id2 of uses.keys()) {
+          const r = x.ops.find((y) => y.id === id2);
+          if (r && acts(r) && !asked2.has(id2) && !isPure(r) && r.op !== "set" && r.op !== "setglob" && at2.get(id2) < last) need.set(id2, at2.get(id2));
+        }
+      }
+      const line2 = [], saw = /* @__PURE__ */ new Set(), more2 = extras(x), visit2 = (v, top2) => {
+        if (isPrim(v) || saw.has(v)) return;
+        saw.add(v);
+        if (v instanceof Res && need.has(v.id)) return;
+        for (const y of kids2(v, p.sh.st)) visit2(y, false);
+        if (v instanceof Ref) for (const r of more2.get(v.id) ?? []) {
+          visit2(r.a[1], false);
+          visit2(r.a[2], false);
+        }
+        if (v instanceof Res && !top2 && at2.has(v.id) && acts(v) && !isPure(v)) line2.push(v.id);
+      };
+      for (const r of own2) visit2(r, true);
+      for (const y of inOrder(p.stores, p.sh.st)) {
+        visit2(y.key, false);
+        visit2(y.v, false);
+      }
+      if (x.leaf.end === "loop") {
+        visit2(c.probe.now(x.leaf.st, c.pc), false);
+        for (const y of p.sh.pushed) visit2(y, false);
+      } else visit2(x.leaf.v, false);
+      if (line2.some((id2, i) => i > 0 && at2.get(id2) < at2.get(line2[i - 1]))) for (const id2 of line2) need.set(id2, at2.get(id2));
+      for (const r of p.sets) {
+        const o = madeBy(r, c, p.sh.st), i = o ? at2.get(o.id) : void 0;
+        if (o && i !== void 0) objects.set(o.id, Math.min(i, objects.get(o.id) ?? i));
+      }
+    }
+    for (const [list2, word] of [[need, "结果"], [objects, "新对象"], [values, "值"]]) {
+      const ids = [...list2].sort((a, b) => a[1] - b[1]).map(([id2]) => id2);
+      ids.forEach((id2, i) => named.set(id2, word + (ids.length > 1 ? i + 1 : "")));
+    }
+  };
+  const turned = /* @__PURE__ */ new Map();
+  let elsewhere2 = false;
+  let blank = open;
+  prepare(list);
+  if (thrown) {
+    const p = plan(thrown), v = thrown.leaf.end === "throw" ? pen(thrown).txt(thrown.leaf.v) : low <= 0 ? letter(0) : "…";
+    return { text: "抛出 " + v, popsAs: null, pushesAs: null, reads: p ? units.size : 0 };
+  }
+  if (looped) {
+    const groups = /* @__PURE__ */ new Map();
+    for (const x of list) {
+      const at2 = x.leaf.conds.findIndex((k2) => k2.loop), k = (at2 < 0 ? x.leaf.conds : x.leaf.conds.slice(0, at2)).map((y) => (y.yes ? "+" : "-") + y.c.id).join();
+      groups.set(k, [...groups.get(k) ?? [], x]);
+    }
+    list = [...groups.values()].flatMap((g) => {
+      if (g.length < 2 || !g.some((x) => x.leaf.conds.some((k) => k.loop))) return g;
+      const first = wayOf(g[0]);
+      if (g.every((x) => sameWay(first, wayOf(x)))) return [g[0]];
+      const again = g.some((x) => x.leaf.end === "ret") || g.every((x) => x.leaf.conds.every((k) => !k.loop || $isDoWhileStatement(k.loop)));
+      const once = g.filter((x) => turns(x).every((n) => n <= 1)), count22 = (x) => turns(x).filter((n) => n).length, most = again ? Math.min(...once.map(count22)) : Math.max(...once.map(count22));
+      const some22 = once.length ? once.filter((x) => count22(x) === most) : g;
+      const goes = (x) => {
+        const w = wayOf(x);
+        return w.end + " " + (w.to ?? "").replace(/\d+/g, "#");
+      }, told22 = new Set(some22.map(goes));
+      if (g.some((x) => !told22.has(goes(x)))) elsewhere2 = true;
+      for (const x of some22) if (x.leaf.conds.some((k) => k.loop)) turned.set(x, again ? "里面的循环只按一遍写" : "里面的循环按转 1 圈写");
+      return some22;
+    });
+    prepare(list);
+    blank = false;
+  }
+  const build2 = () => {
+    strays.length = 0;
+    const sides = /* @__PURE__ */ new Map();
+    for (const x of list) for (const k of x.leaf.conds) sides.set(k.c.id, (sides.get(k.c.id) ?? 0) | (k.yes ? 1 : 2));
+    return prune$1(grow(list.map((x) => ({ x, ks: x.leaf.conds.filter((k) => !k.loop && sides.get(k.c.id) === 3) })), 0));
+  };
+  const tree = build2();
+  const ways = leavesOf$1(tree), different = [...ways, ...strays].filter((w, i, l) => l.findIndex((y) => sameWay(y, w)) === i);
+  const moves = (x) => picked(x).length > 0 || plan(x).sh.sampled;
+  let popsAs = null, pushesAs = null;
+  let about = null;
+  const vary = [main, ...list].find(moves);
+  const range2 = (xs) => {
+    const u = [...new Set(xs)].sort((a, b) => a - b);
+    return u.length < 2 ? null : u.length > 3 ? u[0] + "～" + u[u.length - 1] : u.join(" 或 ");
+  };
+  if (vary) {
+    const { sh } = plan(vary), words = [...picked(vary), ...sh.sampled ? operandsIn(c.probe.now(vary.leaf.st, c.stack.ptr), c) : []].flatMap((r) => unitOf(r) ? [r] : [...m.words(r) ?? []]);
+    const name = [...new Set(words.map((r) => {
+      const u = unitOf(r), i = u ? order.indexOf(u.k) : -1;
+      return i < 0 ? null : "n" + (i + 1);
+    }).filter((y) => !!y))];
+    const like = (x) => x.conds.map((k) => k.yes ? 1 : 0).join(""), again = picked(vary).length ? c.probe.again(vary.leaf, 3).filter((l) => l.end === vary.leaf.end).map((l) => spread(l, m)) : [];
+    const other = picked(vary).length ? again.find((l) => like(l) === like(vary.leaf)) ?? again[0] : vary.leaf, sh3 = other && shapeOf$1(other === vary.leaf ? vary : seenOf(other, c.probe, c.sel), c, 3);
+    const moved = !!sh3 && (sh3.pops !== sh.pops || sh3.pushes !== sh.pushes);
+    about = { of: name.length ? " " + name.join("、") + " = 2 " : "操作数是 2 ", moved };
+    const grows = (a, b, of) => {
+      if (b === void 0 || b === a) return null;
+      const k = b - a, rest = a - 2 * k;
+      if (b < a || name.length !== 1 || !list.every((x) => moves(x) || plan(x).sh.n === null || of(plan(x).sh) === k * plan(x).sh.n + rest)) return "不定";
+      return (k > 1 ? name[0] + " * " + k : name[0]) + (rest ? (rest > 0 ? " + " : " - ") + Math.abs(rest) : "");
+    };
+    popsAs = grows(sh.pops, sh3?.pops, (x) => x.pops);
+    pushesAs = grows(sh.pushes, sh3?.pushes, (x) => x.pushes);
+  }
+  popsAs ??= range2(ways.map((w) => w.pops));
+  pushesAs ??= range2(ways.map((w) => w.pushed.length));
+  const some2 = (n) => Array.from({ length: n }, (_, i) => letter(i + 1 - n)).join("、");
+  const stack = (w, short2 = false) => w.pushed.length ? [(w.copies ? "复制 " : "压入 ") + w.pushed.join("、")] : w.pops && (short2 || !(w.parts.length + w.late.length)) && w.to === null ? [ways.length === 1 && popsAs === "不定" ? "弹掉几个由操作数定" : "弹掉 " + (short2 && w.pops < 4 ? some2(w.pops) : (ways.length === 1 && popsAs ? popsAs : w.pops) + " 个")] : [];
+  const ending = (w) => w.end === "throw" ? ["抛出 " + w.value] : w.end === "ret" ? [w.value === "undefined" && (w.parts.length || ways.some((y) => y.end === "loop")) ? "退出循环" : "返回 " + w.value] : [];
+  const line = (w, short2 = false) => {
+    const xs = [...w.parts.map(cat), ...w.to !== null ? ["跳到 " + w.to] : [], ...w.end === "loop" ? [...stack(w, short2), ...w.late] : [...w.late, ...ending(w)]];
+    return xs.join(short2 ? "，" : "；") || (w.pops ? "弹掉 " + w.pops + " 个" : "什么也不做");
+  };
+  const then = (x) => (/^[\w$(\u0001"[{!~+-]/.test(x) ? " " : "") + x;
+  const jump = (k, yes) => after(k.word && !k.bool ? when(k, yes) : after(k.t, yes ? "为真" : "为假"), "就跳到 ");
+  const before = (p, ks2) => ks2.every((k) => p.at === void 0 ? !k.t.replace(/[\u0001-\u0003]/g, "").includes(p.k.replace(/[\u0001-\u0003]/g, "").replace(/^\w+ /, "").replace(/\.length$|\[.*$/s, "")) : p.v === null && !p.k.startsWith("bump") ? p.at < (k.at ?? 1e9) || (k.at ?? 1e9) === 1e9 : p.at < (k.at ?? 1e9) || !k.t.includes(p.head));
+  const shared2 = (ws, ks2) => {
+    let n = 0;
+    while (ws.every((w) => w.parts.length > n && cat(w.parts[n]) === cat(ws[0].parts[n])) && before(ws[0].parts[n], ks2)) n++;
+    return n;
+  };
+  const drop2 = (x, n) => "w" in x ? { w: { ...x.w, parts: x.w.parts.slice(n) } } : { c: x.c, y: drop2(x.y, n), n: drop2(x.n, n) };
+  const late = (k, x) => (k.at ?? 1e9) < 1e9 && leavesOf$1(x).some((w) => w.parts.some((p) => p.at !== void 0 && p.at < k.at));
+  const nest = (x) => {
+    if ("w" in x) return "否则" + then(line(x.w, true));
+    const { c: k, y, n } = x;
+    if (late(k, x) || !("w" in y || "w" in n)) return "";
+    const [yes, one, rest] = "w" in y ? [true, y.w, n] : [false, n.w, y], more2 = nest(rest);
+    return more2 && at(when(k, yes)) + then(line(one, true)) + "；" + more2;
+  };
+  const say = (x) => {
+    if ("w" in x) return line(x.w);
+    const last = leavesOf$1(x).map((w) => w.late.join("；"));
+    if (last[0] && leavesOf$1(x).every((w) => w.end === "loop") && last.every((y2) => y2 === last[0])) {
+      const off = (y2) => "w" in y2 ? { w: { ...y2.w, late: [] } } : { c: y2.c, y: off(y2.y), n: off(y2.n) };
+      return say(off(x)) + "；" + last[0];
+    }
+    const all = leavesOf$1(x), first = shared2(all, condsOf(x)), head = all[0].parts.slice(0, first).map(cat);
+    if (!first) {
+      let n1 = 0;
+      while (all.every((w) => w.end === "loop" && !w.pushed.length && w.parts.length > n1 && cat(w.parts[w.parts.length - 1 - n1]) === cat(all[0].parts[all[0].parts.length - 1 - n1]))) n1++;
+      if (n1) {
+        const off = (z) => "w" in z ? { w: { ...z.w, parts: z.w.parts.slice(0, z.w.parts.length - n1) } } : { c: z.c, y: off(z.y), n: off(z.n) };
+        return [say(off(x)), ...all[0].parts.slice(all[0].parts.length - n1).map(cat)].join("；");
+      }
+    }
+    const { c: k, y, n } = first ? drop2(x, first) : x;
+    if (late(k, { c: k, y, n })) return "";
+    if (!("w" in y) || !("w" in n)) {
+      const l = nest({ c: k, y, n });
+      return l && [...head, l].join("；");
+    }
+    const loops = y.w.end === "loop" && n.w.end === "loop", go1 = loops && y.w.to !== null && y.w.to === n.w.to, even = loops && y.w.pops === n.w.pops && y.w.pushed.join() === n.w.pushed.join();
+    const less = (w) => ({ ...w, ...go1 ? { to: null } : {}, ...even ? { pops: 0, pushed: [] } : {} }), a = less(y.w), b = less(n.w);
+    const tail = [...go1 ? ["跳到 " + y.w.to] : [], ...even && y.w.pushed.length ? stack(y.w) : []];
+    const jumps = loops && a.to === null !== (b.to === null), go = a.to !== null ? a : b, stay = go === a ? b : a;
+    if (jumps && !a.parts.length && !b.parts.length && !a.late.length && !b.late.length && even) return [...head, jump(k, go === a) + go.to, ...tail].join("；");
+    if (jumps) {
+      const kept2 = stay.pops > go.pops && !go.pushed.length ? after(Array.from({ length: stay.pops - go.pops }, (_, i) => letter(i + 1 - stay.pops)).join("、"), "留着") : "", gone = go.pops && go.pops !== stay.pops && !go.pushed.length ? "弹掉 " + some2(go.pops) : "";
+      const rest = [...go.parts.map(cat), ...go.pushed.length ? stack(go) : [kept2 || gone].filter((z) => z), ...go.late];
+      return [...head, jump(k, go === a) + go.to + rest.map((z) => "，" + z).join("") + "；否则" + then(line(stay, true)), ...tail].join("；");
+    }
+    const push = a.pushed.length ? a : b, none = push === a ? b : a, only2 = push.pushed.length === 1 ? none.parts.findIndex((p) => p.v === null && p.head === push.pushed[0]) : -1, others = none.parts.filter((_, i) => i !== only2);
+    if (others.every((p) => before(p, [k])) && push.parts.map(cat).join() === others.map(cat).join() && a.late.join() === b.late.join() && a.end === b.end && a.to === b.to && a.pops === b.pops && push.pushed.length && !none.pushed.length && !(only2 >= 0 && [...named.values()].some((z) => z.startsWith("结果")))) return [...head, ...others.map(cat), ...only2 >= 0 ? ["结果 = " + push.pushed[0], "压入 结果"] : stack(push)].join("；") + "（" + at(when(k, none === a)) + "不压）" + [...tail, ...a.late].map((z) => "；" + z).join("");
+    const idle2 = (w) => w.end === "loop" && !w.parts.length && !w.late.length && w.to === null && !w.pushed.length && !w.pops;
+    if (idle2(a) !== idle2(b)) {
+      const busy = idle2(a) ? b : a, l = line(busy, true);
+      return [...head, l === "退出循环" ? after(when(k, busy === a), "就退出循环") : at(when(k, busy === a)) + then(l), ...tail].join("；");
+    }
+    return [...head, at(when(k, true)) + then(line(a, true)) + "；否则" + then(line(b, true)), ...tail].join("；");
+  };
+  let text2 = "", shown2 = list, more = "";
+  const ks = condsOf(tree);
+  if (ways.length <= 3 && !strays.length && ks.every((k) => k.t.length <= 60 && !k.t.includes("…"))) {
+    text2 = say(tree);
+    for (const [, x] of named) {
+      const i = text2.indexOf(x), j = text2.indexOf(x + " = ");
+      if (i >= 0 && j !== i) text2 = "";
+    }
+  }
+  if (!text2 || opText(text2).length > MAX_TEXT$1 && ways.length > 1) {
+    const mine = wayOf(main), rest = different.filter((w) => !sameWay(w, mine)).length;
+    shown2 = [main];
+    alone = true;
+    prepare(list, shown2);
+    text2 = line(wayOf(main));
+    if (rest) more = "还有 " + rest + " 种情况没有写";
+  }
+  notes.push(...new Set(shown2.map((x) => turned.get(x)).filter((x) => !!x)));
+  const top = low < 1 ? letter(0) : "", seen1 = opText(text2).replace(/"(?:[^"\\]|\\.)*"/g, " ");
+  if (top > "a" && shown2.every((x) => plan(x).sh.pops < 1 - low) && !new RegExp("(?<![\\w$.\\u4e00-\\u9fff] ?)" + top + "(?![\\w$:])").test(seen1)) notes.push("栈顶是 " + top);
+  for (const [, x] of named) {
+    const i = text2.indexOf(x + " = ");
+    if (i >= 0 && text2.indexOf(x) === i && text2.indexOf(x, i + x.length) < 0) text2 = text2.slice(0, i) + text2.slice(i + x.length + 3);
+  }
+  const fields = [...units.keys()].flatMap((k) => {
+    const x = /^(?:(\d+)s|p)(-?\d+)(?:\+(\d+))?$/.exec(k);
+    return x ? [{ k, on: x[1] ?? "", at: Number(x[2]), n: Number(x[3] ?? 1) }] : [];
+  });
+  for (const on of new Set(fields.map((x) => x.on))) {
+    let next = on ? 0 : c.lo + c.cell;
+    for (const x of fields.filter((y) => y.on === on).sort((a, b) => a.at - b.at)) {
+      if (x.at > next) notes.push("n" + (order.indexOf(x.k) + 1) + (on ? " 在操作数那条流的第 " + (x.at + 1) + " 格" : " 在操作码后面第 " + (x.at - c.lo - c.cell + 1) + " 格"));
+      next = Math.max(next, x.at + x.n);
+    }
+  }
+  const how = [...signs].filter(([k]) => units.has(k)).map(([k, y]) => ({ n: order.indexOf(k) + 1, y })).sort((x, y) => x.n - y.n);
+  for (const y of new Set(how.map((x) => x.y))) notes.push(after(how.filter((x) => x.y === y).map((x) => "n" + x.n).join("、"), y));
+  if (about && shown2.some(moves) && !(about.moved && ways.length === 1 && (text2 === "弹掉 " + popsAs + " 个" || text2 === "弹掉几个由操作数定"))) notes.push("按" + about.of + "写" + (about.moved ? "，个数随它变" : ""));
+  if (loose) notes.push("只按数字算");
+  if (more) notes.push(more);
+  else if (elsewhere2) notes.push("还有别的情况没有写");
+  if (blank) notes.push("还有推不出来的情况");
+  if (enters) notes.push("虚拟机里的函数在同一个循环里接着执行");
+  return { text: text2 + notes.map((x) => "（" + x + "）").join(""), popsAs, pushesAs, reads: units.size };
+}
+function opOf(group, labels, c) {
+  const { m } = c;
+  const node2 = group[0].leaf.node;
+  const good = group.filter((s2) => s2.leaf.end !== "deep" && s2.leaf.end !== "fail");
+  const base2 = { labels, node: node2, width: null, pops: 0, pushes: 0, varies: false, kind: "other", detail: "", text: "", popsAs: null, pushesAs: null, reads: 0, operands: 0, understood: false, why: "", stackOp: false, regOp: false, jump: false, toOperand: false, onValue: false, calc: null, callsValue: false, leaves: group.map((s2) => s2.leaf) };
+  const cut2 = group.find((s2) => s2.leaf.cut);
+  if (cut2 || !good.length) {
+    base2.why = (cut2 ?? group[0]).leaf.why || "没有走到头";
+    return base2;
+  }
+  const hint = hintsOf(node2);
+  const inner = (s2) => c.program.op === "cell" && c.probe.now(s2.leaf.st, c.program) !== c.program;
+  let use = good.filter((s2) => !inner(s2));
+  const enters = use.length < good.length && use.some((s2) => s2.ops.some((r) => r.op === "call" && !internalCall(r, c)));
+  if (!use.length) use = good;
+  const plain2 = use.filter((s2) => !isCheck(s2, m));
+  if (plain2.length) use = plain2;
+  const step = (s2) => {
+    const l = m.linear(c.probe.now(s2.leaf.st, c.pc));
+    return l && l.base === c.pc ? l.off - c.lo : null;
+  };
+  const words = /* @__PURE__ */ new Set(), needs = /* @__PURE__ */ new Map();
+  let extra = 0;
+  for (const s2 of use) {
+    const other = /* @__PURE__ */ new Set();
+    let far = c.cell;
+    for (const r of s2.all) if (c.word(r)) {
+      const l = posOf(r, c);
+      if (!l) continue;
+      if (l.arr !== c.program || l.base !== c.pc) {
+        other.add(l.arr.id + "|" + l.base.id + "|" + l.off);
+        continue;
+      }
+      if (r.op === "part" && !m.words(c.sel)?.has(r)) {
+        other.add("i" + String(r.a[1]));
+        continue;
+      }
+      if (l.off >= c.lo + c.cell) {
+        words.add(l.off - c.lo);
+        far = Math.max(far, l.off - c.lo + 1);
+      }
+    }
+    extra = Math.max(extra, other.size);
+    needs.set(s2, far);
+  }
+  const returns = use.filter((s2) => s2.leaf.end === "ret" && hint.ret && programValue(s2.leaf.v, s2, c));
+  const loops = use.filter((s2) => s2.leaf.end === "loop");
+  const main = returns.length ? returns : loops.length ? loops : use;
+  const need = words.size ? Math.max(...words) + 1 : c.cell;
+  const steps = main.map(step).filter((x) => x !== null && x > 0), natural = main.filter((s2) => step(s2) !== null && (step(s2) === need || step(s2) === needs.get(s2))).map((s2) => step(s2));
+  base2.width = steps.includes(need) || !steps.length ? need : natural.length ? Math.min(...natural) : Math.min(...steps);
+  base2.operands = words.size + extra;
+  const leaps = (s2) => s2.leaf.end === "loop" && step(s2) !== base2.width && (step(s2) === null || step(s2) !== needs.get(s2) && step(s2) !== need), jumps = main.filter(leaps);
+  base2.jump = jumps.length > 0;
+  const plans = new Map(use.map((s2) => [s2, planOf(s2, c, false)]));
+  const weight = (s2) => {
+    const p2 = plans.get(s2);
+    return (jumps.includes(s2) ? -1e3 : 0) + 4 * (p2.sets.length + p2.calls.length + s2.ops.filter((r) => r.op === "new").length) + 2 * s2.writes.length + p2.sh.pushes - s2.leaf.conds.length * 1.5 - (s2.leaf.conds.some((k) => !k.yes) ? 0.5 : 0);
+  };
+  const s = [...main].sort((a, b) => weight(b) - weight(a))[0], p = planOf(s, c), { sh } = p, st = s.leaf.st, all = plans.get(s).stores;
+  base2.pops = sh.pops;
+  base2.pushes = sh.pushes;
+  base2.varies = sh.sampled || [...st.doms.values()].some((d) => d.pin);
+  base2.stackOp = !!c.stack && (sh.pops > 0 || sh.pushes > 0 || sh.peeks > 0);
+  const regs = p.stores.filter((x) => x.where === "reg"), others = p.stores.filter((x) => x.where === "var"), vars = all.filter((x) => x.where === "var"), local = (x) => c.locals.has(x);
+  base2.regOp = regs.some((x) => c.regs.has(x.c.x)) || vars.some((x) => local(x.c.x)) || s.all.some((r) => r.op === "elem" && r.a[0] instanceof Res && c.regs.has(nameOf$2(r.a[0], m, st))) || sh.pushed.some((v) => v instanceof Res && v.op === "cell" && local(v.x));
+  const constTable = (v) => v instanceof Res && v.op === "elem" && (c.consts.has(nameOf$2(v.a[0], m, st)) || v.a[0] instanceof Res && v.a[0].op === "table");
+  const kindOfValue = (v) => {
+    if (isPrim(v)) return ["push-const", "字面量"];
+    if (v instanceof Ref) {
+      const h = m.h(st, v);
+      return h.isArgs ? ["load", ""] : h.cls === "fn" ? ["closure", ""] : h.cls === "nat" || h.cls === "glob" ? ["load", ""] : ["alloc", ""];
+    }
+    if (!m.words(v)?.size && constTable(v.op === "num" || v.op === "un" && v.x === "+" ? v.a[0] : v)) return ["push-const", "常量表"];
+    if (v.op === "un" && v.x === "!" && v.a[0] instanceof Res && v.a[0].op === "bin" && COMPARE$3.has(v.a[0].x)) return ["compare", FLIP$1[v.a[0].x] ?? "!" + v.a[0].x];
+    if (m.words(v) && !(v.op === "bin" && COMPARE$3.has(v.x))) return ["push-const", "操作数"];
+    const o = plainOp(v);
+    if (o) return o.op.startsWith("un") ? ["unary", o.op.slice(2)] : ARITH$1.has(o.op) ? ["arith", o.op] : ["compare", o.op];
+    if (v.op === "bin") return ARITH$1.has(v.x) ? ["arith", v.x] : ["compare", v.x];
+    if (v.op === "in") return ["compare", "in"];
+    if (v.op === "un") return ["unary", v.x];
+    if (v.op === "num") return ["unary", "+"];
+    if (v.op === "get") return v.a[0] instanceof Res && v.a[0].op === "globalThis" ? ["load", "全局变量"] : ["get-prop", ""];
+    if (v.op === "call" || v.op === "vmcall") return ["call", ""];
+    if (v.op === "new") return ["new", ""];
+    if (v.op === "array" || v.op === "object" || v.op === "regex") return ["alloc", ""];
+    if (v.op === "closure") return ["closure", ""];
+    if (v.op === "elem") return c.stack && v.a[0] === c.stack.arr ? ["stack", ""] : ["load", ""];
+    if (v.op === "cell" || v.op === "glob" || v.op === "builtin" || v.op === "globalThis" || v.op === "arguments") return ["load", ""];
+    if (v.op === "delete") return ["unary", "delete"];
+    if (v.op === "typeofglob") return ["unary", "typeof"];
+    return ["other", ""];
+  };
+  const keepsAddress = (v) => {
+    const vis = /* @__PURE__ */ new Set();
+    const go = (x) => {
+      if (x instanceof Ref) {
+        const h = m.h(st, x);
+        return !vis.has(-x.id) && !!vis.add(-x.id) && !h.res && (h.cls === "arr" && !!h.list?.some(go) || h.cls === "obj" && [...h.props?.values() ?? []].some(go));
+      }
+      if (!(x instanceof Res) || vis.has(x.id) || c.word(x)) return false;
+      vis.add(x.id);
+      return x === c.pc || x.a.some(go);
+    };
+    return go(v);
+  };
+  if (base2.jump) {
+    base2.toOperand = jumps.some((x) => usesOperand(c.probe.now(x.leaf.st, c.pc), x, c));
+    base2.onValue = jumps.length < main.length && main.some((x) => x.leaf.conds.some((k) => programValue(k.c, x, c) && !m.words(k.c)?.size));
+  }
+  base2.callsValue = use.some((x) => x.ops.some((r) => callsValue(r, x, c)));
+  base2.calc = calcOf(sh.pushes ? sh.pushed[sh.pushes - 1] : (regs.find((x) => !isPrim(x.key)) ?? vars.find((x) => local(x.c.x)) ?? regs[0])?.v, s, c);
+  const sideOf = (x, id2) => x.leaf.conds.find((k) => k.c.id === id2)?.yes;
+  const shared2 = (x) => x.leaf.conds.some((k) => c.common.has(askKey(k.c, x.leaf, c)) && main.some((y) => sideOf(y, k.c.id) === !k.yes) && !main.some((y) => sideOf(y, k.c.id) === k.yes));
+  const paths = [...main, ...use.filter((x) => !main.includes(x) && !shared2(x))];
+  const quits = paths.filter((x) => x.leaf.end === "ret" && !main.includes(x));
+  const made = s.ops.some((r) => r.op === "new"), calls2 = p.calls.length > 0 || s.ops.some((r) => r.op === "vmcall"), copies = sh.pushes > 0 && sh.pushed.every((v) => v instanceof Res && v.op === "elem" && v.a[0] === c.stack?.arr);
+  const addr = [...others, ...regs].some((x) => keepsAddress(x.v)) || p.sets.some((r) => keepsAddress(r.a[2]));
+  const thrown = !!hint.thrown && !isNewError(hint.thrown);
+  let kind = base2.jump ? [jumps.length < main.length ? "cond-jump" : "jump", ""] : ["other", ""];
+  if (returns.length) kind = ["return", ""];
+  else if (thrown) kind = ["throw", ""];
+  else if (addr || hint.tried && use.some((x) => x.ops.some((r) => r.op === "vmcall"))) kind = ["try", ""];
+  else if (!base2.jump) {
+    if (!loops.length) kind = [s.leaf.end === "throw" ? "throw" : "return", ""];
+    else if (sh.pushes && !copies && kindOfValue(sh.pushed[sh.pushes - 1])[0] === "closure") kind = ["closure", ""];
+    else if (made) kind = ["new", ""];
+    else if (calls2) kind = ["call", ""];
+    else if (p.sets.some((r) => !isFresh(r, c, st)) || s.ops.some(defines)) kind = ["set-prop", ""];
+    else if (copies) kind = ["stack", ""];
+    else if (sh.pushes) kind = kindOfValue(sh.pushed[sh.pushes - 1]);
+    else if (regs.length || others.length) {
+      const k = kindOfValue((regs[0] ?? others[0]).v);
+      kind = k[0] === "stack" || k[0] === "load" || c.stack && k[0] !== "call" ? ["store", ""] : k;
+    } else if (p.stores.some((x) => x.where === "slot") || sh.pops > 0 && s.ops.some((r) => internalCall(r, c) && !isPure(r))) kind = ["store", ""];
+    else if (sh.pops || sh.back !== void 0 || p.stores.length) kind = ["stack", ""];
+    else if (quits.length && !s.ops.some((r) => r.op === "delete")) kind = ["try", ""];
+  }
+  if (kind[0] === "other" && !s.ops.some((r) => r.op === "delete") && !p.stores.length && !sh.pops) kind = ["nop", ""];
+  base2.kind = kind[0];
+  base2.detail = kind[1];
+  base2.understood = true;
+  const open = () => group.some((x) => (x.leaf.end === "deep" || x.leaf.end === "fail") && !inner(x) && x.leaf.conds.every((k) => k.loop || paths.some((y) => {
+    const side2 = sideOf(y, k.c.id);
+    return side2 === void 0 || side2 === k.yes;
+  })));
+  const out = thrown ? use.find((x) => x.leaf.end === "throw") ?? s : null;
+  if (out && out !== s) {
+    const o = planOf(out, c).sh;
+    base2.pops = o.pops;
+    base2.pushes = 0;
+  }
+  let row = null;
+  const say = () => {
+    if (row) return row;
+    try {
+      return row = c.probe.within(c.word, c.pc, () => {
+        for (const x of group) spread(x.leaf, m);
+        const r = describe$2(s, paths, open(), enters, out, leaps, c);
+        return hint.caught && base2.kind !== "try" ? { ...r, text: r.text + "（抛错时另外处理）" } : r;
+      });
+    } catch {
+      return row = { text: "说明写不出来", popsAs: null, pushesAs: null, reads: 0 };
+    }
+  };
+  for (const k of ["text", "popsAs", "pushesAs", "reads"]) Object.defineProperty(base2, k, { get: () => say()[k], enumerable: true, configurable: true });
+  return base2;
+}
+const MAX_STEPS$2 = 10;
 const idle = (f) => !f.calcs && !f.toOperand && !f.calls;
 function modelOf(probe, first, sure = true, dull = { yes: false }) {
   const m = probe.m;
@@ -71298,6 +72898,16 @@ function modelOf(probe, first, sure = true, dull = { yes: false }) {
   m.pcCell = pc;
   sel = probe.selector() ?? sel;
   probe.setSelector(sel);
+  const holds = (v, depth = 0) => v === sel || v instanceof Res && depth < 8 && v.a.some((x) => holds(x, depth + 1));
+  const first2 = (x) => {
+    const e = rawOf(x, arrs, m), l = e && m.linear(e.a[1]);
+    return !!l && e.a[0] === program && l.base === pc && l.off >= lo && l.off <= hi;
+  };
+  probe.chooses = (on) => {
+    if (holds(on)) return true;
+    const w = m.words(on);
+    return !!w?.size && [...w].every(first2);
+  };
   const middle = (l) => {
     const s = l.map(effects).sort((a, b) => a - b);
     return s[s.length >> 1] ?? 0;
@@ -71326,26 +72936,7 @@ function modelOf(probe, first, sure = true, dull = { yes: false }) {
 function derive(leaves2, { probe, sel, program, pc, lo, cell: cell2, arrs: first }) {
   const m = probe.m, arrs = new Set(first);
   m.isWord = (r) => rawOf(r, arrs, m) !== null;
-  const seen = leaves2.map((leaf) => {
-    const writes = [], changed = [], all = [], vis = /* @__PURE__ */ new Set();
-    for (const { cell: cell22, h } of m.exts(leaf.st)) {
-      const last = /* @__PURE__ */ new Map();
-      for (const [k, v] of h.map ?? []) last.set(isPrim(k) ? "p" + String(k) : "r" + k.id, { key: k, v });
-      for (const w of last.values()) if (!isPrim(w.key)) writes.push({ arr: cell22, ...w });
-    }
-    changed.push(...probe.changes(leaf.st));
-    const ops2 = leaf.st.ops().filter((r) => EFFECT.has(r.op));
-    for (const w of writes) {
-      reach$1(w.key, m, leaf.st, vis, (r) => all.push(r));
-      reach$1(w.v, m, leaf.st, vis, (r) => all.push(r));
-    }
-    for (const w of changed) reach$1(w.v, m, leaf.st, vis, (r) => all.push(r));
-    for (const r of ops2) reach$1(r, m, leaf.st, vis, (x) => all.push(x));
-    for (const c of leaf.conds) reach$1(c.c, m, leaf.st, vis, (r) => all.push(r));
-    reach$1(leaf.v, m, leaf.st, vis, (r) => all.push(r));
-    const d = leaf.st.doms.get(sel.id);
-    return { leaf, writes, changed, all, ops: ops2, own: /* @__PURE__ */ new Map(), open: !d?.is && !Number.isFinite(d?.hi ?? Infinity), kindOf: (r) => m.h(leaf.st, r).kind };
-  });
+  const seen = leaves2.map((leaf) => seenOf(leaf, probe, sel));
   const used = /* @__PURE__ */ new Set();
   for (const s of seen) {
     const st = s.leaf.st, vis = /* @__PURE__ */ new Set(), mark = (r) => {
@@ -71371,29 +72962,53 @@ function derive(leaves2, { probe, sel, program, pc, lo, cell: cell2, arrs: first
   for (const s of seen) s.changed = s.changed.filter((x) => {
     const keep = short2 || !x.own || used.has(x.c) || x.c === pc;
     if (!keep || !used.has(x.c) && x.c !== pc && mine(x.c)) temps.add(x.c.x);
+    if (!keep) s.dropped.push(x);
     return keep;
   });
   const stack = findStack(probe, seen, program, pc);
   const streams = findStreams(probe, seen, program, pc, stack);
   for (const x of streams) arrs.add(x.arr);
-  const ctx = { common: /* @__PURE__ */ new Set(), arrs, streams, probe, m, sel, program, pc, lo, cell: cell2, stack, consts: /* @__PURE__ */ new Set(), regs: /* @__PURE__ */ new Set(), locals: /* @__PURE__ */ new Set(), lists: listStacks(seen, m) };
+  const ctx = { common: /* @__PURE__ */ new Set(), arrs, streams, probe, m, sel, program, pc, lo, cell: cell2, stack, consts: /* @__PURE__ */ new Set(), regs: /* @__PURE__ */ new Set(), locals: /* @__PURE__ */ new Set(), lists: listStacks(seen, m), word: m.isWord, temps, usual: /* @__PURE__ */ new Set() };
   for (const s of seen) {
     for (const r of s.all) if (r.op === "elem" && r.a[0] instanceof Res && r.a[0] !== program && r.a[0] !== stack?.arr && (!blind || r.a[0].op === "table") && m.words(r.a[1])?.size) ctx.consts.add(nameOf$2(r.a[0], m, s.leaf.st));
     for (const w of s.writes) if (!isPrim(w.key) && m.words(w.key)?.size) ctx.regs.add(w.arr.x);
   }
   for (const r of ctx.regs) ctx.consts.delete(r);
+  ctx.consts.delete("arguments");
   const given = (v, depth = 0) => v instanceof Res && depth < 6 && (!!m.words(v)?.size || (v.op === "elem" || v.op === "get") && given(v.a[1], depth + 1));
   const scopes = new Set(ctx.regs);
   for (const s of seen) for (const w of s.writes) if (w.arr !== stack?.arr && !isPrim(w.key) && given(w.key)) scopes.add(w.arr.x);
+  const byOperand = (k, s) => {
+    let hit = false;
+    reach$1(k, m, s.leaf.st, /* @__PURE__ */ new Set(), (r) => {
+      if (m.isWord(r)) hit = true;
+    });
+    return hit && !programValue(k, s, ctx);
+  };
+  for (const s of seen) {
+    for (const r of s.ops) {
+      if (r.op !== "set" || isPrim(r.a[1]) || !byOperand(r.a[1], s)) continue;
+      let o = r.a[0], hit = false;
+      while (o instanceof Res && (o.op === "elem" || o.op === "get") && o.a[0] !== stack?.arr && (isPrim(o.a[1]) || byOperand(o.a[1], s))) {
+        if (!isPrim(o.a[1])) hit = true;
+        o = o.a[0];
+      }
+      if (hit && o instanceof Res && o.op === "cell") {
+        scopes.add(o.x);
+        ctx.consts.delete(o.x);
+      }
+    }
+    s.own.clear();
+  }
   const isPtr = (c) => c === pc || c === stack?.ptr;
   for (const s of seen) if (s.leaf.end === "loop") {
     for (const { c, v } of s.changed) if (!isPtr(c) && !ctx.locals.has(c.x) && programValue(v, s, ctx)) ctx.locals.add(c.x);
   }
   for (const s of seen) s.own.clear();
   const groups = /* @__PURE__ */ new Map();
-  const order = [];
+  const order = [], two2 = twoLevels(leaves2, ctx);
   for (const s of seen) {
-    const labels = labelsOf(s.leaf, ctx);
+    const labels = labelsOf(s.leaf, ctx, two2);
     if (!labels) continue;
     const key2 = labels.join(",");
     const g = groups.get(key2);
@@ -71405,10 +73020,13 @@ function derive(leaves2, { probe, sel, program, pc, lo, cell: cell2, arrs: first
     }
   }
   const asked2 = /* @__PURE__ */ new Map();
-  for (const k of order) for (const id2 of new Set(groups.get(k).flatMap((s) => s.leaf.conds.map((x) => x.c.id)))) asked2.set(id2, (asked2.get(id2) ?? 0) + 1);
+  for (const k of order) for (const id2 of new Set(groups.get(k).flatMap((s) => s.leaf.conds.map((x) => askKey(x.c, s.leaf, ctx))))) asked2.set(id2, (asked2.get(id2) ?? 0) + 1);
   for (const [id2, n] of asked2) if (n * 2 > order.length) ctx.common.add(id2);
+  const kept2 = /* @__PURE__ */ new Map();
+  for (const k of order) for (const x of new Set(groups.get(k).flatMap((s) => s.changed.map(storeKey)))) kept2.set(x, (kept2.get(x) ?? 0) + 1);
+  for (const [x, n] of kept2) if (n * 2 > order.length) ctx.usual.add(x);
   const ops = order.filter((k) => !unknownOpcode(groups.get(k))).map((k) => opOf(groups.get(k), groups.get(k)[0].labels, ctx)).filter((o) => !(o.kind === "nop" && o.leaves.every((l) => l.picks.length > 0 && l.picks[l.picks.length - 1].v === null)));
-  return { probe, sel, program, pc, cell: ctx.cell, stack, streams, ops, consts: [...ctx.consts], regs: [...ctx.regs], scopes: [...scopes], locals: [...ctx.locals], temps };
+  return { probe, sel, opcode: two2?.opcode ?? sel, program, pc, cell: ctx.cell, stack, streams, ops, consts: [...ctx.consts], regs: [...ctx.regs], scopes: [...scopes], locals: [...ctx.locals], temps };
 }
 function unknownOpcode(g) {
   const n = g[0].leaf.node;
@@ -71416,25 +73034,6 @@ function unknownOpcode(g) {
   if (body) return body.every((x) => $isBreakStatement(x) || $isContinueStatement(x) || $isEmptyStatement(x) || $isThrowStatement(x) && isNewError(x.argument));
   if (!n && (g[0].labels?.[0] === "default" || g.every((s) => s.leaf.picks.length > 0 && s.leaf.picks[s.leaf.picks.length - 1].v === null))) return true;
   return g.every((s) => s.open && s.leaf.end === "throw" && s.leaf.v instanceof Ref && /Error$/.test(g[0].kindOf(s.leaf.v)));
-}
-const EFFECT = /* @__PURE__ */ new Set(["call", "new", "set", "delete", "setglob", "vmcall", "get", "glob", "keysin", "closure", "in", "lookup", "array", "object"]);
-function nameOf$2(r, m, st) {
-  return r.op === "cell" ? r.x : show(m, st, r);
-}
-function linear(m, st, v) {
-  const l = m.linear(v);
-  if (l) return l;
-  if (!(v instanceof Res) || v.op !== "bin" || v.x !== "+" && v.x !== "-") return null;
-  const a = linear(m, st, v.a[0]);
-  if (a) {
-    const k = m.value(st, v.a[1]);
-    return k && typeof k.v === "number" ? { base: a.base, off: v.x === "+" ? a.off + k.v : a.off - k.v } : null;
-  }
-  if (v.x === "+") {
-    const b = linear(m, st, v.a[1]), k = m.value(st, v.a[0]);
-    return b && k && typeof k.v === "number" ? { base: b.base, off: b.off + k.v } : null;
-  }
-  return null;
 }
 const voter = (s) => s.leaf.node ?? s.leaf;
 function findStack(probe, seen, program, pc) {
@@ -71504,11 +73103,6 @@ function listStacks(seen, m) {
   }
   return new Set([...grow].filter(([k, n]) => n >= 2 && (shrink.get(k) ?? 0) >= 2).map(([k]) => k));
 }
-function onList(x, c) {
-  if (!c.lists.size || !(x instanceof Res) || x.op !== "cell") return false;
-  for (const k of c.lists) if (String(x.x).startsWith(k) && /^[.[]/.test(String(x.x).slice(k.length))) return true;
-  return false;
-}
 function findStreams(probe, seen, program, pc, stack) {
   const m = probe.m;
   const c = /* @__PURE__ */ new Map();
@@ -71530,27 +73124,39 @@ function findStreams(probe, seen, program, pc, stack) {
   for (const s of seen) for (const w of s.writes) for (const e of c.values()) if (e.arr === w.arr) e.wrote = true;
   return [...c.values()].filter((e) => !e.wrote && e.fwd.size >= 3 && e.fwd.size > e.back.size * 2).map((e) => ({ arr: e.arr, ptr: e.ptr }));
 }
-function programValue(v, s, c) {
-  if (isPrim(v)) return false;
-  const known2 = v instanceof Res ? s.own.get(v.id) : void 0;
-  if (known2 !== void 0) return known2;
-  let hit = false;
-  reach$1(v, c.m, s.leaf.st, /* @__PURE__ */ new Set(), (r) => {
-    if (hit) return;
-    if (r.op === "elem" && r.a[0] instanceof Res && r.a[0] !== c.program && !c.consts.has(nameOf$2(r.a[0], c.m, s.leaf.st))) hit = true;
-    if (r.op === "cell" && (c.locals.has(r.x) || onList(r, c))) hit = true;
-    if (r.op === "call" || r.op === "new" || r.op === "vmcall" || r.op === "get" && !(r.a[0] instanceof Res && r.a[0].op === "cell")) hit = true;
-  });
-  if (v instanceof Res) s.own.set(v.id, hit);
-  return hit;
-}
-function labelsOf(leaf, c) {
+function twoLevels(leaves2, c) {
   const { m } = c;
-  const sels = [.../* @__PURE__ */ new Set([c.sel, ...leaf.picks.map((p) => p.on)])].filter((r) => m.words(r)?.size && onlyFirst(r, c));
+  const sels = [.../* @__PURE__ */ new Set([c.sel, ...leaves2.flatMap((l) => l.picks.map((p) => p.on))])].filter((r) => m.words(r)?.size && onlyFirst(r, c));
+  if (sels.length < 2) return null;
+  const parts2 = (r) => {
+    const o = [];
+    const go = (x) => {
+      if (x instanceof Res && !o.includes(x)) {
+        o.push(x);
+        x.a.forEach(go);
+      }
+    };
+    go(r);
+    return o;
+  };
+  const size2 = m.words(sels[0]).size, all = sels.map(parts2), word = all[0].find((x) => m.words(x)?.size === size2 && all.every((y) => y.includes(x))) ?? [...m.words(c.sel)][0];
+  const at2 = (r, x) => m.value(only$1(word, x), r)?.v;
+  let mask = 0;
+  for (let b = 0; b < 31; b++) if ([0, 1, 2, 5, 21, 42, 63, 85, 170, 255, 1023, 4095].some((x) => sels.some((r) => at2(r, x) !== at2(r, x ^ 1 << b)))) mask |= 1 << b;
+  const few = mask > 0 && mask < 4096;
+  return { sels, word, mask: few ? mask : null, opcode: few ? m.res("bin", [word, mask], "&") : word };
+}
+function only$1(r, x) {
+  const st = new State();
+  st.doms = /* @__PURE__ */ new Map([[r.id, { lo: x, hi: x, not: null, is: { v: x } }]]);
+  return st;
+}
+function labelsOf(leaf, c, two2) {
+  const { m } = c;
+  const sels = two2?.sels ?? [.../* @__PURE__ */ new Set([c.sel, ...leaf.picks.map((p) => p.on)])].filter((r) => m.words(r)?.size && onlyFirst(r, c));
   const doms = sels.map((r) => leaf.st.doms.get(r.id)).filter((d) => d);
   if (!doms.length) return null;
-  const several = sels.length > 1;
-  if (!several) {
+  if (!two2) {
     const d = leaf.st.doms.get(c.sel.id) ?? doms[0];
     if (d.is) return [d.is.v];
     const out2 = [];
@@ -71563,27 +73169,14 @@ function labelsOf(leaf, c) {
     for (let x = Math.ceil(lo); x <= d.hi && out2.length < 64; x++) if (!d.not?.has(x)) out2.push(x);
     return out2.length ? out2 : null;
   }
-  const parts2 = (r) => {
-    const o = [];
-    const go = (x) => {
-      if (x instanceof Res && !o.includes(x)) {
-        o.push(x);
-        x.a.forEach(go);
-      }
-    };
-    go(r);
-    return o;
-  };
-  const shared2 = parts2(sels[0]).filter((x) => m.words(x)?.size === m.words(sels[0]).size && sels.every((y) => parts2(y).includes(x)));
-  const word = shared2[0] ?? [...m.words(c.sel)][0];
   const out = [];
-  const probeSt = leaf.st.clone().own();
-  for (let w = 0; w < 4096 && out.length < 16; w++) {
-    probeSt.doms = /* @__PURE__ */ new Map([[word.id, { lo: w, hi: w, not: null, is: { v: w } }]]);
+  for (let w = 0; w <= (two2.mask ?? 4095) && out.length < 64; w++) {
+    if (two2.mask !== null && (w & two2.mask) !== w) continue;
+    const st = only$1(two2.word, w);
     if (sels.every((r) => {
       const d = leaf.st.doms.get(r.id);
       if (!d) return true;
-      const v = m.value(probeSt, r);
+      const v = m.value(st, r);
       if (!v) return false;
       if (d.is) return d.is.v === v.v;
       return typeof v.v === "number" && v.v >= d.lo && v.v <= d.hi && !d.not?.has(v.v);
@@ -71597,486 +73190,6 @@ function onlyFirst(r, c) {
     if (!l || l.off < c.lo || l.off >= c.lo + c.cell) return false;
   }
   return true;
-}
-function posOf(w, c) {
-  const e = rawOf(w, c.arrs, c.m);
-  if (!e) return null;
-  const l = c.m.linear(e.a[1]);
-  return l ? { arr: e.a[0], ...l } : null;
-}
-function shapeOf$1(s, c) {
-  const st = s.leaf.st, k = c.stack;
-  if (!k) return { pops: 0, pushes: 0, pushed: [], names: /* @__PURE__ */ new Map(), peeks: 0, height: 0 };
-  const now = linear(c.m, st, c.probe.now(st, k.ptr));
-  const lost = !now || now.base !== k.ptr;
-  const height = lost ? 0 : now.off * k.dir;
-  const slot = (v) => {
-    const l = linear(c.m, st, v);
-    return l && l.base === k.ptr ? (l.off - k.top) * k.dir : null;
-  };
-  const wrote = /* @__PURE__ */ new Map();
-  for (const w of s.writes) if (w.arr === k.arr) {
-    const i = slot(w.key);
-    if (i !== null) wrote.set(i, w.v);
-  }
-  const read2 = /* @__PURE__ */ new Set();
-  for (const r of s.all) if (r.op === "elem" && r.a[0] === k.arr) {
-    const i = slot(r.a[1]);
-    if (i !== null && i <= 0) read2.add(i);
-  }
-  let keep = Math.min(height, 0);
-  for (const i of wrote.keys()) if (i <= height && i - 1 < keep) keep = i - 1;
-  const pops = 0 - keep, pushes = height - keep;
-  const pushed = [];
-  for (let i = keep + 1; i <= height; i++) pushed.push(wrote.has(i) ? wrote.get(i) : c.m.emit(st, "elem", [k.arr, c.m.shift(st, k.ptr, i * k.dir + k.top)], void 0, null, true));
-  const names2 = /* @__PURE__ */ new Map();
-  const deepest = Math.min(keep + 1, ...read2, 1);
-  let n = 0;
-  for (let i = deepest; i <= 0; i++) names2.set(i, String.fromCharCode(97 + Math.min(25, n++)));
-  if (lost) return { pops: 0, pushes: 0, pushed: [], names: names2, peeks: read2.size, height: 0, lost: true };
-  return { pops, pushes, pushed, names: names2, peeks: [...read2].filter((i) => i <= keep).length, height };
-}
-const PREC = { "**": 13, "*": 12, "/": 12, "%": 12, "+": 11, "-": 11, "<<": 10, ">>": 10, ">>>": 10, "<": 9, "<=": 9, ">": 9, ">=": 9, "in": 9, "instanceof": 9, "==": 8, "!=": 8, "===": 8, "!==": 8, "&": 7, "^": 6, "|": 5 };
-function writer(s, sh, c) {
-  const st = s.leaf.st, k = c.stack, m = c.m;
-  const partOf = (r) => r.op === "part" ? r.a[1] : r.op === "bin" ? partOf(r.a[0] instanceof Res && (r.a[0].op === "part" || r.a[0].op === "elem") ? r.a[0] : r.a[1]) : void 0;
-  const keyOf2 = (r) => {
-    const l = posOf(r, c);
-    if (!l) return null;
-    const p = partOf(r);
-    if (p !== void 0) return m.words(c.sel)?.has(r) ? null : { k: "i" + String(p), at: typeof p === "number" ? p : 1e3 + [...String(p)].reduce((a, x) => a * 31 + x.charCodeAt(0), 7) % 1e5 };
-    if (l.arr === c.program && l.base === c.pc) return l.off >= c.lo + c.cell ? { k: "p" + l.off, at: l.off } : null;
-    const i = c.streams.findIndex((x) => x.arr === l.arr && x.ptr === l.base);
-    return { k: i + "s" + l.off, at: 1e6 * (i + 1) + l.off };
-  };
-  const order = /* @__PURE__ */ new Map();
-  for (const r of s.all) if (m.isWord(r)) {
-    const k2 = keyOf2(r);
-    if (k2) order.set(k2.k, k2.at);
-  }
-  const words = [...order].sort((a, b) => a[1] - b[1]).map(([k2]) => k2);
-  const opnd = (r) => {
-    const k2 = keyOf2(r);
-    return k2 ? "n" + (words.indexOf(k2.k) + 1) : "n0";
-  };
-  const joined2 = (r) => {
-    const w = m.words(r);
-    if (!w || !w.size) return null;
-    if (m.isWord(r)) return opnd(r);
-    const ws = [...w].map((x) => ({ x, p: posOf(x, c) }));
-    if (ws.some((x) => !x.p || x.p.arr !== ws[0].p?.arr || x.x.op === "part")) return null;
-    ws.sort((x, y) => x.p.off - y.p.off);
-    const offs = ws.map((x) => x.p.off);
-    if (ws[0].p.arr === c.program && offs.every((x) => x < c.lo + c.cell)) {
-      let i = fields.indexOf(r.id);
-      if (i < 0) i = fields.push(r.id) - 1;
-      return "n" + (i + 1);
-    }
-    if (offs.length > 1 && offs.every((x, i) => !i || x === offs[i - 1] + 1) && !usesPc(r)) return opnd(ws[0].x);
-    return null;
-  };
-  const fields = [];
-  const pcIds = /* @__PURE__ */ new Map();
-  const usesPc = (v) => {
-    if (!(v instanceof Res)) return false;
-    let r = pcIds.get(v.id);
-    if (r === void 0) {
-      pcIds.set(v.id, false);
-      r = !m.isWord(v) && (v === c.pc || v.a.some(usesPc));
-      pcIds.set(v.id, r);
-    }
-    return r;
-  };
-  let left = 260;
-  const go = (v, prec = 0) => {
-    if (--left < 0) return "…";
-    if (isPrim(v)) return typeof v === "string" ? JSON.stringify(v) : Object.is(v, -0) ? "-0" : String(v);
-    if (v instanceof Ref) {
-      const h = m.h(st, v);
-      if (h.res) return go(h.res, prec);
-      if (h.cls === "arr" && h.len === void 0 && !c.probe.ses.held.has(v.id)) {
-        const n = m.lengthOf(h);
-        return n > 8 ? "[… " + n + " 项]" : "[" + m.itemsOf(h).map((x) => go(x)).join(", ") + "]";
-      }
-      if (h.cls === "obj") return h.kind ? "new " + h.kind + "(…)" : "{" + [...h.props ?? []].map(([p, x]) => p + ": " + go(x)).join(", ") + "}";
-      const held = c.probe.ses.held.get(v.id);
-      if (held && (h.cls === "fn" || h.cls === "arr")) return q$1(held);
-      if (h.cls === "fn") return "function";
-      if (h.cls === "nat") return h.nat;
-      if (h.cls === "glob") return "globalThis";
-      return "…";
-    }
-    const r = v;
-    const par = (p, x) => prec > p ? "(" + x + ")" : x;
-    const j = joined2(r);
-    if (j) return j;
-    switch (r.op) {
-      case "cell":
-        return r === c.pc ? "pc" : r.x === "this" ? "this" : q$1(r.x);
-      case "lin":
-        return par(11, go(r.a[0], 11) + (r.x < 0 ? " - " + -r.x : " + " + r.x));
-      case "elem": {
-        if (c.arrs.has(r.a[0])) return "字节码[" + go(r.a[1]) + "]";
-        if (k && r.a[0] === k.arr) {
-          const l = linear(m, st, r.a[1]);
-          if (l && l.base === k.ptr) {
-            const i = (l.off - k.top) * k.dir;
-            const nm = sh.names.get(i);
-            if (nm) return nm;
-            return "栈[" + i + "]";
-          }
-        }
-        return go(r.a[0], 20) + "[" + go(r.a[1]) + "]";
-      }
-      case "table": {
-        const k2 = c.probe.ses.tableName(r);
-        return k2 ? q$1(k2) : "常量表";
-      }
-      case "bin": {
-        const p = plainOp(r);
-        if (p) {
-          if (p.op.startsWith("un")) return par(14, p.op.slice(2) + go(p.args[0], 14));
-          const pr2 = PREC[p.op];
-          return par(pr2, go(p.args[0], pr2) + " " + p.op + " " + go(p.args[1], pr2 + 1));
-        }
-        const pr = PREC[r.x] ?? 1;
-        return par(pr, go(r.a[0], pr) + " " + r.x + " " + go(r.a[1], pr + 1));
-      }
-      case "in":
-        return par(9, go(r.a[0], 9) + " in " + go(r.a[1], 10));
-      case "un": {
-        const p = plainOp(r);
-        if (p && !p.op.startsWith("un")) {
-          const pr = PREC[p.op];
-          return par(pr, go(p.args[0], pr) + " " + p.op + " " + go(p.args[1], pr + 1));
-        }
-        return par(14, r.x + (r.x.length > 1 ? " " : "") + go(r.a[0], 14));
-      }
-      case "num":
-        return go(r.a[0], prec);
-      case "get":
-        return go(r.a[0], 20) + (typeof r.a[1] === "string" && /^[A-Za-z_$][\w$]*$/.test(r.a[1]) ? "." + r.a[1] : "[" + go(r.a[1]) + "]");
-      case "call":
-      case "vmcall": {
-        const f = r.op === "vmcall" ? q$1(r.x || "解释器") : go(r.a[0], 20), a = r.op === "vmcall" ? r.a.slice(1) : r.a.slice(2), self2 = r.op === "vmcall" ? void 0 : r.a[1];
-        if (r.a[0] instanceof Res && r.a[0].op === "get" && r.a[0].a[0] === self2) return f + "(" + a.map((x) => go(x)).join(", ") + ")";
-        if (self2 === void 0 || r.a[0] instanceof Res && r.a[0].op === "builtin") return f + "(" + a.map((x) => go(x)).join(", ") + ")";
-        return f + ".call(" + [self2, ...a].map((x) => go(x)).join(", ") + ")";
-      }
-      case "new":
-        return par(18, "new " + go(r.a[0], 19) + "(" + r.a.slice(1).map((x) => go(x)).join(", ") + ")");
-      case "array":
-        return "[" + r.a.map((x) => go(x)).join(", ") + "]";
-      case "object":
-        return "{" + r.x.keys.map((key2, i) => key2 + ": " + go(r.a[i])).join(", ") + "}";
-      case "closure":
-        return "function";
-      case "builtin":
-      case "glob":
-        return r.x;
-      case "globalThis":
-        return "globalThis";
-      case "typeofglob":
-        return "typeof " + r.x;
-      case "spread":
-        return "..." + go(r.a[0]);
-      case "keysin":
-        return go(r.a[0], 20) + " 的所有键";
-      case "lookup":
-        return "是不是虚拟机里的函数(" + go(r.a[0]) + ")";
-      case "delete":
-        return "delete " + go(r.a[0], 20) + "[" + go(r.a[1]) + "]";
-      case "set":
-        return go(r.a[0], 20) + (typeof r.a[1] === "string" && /^[A-Za-z_$][\w$]*$/.test(r.a[1]) ? "." + r.a[1] : "[" + go(r.a[1]) + "]") + " = " + go(r.a[2]);
-      case "setglob":
-        return r.x + " = " + go(r.a[0]);
-      case "regex":
-        return String(r.x);
-      default:
-        return r.op + "(" + r.a.map((x) => go(x)).join(", ") + ")";
-    }
-  };
-  return (v, prec) => {
-    left = 260;
-    return go(v, prec);
-  };
-}
-function usesOperand(v, s, c) {
-  let hit = false;
-  reach$1(v, c.m, s.leaf.st, /* @__PURE__ */ new Set(), (r) => {
-    if (hit || !c.m.isWord(r)) return;
-    const l = posOf(r, c);
-    if (l && (l.arr !== c.program || l.base !== c.pc || l.off >= c.lo + c.cell || r.op === "part" && !c.m.words(c.sel)?.has(r) || c.m.words(c.sel)?.has(r) && v !== c.sel)) hit = true;
-  });
-  return hit;
-}
-function ownValue(x, s, c) {
-  while (x instanceof Res && x.op === "num") x = x.a[0];
-  return x instanceof Res && (x.op === "elem" && x.a[0] instanceof Res && !c.arrs.has(x.a[0]) && !c.consts.has(nameOf$2(x.a[0], c.m, s.leaf.st)) || x.op === "cell" && c.locals.has(x.x) || onList(x, c));
-}
-function callsValue(r, s, c) {
-  if (r.op !== "call" && r.op !== "new") return false;
-  const f = r.a[0];
-  return ownValue(f, s, c) || f instanceof Res && f.op === "get" && !isPrim(f.a[1]) && ownValue(f.a[0], s, c);
-}
-function calcOf(v, s, c) {
-  if (v instanceof Ref && c.lists.size) {
-    const h = c.m.h(s.leaf.st, v);
-    for (const x of h.res || h.len !== void 0 ? [] : h.cls === "arr" ? c.m.itemsOf(h) : h.cls === "obj" ? [...h.props?.values() ?? []] : []) {
-      const r = x instanceof Res ? calcOf(x, s, c) : null;
-      if (r) return r;
-    }
-  }
-  if (!(v instanceof Res)) return null;
-  const own2 = (x) => ownValue(x, s, c);
-  const p = plainOp(v);
-  const [op, args] = p ? [p.op.replace(/^un/, "u"), p.args] : v.op === "bin" ? [v.x, v.a] : v.op === "un" ? ["u" + v.x, v.a] : v.op === "in" ? ["in", v.a] : [null, []];
-  if (!op) return null;
-  const vals = args.filter((x) => !isPrim(x));
-  return vals.length > 0 && vals.every(own2) ? op : null;
-}
-const isCheck = (s, m) => {
-  const err = (v) => v instanceof Ref && ["TypeError", "ReferenceError", "Error", "SyntaxError", "RangeError"].includes(m.h(s.leaf.st, v).kind);
-  if (s.leaf.end === "throw") return err(s.leaf.v);
-  return s.changed.some((x) => err(x.v));
-};
-function hintsOf(node2) {
-  const h = { thrown: null, ret: false, tried: false };
-  const go = (n) => {
-    if (!n || typeof n.type !== "string") return;
-    if ($isThrowStatement(n)) h.thrown ??= n.argument;
-    if ($isReturnStatement(n)) h.ret = true;
-    if ($isTryStatement(n)) h.tried = true;
-    if ($isFunction(n) && n !== node2) {
-      if ($isBlockStatement(n.body)) {
-        for (const x of n.body.body) if ($isTryStatement(x)) h.tried = true;
-      }
-      return;
-    }
-    for (const k of $VISITOR_KEYS[n.type] ?? []) {
-      const v = n[k];
-      if (Array.isArray(v)) v.forEach(go);
-      else go(v);
-    }
-  };
-  go(node2);
-  return h;
-}
-const isNewError = (n) => $isNewExpression(n) && $isIdentifier(n.callee) && /Error$/.test(n.callee.name);
-function internalCall(r, c) {
-  if (r.op !== "call") return false;
-  const f = r.a[0];
-  if (!(f instanceof Res)) return false;
-  if (f.op === "builtin") return /^(?:Object\.|Math\.|String|Number|parseInt|Reflect\.)/.test(f.x);
-  const from = (x) => x instanceof Res && (x.op === "cell" && !c.locals.has(x.x) || x.op === "get" && typeof x.a[1] === "string" && from(x.a[0]));
-  return from(f) && !(f.op === "cell" && c.stack === null);
-}
-function opOf(group, labels, c) {
-  const { m } = c;
-  const node2 = group[0].leaf.node;
-  const good = group.filter((s2) => s2.leaf.end !== "deep" && s2.leaf.end !== "fail");
-  const base2 = { labels, node: node2, width: null, pops: 0, pushes: 0, varies: false, kind: "other", detail: "", text: "", operands: 0, understood: false, why: "", stackOp: false, regOp: false, jump: false, toOperand: false, onValue: false, calc: null, callsValue: false, leaves: group.map((s2) => s2.leaf) };
-  const cut2 = group.find((s2) => s2.leaf.cut);
-  if (cut2 || !good.length) {
-    base2.why = (cut2 ?? group[0]).leaf.why || "没有走到头";
-    return base2;
-  }
-  const hint = hintsOf(node2);
-  const inner = (s2) => c.program.op === "cell" && c.probe.now(s2.leaf.st, c.program) !== c.program;
-  let use = good.filter((s2) => !inner(s2));
-  const enters = use.length < good.length && use.some((s2) => s2.ops.some((r) => r.op === "call" && !internalCall(r, c)));
-  if (!use.length) use = good;
-  const plain2 = use.filter((s2) => !isCheck(s2, m));
-  if (plain2.length) use = plain2;
-  const pcNow = (s2) => m.linear(c.probe.now(s2.leaf.st, c.pc));
-  const step = (s2) => {
-    const l = pcNow(s2);
-    return l && l.base === c.pc ? l.off - c.lo : null;
-  };
-  const words = /* @__PURE__ */ new Set();
-  let extra = 0;
-  for (const s2 of use) {
-    const other = /* @__PURE__ */ new Set();
-    for (const r of s2.all) if (m.isWord(r)) {
-      const l = posOf(r, c);
-      if (!l) continue;
-      if (l.arr !== c.program || l.base !== c.pc) {
-        other.add(l.arr.id + "|" + l.base.id + "|" + l.off);
-        continue;
-      }
-      if (r.op === "part" && !m.words(c.sel)?.has(r)) {
-        other.add("i" + String(r.a[1]));
-        continue;
-      }
-      if (l.base === c.pc && l.off >= c.lo + c.cell) words.add(l.off - c.lo);
-    }
-    extra = Math.max(extra, other.size);
-  }
-  const returns = use.filter((s2) => s2.leaf.end === "ret" && hint.ret && programValue(s2.leaf.v, s2, c));
-  const loops = use.filter((s2) => s2.leaf.end === "loop");
-  const main = returns.length ? returns : loops.length ? loops : use;
-  const need = words.size ? Math.max(...words) + 1 : c.cell;
-  const steps = main.map(step).filter((x) => x !== null && x > 0);
-  base2.width = steps.includes(need) || !steps.length ? need : Math.min(...steps);
-  base2.operands = words.size + extra;
-  const jumps = main.filter((s2) => s2.leaf.end === "loop" && step(s2) !== base2.width);
-  base2.jump = jumps.length > 0;
-  const shapes = new Map(main.map((s2) => [s2, shapeOf$1(s2, c)]));
-  const weight = (s2) => {
-    const sh2 = shapes.get(s2);
-    return sh2 === null || sh2 === void 0 ? -1e6 : (jumps.includes(s2) ? -1e3 : 0) + 4 * s2.ops.filter((r) => r.op === "set" || r.op === "setglob" || r.op === "new" || r.op === "call" && !internalCall(r, c)).length + 2 * s2.writes.length + sh2.pushes - s2.leaf.conds.length * 1.5 - (s2.leaf.conds.some((k) => !k.yes) ? 0.5 : 0);
-  };
-  const s = [...main].sort((a, b) => weight(b) - weight(a))[0], sh = shapes.get(s);
-  if (!sh) {
-    base2.why = "栈的变化算不出来";
-    return base2;
-  }
-  base2.pops = sh.pops;
-  base2.pushes = sh.pushes;
-  base2.varies = s.all.some((r) => m.samples.has(r.id) && m.isWord(r) && s.leaf.st.doms.get(r.id)?.is) && (sh.pops > 2 || sh.pushed.some((v) => v instanceof Res && v.op === "array"));
-  const w = writer(s, sh, c);
-  base2.stackOp = !!c.stack && (sh.pops > 0 || sh.pushes > 0 || sh.peeks > 0);
-  const parts2 = [];
-  const st = s.leaf.st;
-  const calls2 = s.ops.filter((r) => r.op === "call" && !internalCall(r, c));
-  const sets = s.ops.filter((r) => r.op === "set" || r.op === "setglob");
-  const isPtr = (x) => x === c.pc || x === c.stack?.ptr || c.streams.some((y) => y.ptr === x);
-  const others = s.changed.filter((x) => !isPtr(x.c) && !(c.stack && (x.c === c.stack.arr || x.c.x === c.stack.arr.x + ".length")) && !x.c.x.endsWith(".length"));
-  const regs = s.writes.filter((x) => x.arr !== c.stack?.arr);
-  const local = (x) => c.locals.has(x);
-  base2.regOp = regs.some((x) => c.regs.has(x.arr.x)) || others.some((x) => local(x.c.x)) || s.all.some((r) => r.op === "elem" && r.a[0] instanceof Res && c.regs.has(nameOf$2(r.a[0], m, st))) || sh.pushed.some((v) => v instanceof Res && v.op === "cell" && local(v.x));
-  const constTable = (v) => v instanceof Res && v.op === "elem" && (c.consts.has(nameOf$2(v.a[0], m, st)) || v.a[0] instanceof Res && v.a[0].op === "table");
-  const kindOfValue = (v) => {
-    if (isPrim(v)) return ["push-const", "字面量"];
-    if (v instanceof Ref) {
-      const h = m.h(st, v);
-      return h.cls === "fn" ? ["closure", ""] : h.cls === "nat" || h.cls === "glob" ? ["load", ""] : ["alloc", ""];
-    }
-    if (m.words(v)) return ["push-const", "操作数"];
-    if (constTable(v) || v.op === "num" && constTable(v.a[0]) || v.op === "un" && v.x === "+" && constTable(v.a[0])) return ["push-const", "常量表"];
-    const p = plainOp(v);
-    if (p) return p.op.startsWith("un") ? ["unary", p.op.slice(2)] : ARITH$1.has(p.op) ? ["arith", p.op] : ["compare", p.op];
-    if (v.op === "bin") return ARITH$1.has(v.x) ? ["arith", v.x] : ["compare", v.x];
-    if (v.op === "in") return ["compare", "in"];
-    if (v.op === "un") return ["unary", v.x];
-    if (v.op === "num") return ["unary", "+"];
-    if (v.op === "get") return v.a[0] instanceof Res && v.a[0].op === "globalThis" ? ["load", "全局变量"] : ["get-prop", ""];
-    if (v.op === "call" || v.op === "vmcall") return ["call", ""];
-    if (v.op === "new") return ["new", ""];
-    if (v.op === "array" || v.op === "object" || v.op === "regex") return ["alloc", ""];
-    if (v.op === "closure") return ["closure", ""];
-    if (v.op === "elem") return c.stack && v.a[0] === c.stack.arr ? ["stack", ""] : ["load", ""];
-    if (v.op === "cell" || v.op === "glob" || v.op === "builtin" || v.op === "globalThis") return ["load", ""];
-    if (v.op === "delete") return ["unary", "delete"];
-    if (v.op === "typeofglob") return ["unary", "typeof"];
-    return ["other", ""];
-  };
-  const keepsAddress = (v) => {
-    const vis = /* @__PURE__ */ new Set();
-    const go = (x) => {
-      if (x instanceof Ref) {
-        const h = m.h(st, x);
-        return !vis.has(-x.id) && !!vis.add(-x.id) && !h.res && (h.cls === "arr" && !!h.list?.some(go) || h.cls === "obj" && [...h.props?.values() ?? []].some(go));
-      }
-      if (!(x instanceof Res) || vis.has(x.id) || m.isWord(x)) return false;
-      vis.add(x.id);
-      return x === c.pc || x.a.some(go);
-    };
-    return go(v);
-  };
-  const consumed = /* @__PURE__ */ new Set();
-  {
-    const vis = /* @__PURE__ */ new Set(), mark = (r) => {
-      consumed.add(r.id);
-    };
-    for (const v of [...sh.pushed, ...others.map((x) => x.v), ...regs.map((x) => x.v)]) reach$1(v, m, st, vis, mark);
-    for (const r of [...sets, ...calls2]) for (const a of r.a) reach$1(a, m, st, vis, mark);
-  }
-  const inside2 = (r) => consumed.has(r.id);
-  let kind = ["other", ""];
-  if (base2.jump) {
-    const go = jumps[0], test = jumps.length < main.length ? condOf(main, jumps, c) : null;
-    const to = writer(go, shapeOf$1(go, c) ?? sh, c)(c.probe.now(go.leaf.st, c.pc));
-    kind = [test ? "cond-jump" : "jump", ""];
-    base2.toOperand = jumps.some((x) => usesOperand(c.probe.now(x.leaf.st, c.pc), x, c));
-    base2.onValue = jumps.length < main.length && main.some((x) => x.leaf.conds.some((k) => programValue(k.c, x, c) && !c.m.words(k.c)?.size));
-    parts2.push(test ? (test.startsWith("!") ? test.slice(1) + " 为假" : test + " 为真") + "就跳到 " + to : "跳到 " + to);
-  }
-  for (const r of calls2) if (!inside2(r)) parts2.push(w(r));
-  for (const r of s.ops) if (r.op === "vmcall" && !inside2(r)) parts2.push(w(r));
-  for (const r of s.ops) if (r.op === "new" && !inside2(r)) parts2.push(w(r));
-  let defines = false;
-  for (const r of s.ops) if (r.op === "call" && r.a[0] instanceof Res && r.a[0].op === "builtin" && /^(?:Object|Reflect)\.define/.test(r.a[0].x) && !inside2(r)) {
-    parts2.push(w(r));
-    defines = true;
-  }
-  for (const r of sets) parts2.push(w(r));
-  for (const r of s.ops) if (r.op === "delete" && !inside2(r)) parts2.push(w(r));
-  for (const x of regs) parts2.push(q$1(x.arr.x) + (typeof x.key === "string" && /^[A-Za-z_$][\w$]*$/.test(x.key) ? "." + x.key : "[" + w(x.key) + "]") + " = " + w(x.v));
-  for (const x of others) parts2.push(q$1(x.c.x) + " = " + w(x.v));
-  const copies = sh.pushes > 0 && sh.pushed.every((v) => v instanceof Res && v.op === "elem" && v.a[0] === c.stack?.arr);
-  if (sh.pushes) parts2.push((copies && !sh.pops ? "复制 " : "压入 ") + sh.pushed.map((v) => w(v)).join("、"));
-  base2.callsValue = use.some((x) => x.ops.some((r) => callsValue(r, x, c)));
-  base2.calc = calcOf(sh.pushes ? sh.pushed[sh.pushes - 1] : (regs.find((x) => !isPrim(x.key)) ?? others.find((x) => local(x.c.x)) ?? regs[0])?.v, s, c);
-  const addr = [...others, ...regs].some((x) => keepsAddress(x.v)) || sets.some((r) => keepsAddress(r.a[2]));
-  if (returns.length) {
-    kind = ["return", ""];
-    parts2.length = 0;
-    parts2.push("返回 " + w(s.leaf.v));
-  } else if (hint.thrown && !isNewError(hint.thrown)) {
-    kind = ["throw", ""];
-    if (loops.length || s.leaf.end !== "throw") {
-      parts2.length = 0;
-    }
-    parts2.push("抛出 " + (s.leaf.end === "throw" && !loops.length ? w(s.leaf.v) : sh.names.get(0) ?? "…"));
-  } else if (addr || hint.tried) {
-    kind = ["try", ""];
-  } else if (!base2.jump) {
-    if (!loops.length) {
-      kind = [s.leaf.end === "throw" ? "throw" : "return", ""];
-      if (s.leaf.v !== void 0) parts2.push((s.leaf.end === "throw" ? "抛出 " : "返回 ") + w(s.leaf.v));
-    } else if (sh.pushes && !copies && kindOfValue(sh.pushed[sh.pushes - 1])[0] === "closure") kind = ["closure", ""];
-    else if (s.ops.some((r) => r.op === "new")) kind = ["new", ""];
-    else if (calls2.length || s.ops.some((r) => r.op === "vmcall")) kind = ["call", ""];
-    else if (sets.length || defines) kind = ["set-prop", ""];
-    else if (copies) kind = ["stack", ""];
-    else if (sh.pushes) kind = kindOfValue(sh.pushed[sh.pushes - 1]);
-    else if (regs.length || others.length) {
-      const k = kindOfValue((regs[0] ?? others[0]).v);
-      kind = k[0] === "stack" || k[0] === "load" || c.stack && k[0] !== "call" ? ["store", ""] : k;
-    } else if (sh.pops) kind = ["stack", ""];
-  }
-  const own2 = (x) => x.leaf.conds.filter((k) => !c.common.has(k.c.id));
-  const quits = use.find((x) => x.leaf.end === "ret" && loops.length && !returns.length && own2(x).length && !programValue(x.leaf.v, x, c));
-  if (quits && !parts2.length && !sh.pops) {
-    const k = own2(quits)[own2(quits).length - 1];
-    parts2.push((k.yes ? "" : "不满足 ") + writer(quits, shapeOf$1(quits, c) ?? sh, c)(k.c) + " 就退出循环");
-    kind = ["try", ""];
-  }
-  base2.kind = kind[0];
-  base2.detail = kind[1];
-  if (kind[0] === "other" && !parts2.length && !sh.pops) base2.kind = "nop";
-  base2.text = parts2.join("；") || (sh.pops ? "弹掉 " + sh.pops + " 个" : "什么也不做");
-  if (enters) base2.text += "（虚拟机里的函数在同一个循环里接着执行）";
-  base2.understood = true;
-  return base2;
-}
-function condOf(all, jumps, c) {
-  const s = jumps[0];
-  const stay = all.filter((x) => !jumps.includes(x));
-  if (!stay.length) return null;
-  const sh = shapeOf$1(s, c);
-  if (!sh) return null;
-  const w = writer(s, sh, c);
-  for (const k of s.leaf.conds) {
-    if (c.m.words(k.c)?.size) continue;
-    if (stay.some((x) => x.leaf.conds.some((y) => y.c === k.c && y.yes !== k.yes))) {
-      const neg = k.c.op === "un" && k.c.x === "!";
-      const e = neg ? k.c.a[0] : k.c;
-      return (k.yes !== neg ? "" : "!") + w(e, 14);
-    }
-  }
-  return null;
 }
 function factsOf$1(m) {
   const c = (f) => m.ops.filter(f).length;
@@ -72309,6 +73422,9 @@ function semOf(ses, o) {
     pushes: o.pushes,
     width: o.width,
     varies: o.varies,
+    popsAs: o.popsAs,
+    pushesAs: o.pushesAs,
+    reads: o.reads,
     render: (show2) => opText(o.text, (name) => {
       const w = ses.roots.get(name), d = w ? ses.outer.declOf(w.layout, w.slot) : null;
       return d ? show2(d) : name.replace(/\$\d+$/, (m) => w ? "" : m);
@@ -72354,7 +73470,7 @@ function build(ses, f, level) {
     }
     return $identifier(pageExpr(ses, v, fetch) ?? "…");
   };
-  const pc = pageExpr(ses, m.pc, fetch) ?? m.pc.x, program = pageExpr(ses, m.program, fetch) ?? "…", opcode = pageExpr(ses, m.sel, fetch) ?? "";
+  const pc = pageExpr(ses, m.pc, fetch) ?? m.pc.x, program = pageExpr(ses, m.program, fetch) ?? "…", opcode = pageExpr(ses, m.opcode, fetch) ?? "";
   const base2 = /^(.*)\.[^.]+$/s.exec(pc)?.[1] ?? null;
   const handlers = m.ops.map((o) => handlerOf(ses, f, o, base2)).filter((x) => !!x);
   const st = stackText(ses, m, fetch);
@@ -72468,6 +73584,11 @@ function attach$1(ses, v, f) {
         h.detail = o.detail;
       }
     }
+  }
+  if (f.model.opcode !== f.model.sel) {
+    const e = pageExpr(ses, f.model.opcode, v.fetch);
+    if (e) v.opcode = e;
+    else v.evidence.push("分发有两层，记录到的操作码只是外面一层");
   }
   v.histogram = count$1(v.handlers);
   if (f.level === "high") v.confidence = "high";
@@ -73733,9 +74854,9 @@ function kindCounts(vm) {
 }
 function handlerNote(h, show2) {
   const labels = h.labels.filter((l) => l !== "default");
-  const head = labels.length ? "指令 " + labels.join("、") : "其余指令";
+  const head = !labels.length ? "其余指令" : "指令 " + (labels.length > 8 ? labels.slice(0, 6).join("、") + " 等 " + labels.length + " 个" : labels.join("、"));
   if (h.sem && show2 && !(h.operandFrom ?? []).length) {
-    const n = [h.sem.pops ? "弹 " + h.sem.pops + (h.sem.varies ? "（参数按 2 个写）" : "") : "", h.sem.pushes ? "压 " + h.sem.pushes : "", h.operands ? "读 " + h.operands + " 个操作数" : ""].filter((x) => x).join("，");
+    const s = h.sem, n = [s.pops || s.popsAs ? "弹 " + (s.popsAs ?? s.pops) : "", s.pushes || s.pushesAs ? "压 " + (s.pushesAs ?? s.pushes) : "", s.reads ? "读 " + s.reads + " 个操作数" : ""].filter((x) => x).join("，");
     return head + "：" + h.sem.render(show2) + (n ? "（" + n + "）" : "");
   }
   const detail = h.detailNode && show2 ? show2(h.detailNode) : h.detail;
@@ -74008,7 +75129,7 @@ function nameFromInit(init) {
 }
 function fnRoleName(fn) {
   if (!fn || !($isFunctionExpression(fn) || $isArrowFunctionExpression(fn) || $isFunctionDeclaration(fn))) return null;
-  let aes2 = false, rsa = false, enc = false, dec = false, sign = false, verify = false, hash2 = false;
+  let aes2 = false, rsa = false, enc = false, dec = false, sign2 = false, verify = false, hash2 = false;
   const scan = (n) => {
     $traverseFast(n, (x) => {
       if (x !== fn && ($isFunctionExpression(x) || $isArrowFunctionExpression(x) || $isFunctionDeclaration(x))) return;
@@ -74018,20 +75139,20 @@ function fnRoleName(fn) {
         if (nm === "JSEncrypt" || nm === "RSAKey" || nm === "KEYUTIL" || /RSA/.test(String(nm))) rsa = true;
       }
       if ($isStringLiteral(x) && /RSA/i.test(x.value)) rsa = true;
-      if ($isNewExpression(x) && /Signature$/.test(String(lastName(x.callee)))) sign = true;
+      if ($isNewExpression(x) && /Signature$/.test(String(lastName(x.callee)))) sign2 = true;
       if (!$isCallExpression(x)) return;
       const m = lastName(x.callee);
       if (!m) return;
       if (m === "encrypt") enc = true;
       else if (m === "decrypt") dec = true;
-      else if (m === "sign" || m === "signString") sign = true;
+      else if (m === "sign" || m === "signString") sign2 = true;
       else if (m === "verify") verify = true;
       else if (/^(md5|sha1|sha256|sha512|SHA1|SHA256|SHA512|MD5|HmacSHA256|HmacSHA1|HmacMD5)$/.test(m)) hash2 = true;
     });
   };
   scan(fn);
   const algo = aes2 ? "aes" : rsa ? "rsa" : "";
-  if (sign) return algo === "rsa" ? "rsaSign" : "makeSign";
+  if (sign2) return algo === "rsa" ? "rsaSign" : "makeSign";
   if (verify) return "verifySign";
   if (enc && !dec) return algo ? algo + "Encrypt" : "encrypt";
   if (dec && !enc) return algo ? algo + "Decrypt" : "decrypt";
@@ -78432,7 +79553,7 @@ class GlobalFlow {
       if (!known2 && k !== null && BUILTIN_NAMES.has(k) && !this.ordinary(o, sc)) add([k], sc.from);
     };
     for (const s of this.stores) touch(s.o, s.key, this.keyText(s.key, s.computed, s.sc), s.sc, s.at, s.keeps);
-    const spread = (o, from, sc, osc, at2, seen = /* @__PURE__ */ new Set()) => {
+    const spread2 = (o, from, sc, osc, at2, seen = /* @__PURE__ */ new Set()) => {
       const { list, partial } = this.objs.find(from, sc, true);
       if (partial) touch(o, null, null, osc, at2);
       for (const a of list) {
@@ -78440,7 +79561,7 @@ class GlobalFlow {
         seen.add(a.n);
         const { keys, from: more } = this.objs.keysIn(a);
         for (const q2 of keys) touch(o, q2.key, this.keyText(q2.key, q2.computed, q2.sc), osc, q2.at && (q2.computed || !/^Object/.test(q2.at.type)) ? q2.at : at2, false, q2.sc);
-        for (const s of more) spread(o, s.n, s.sc, osc, at2, seen);
+        for (const s of more) spread2(o, s.n, s.sc, osc, at2, seen);
       }
     };
     for (const c of this.calls) {
@@ -78474,7 +79595,7 @@ class GlobalFlow {
         continue;
       }
       if (byObject || named && NAMED_OBJECT.has(key2)) {
-        for (const l of lists) if (this.vals(l[0], sc).length) for (const a of l.slice(1)) spread(l[0], a, sc, sc, c.n);
+        for (const l of lists) if (this.vals(l[0], sc).length) for (const a of l.slice(1)) spread2(l[0], a, sc, sc, c.n);
         if (!args) {
           const to = v.given ? null : c.n.arguments[0];
           if (to && to.type !== "SpreadElement" ? this.objs.find(v.more, sc, true).partial && this.vals(to, sc).length : !lists.length && inside2().some(isGlobal)) this.doubts.push({ what: "window", key: null, sc, at: c.n });
@@ -81563,7 +82684,7 @@ function detectCharArith(samples, constants2) {
     for (const kc of keys) {
       if (best && best.keyRank === 0 && best.parts <= 3) break;
       const keyVals = kc.values;
-      const keyText = keyVals[0];
+      const keyText2 = keyVals[0];
       for (const align of alignments) {
         if (best && best.keyRank === 0 && best.parts <= 3) break outer;
         for (const op of ops) {
@@ -81576,12 +82697,12 @@ function detectCharArith(samples, constants2) {
             rank: 0,
             varying: kc.dynamic,
             nonConst: false,
-            part: (vs) => kc.dynamic ? { kind: "key", ...kc.label ? { label: kc.label } : {}, values: vs } : { kind: "const", text: keyText, isKey: true, ...kc.label ? { label: kc.label } : {}, values: vs }
+            part: (vs) => kc.dynamic ? { kind: "key", ...kc.label ? { label: kc.label } : {}, values: vs } : { kind: "const", text: keyText2, isKey: true, ...kc.label ? { label: kc.label } : {}, values: vs }
           };
           roles.push(keyRole);
           for (const r of fieldRoles) roles.push(r);
           for (const c of consts) {
-            if (!kc.dynamic && c.text === keyText) continue;
+            if (!kc.dynamic && c.text === keyText2) continue;
             if (!plains.every((p) => p.includes(c.text))) continue;
             roles.push({
               id: "const:" + c.text,
@@ -81643,9 +82764,9 @@ function detectCharArith(samples, constants2) {
           if (!ok) continue;
           const parts2 = goal.map((r) => r.part(r.values));
           const inputs = samples.map((_, s) => goal.map((r) => r.values[s]).join(""));
-          const match = { encoding, op, key: keyText, keyValues: keyVals, ...kc.label ? { keyLabel: kc.label } : {}, align, parts: parts2, inputs, outputs: values, sampleCount: samples.length };
+          const match = { encoding, op, key: keyText2, keyValues: keyVals, ...kc.label ? { keyLabel: kc.label } : {}, align, parts: parts2, inputs, outputs: values, sampleCount: samples.length };
           const partsCount = parts2.length;
-          const cand = { match, keyRank: kc.rank, keyLen: keyText.length, parts: partsCount };
+          const cand = { match, keyRank: kc.rank, keyLen: keyText2.length, parts: partsCount };
           const score = (x) => x.parts * 1e3 + x.keyRank * 50 - Math.min(50, x.keyLen);
           if (!best || score(cand) < score(best)) best = cand;
           break;
@@ -90902,8 +92023,8 @@ function solveTime(texts, c) {
   for (const unit of ["ms", "s"]) {
     const scale = unit === "s" ? 1e3 : 1;
     const d = heldPulled(nums.map((x, i) => c.samples[i].time - x * scale), c.samples.map((s) => s.held));
-    const spread = Math.max(...d) - Math.min(...d);
-    if (spread > timeSkewLimit(unit, nums.every((x) => x % 1e3 === 0))) continue;
+    const spread2 = Math.max(...d) - Math.min(...d);
+    if (spread2 > timeSkewLimit(unit, nums.every((x) => x % 1e3 === 0))) continue;
     const mean = d.reduce((a, b) => a + b, 0) / d.length;
     let minus = 0, runtime = 0;
     const notes = [];
@@ -92492,8 +93613,8 @@ function tells(n, want) {
     if (n.operator === "in") return want && /^(?:btoa|atob)$/.test($isStringLiteral(n.left) ? n.left.value : "");
     const eq = n.operator === "==" || n.operator === "===", ne = n.operator === "!=" || n.operator === "!==";
     if (!eq && !ne) return false;
-    const side = (x) => names(x) || $isUnaryExpression(x) && x.operator === "typeof" && names(x.argument);
-    const l = n.left, r = n.right, other = side(l) ? r : side(r) ? l : null;
+    const side2 = (x) => names(x) || $isUnaryExpression(x) && x.operator === "typeof" && names(x.argument);
+    const l = n.left, r = n.right, other = side2(l) ? r : side2(r) ? l : null;
     if (!other) return false;
     return undef(other) ? eq ? !want : want : $isStringLiteral(other, { value: "function" }) || $isStringLiteral(other, { value: "object" }) ? eq ? want : !want : false;
   }
@@ -95340,7 +96461,7 @@ class Lifter {
         this.forked();
         const before = piece({ k: "ret", v: void 0 }), b = st.clone();
         let failed = "";
-        const side = (x, yes2) => {
+        const side2 = (x, yes2) => {
           m.assume(x, s.cond, yes2);
           x.top.ip = yes2 ? s.yes : s.no;
           m.place = pc;
@@ -95354,7 +96475,7 @@ class Lifter {
             throw e;
           }
         };
-        const yes = side(st, true), no = side(b, false);
+        const yes = side2(st, true), no = side2(b, false);
         if (!yes && !no) throw new Fail(failed);
         if (!yes || !no) this.notes.add("有一处条件的一边走不下去（" + failed + "），按不会走到处理");
         const one = !yes || !no ? yes ?? no : this.twins(yes, no) ? yes : null;
@@ -95471,7 +96592,7 @@ class Lifter {
     if (c.op === "bin" && ["===", "==", "!==", "!="].includes(c.x) && s.n) {
       const k = c.a.find((x) => typeof x === "number" && Math.abs(x) >= 100), key2 = c.a.find((x) => x instanceof Res);
       if (k !== void 0 && key2 && test && hasNumber(test, k)) {
-        this.odd = { k, key: key2 };
+        this.odd = { k, key: key2, loose: c.x.length < 3 };
         return yes(c.x[0] === "!");
       }
     }
@@ -95481,13 +96602,13 @@ class Lifter {
     }
     return null;
   }
-  /** decide 刚才碰到的：值 key 要是正好等于怪数 k，走的是另一边 */
+  /** decide 刚才碰到的：值 key 要是正好等于怪数 k，走的是另一边。loose：用 == 比的，字符串 "5742" 也算等于 */
   odd = null;
   /**
    * 正好等于怪数时多做的事：在另一份状态里做一遍，写成一个占位的运算 aside（a：这个值、用到的别的值；x：一步步做什么）。
    * 值要等整个程序翻完才知道（小红书：设属性时下标是 5742 的，前一格写成相反的值；字节码里真有一处用它），由 asides 换成真的
    */
-  aside(st, s, equal, { k, key: key2 }) {
+  aside(st, s, equal, { k, key: key2, loose }) {
     const m = this.m, b = st.clone(), from = b.out, save = m.onEffect;
     let ok = false;
     m.onEffect = null;
@@ -95514,7 +96635,7 @@ class Lifter {
       return { op: r.op, x: r.x, a };
     });
     if (!ok || !steps.length) this.notes.add(ODD(k) + "，没有写进代码");
-    else m.emit(st, "aside", with_, JSON.stringify({ k, steps }), s.n, true);
+    else m.emit(st, "aside", with_, JSON.stringify({ k, loose, steps }), s.n, true);
   }
   /** 按几个参数算；counted：真的数过（参数是一个个搬进作用域的） */
   args = ARGS;
@@ -95669,10 +96790,10 @@ class Lifter {
     return { to: n.block, moves };
   }
   /** side：条件的一边，字节码里没有单独的指令 */
-  emit(p, reads, side = false) {
+  emit(p, reads, side2 = false) {
     const id2 = ++this.ids, tail = p.tail;
     const b = { id: id2, ops: reads.length ? [...reads, ...p.ops] : p.ops, end: { k: "ret", v: void 0 }, handler: null, exc: null, pc: p.pc, free: p.exc === void 0, from: null };
-    if (side) b.last = -1;
+    if (side2) b.last = -1;
     this.blocks.set(id2, b);
     if (tail.k === "to") b.end = { k: "goto", to: this.edge(tail.at.node, tail.at.d) };
     else if (tail.k === "if") b.end = { k: "if", cond: tail.cond, yes: { to: this.emit(tail.yes, [], true), moves: [] }, no: { to: this.emit(tail.no, [], true), moves: [] } };
@@ -96118,12 +97239,12 @@ const ODD = (k) => "解释器在指令里另外判断「值是不是正好等于
 function asides(l, m) {
   for (const b of l.func.blocks.values()) if (b.ops.some((r) => r.op === "aside")) b.ops = b.ops.flatMap((r) => {
     if (r.op !== "aside") return [r];
-    const { k, steps } = JSON.parse(r.x), key2 = r.a[0], made = [], out = [];
+    const { k, loose, steps } = JSON.parse(r.x), key2 = r.a[0], made = [], out = [];
     if (key2 instanceof Res) {
       l.notes.add(ODD(k) + "（" + told(steps) + "）。有的值算不出来，没有写进代码");
       return [];
     }
-    if (key2 !== k) return [];
+    if (loose ? key2 != k : key2 !== k) return [];
     for (const s of steps) {
       const a = s.a.map((x) => x.i !== void 0 ? r.a[x.i] : x.t !== void 0 ? made[x.t] : x.c);
       if (s.op === "bin" && a.every(isPrim) && s.x !== "in" && s.x !== "instanceof") made.push(calc(s.x, a[0], a[1]));
@@ -97484,11 +98605,11 @@ class Lowering {
     return any;
   }
   diamond(a, cond, yes, no, entries, live) {
-    const side = (id2) => {
+    const side2 = (id2) => {
       const b = this.blocks.get(id2);
       return entries.get(id2) === 1 && b.handler === a.handler && !b.exc && b.end.k === "goto" && b !== a ? b : null;
     };
-    let y = side(yes), n = side(no);
+    let y = side2(yes), n = side2(no);
     const ty = y && y.end.k === "goto" ? y.end.to : null, tn = n && n.end.k === "goto" ? n.end.to : null;
     if (y && ty === no) n = null;
     else if (n && tn === yes) y = null;
@@ -99398,17 +100519,17 @@ function makeIf(test, neg, a, b) {
   return [$ifStatement(test, $blockStatement(x), y.length === 1 && $isIfStatement(y[0]) ? y[0] : $blockStatement(y))];
 }
 function spreadParams(G, A, all) {
-  const catches = new Map(all.map((x) => [x, []])), spread = /* @__PURE__ */ new Set();
+  const catches = new Map(all.map((x) => [x, []])), spread2 = /* @__PURE__ */ new Set();
   for (const p of G.pieces) if (typeof p.param === "string" && A.num[p.clause] >= 0) catches.get(p.param).push(p);
-  for (const [x, us] of mentions(G, A, new Set(catches.keys()))) if (us.some((u) => !catches.get(x).some((p) => dominates(A, p.clause, u)))) spread.add(x);
+  for (const [x, us] of mentions(G, A, new Set(catches.keys()))) if (us.some((u) => !catches.get(x).some((p) => dominates(A, p.clause, u)))) spread2.add(x);
   for (const [x, ps] of catches) {
-    if (ps.some((p) => ps.some((q2) => p !== q2 && dominates(A, p.clause, q2.clause)))) spread.add(x);
-    if (spread.has(x)) for (const p of ps) {
+    if (ps.some((p) => ps.some((q2) => p !== q2 && dominates(A, p.clause, q2.clause)))) spread2.add(x);
+    if (spread2.has(x)) for (const p of ps) {
       const err = p.param = new Var2("err"), c = G.nodes[p.clause];
       c.body = [assign($identifier(x), err.get()), ...c.body];
     }
   }
-  return [...spread];
+  return [...spread2];
 }
 function namer(g) {
   if (g.fresh) return g.fresh;
@@ -99458,7 +100579,7 @@ function structure(g) {
   }
   why.push(...G.why);
   A = analyse(G, more = placeLoops(G, A, more));
-  const spread = spreadParams(G, A, (g.tries ?? []).flatMap((r) => r.param ?? [])), names2 = /* @__PURE__ */ new Map();
+  const spread2 = spreadParams(G, A, (g.tries ?? []).flatMap((r) => r.param ?? [])), names2 = /* @__PURE__ */ new Map();
   const nameOf2 = (v) => {
     let x = names2.get(v);
     if (x === void 0) {
@@ -99469,7 +100590,7 @@ function structure(g) {
   };
   const body = new Writer(fresh, nameOf2).run(toIR(G, A, more));
   G.marks.forEach(nameOf2);
-  const vars = [...spread, ...G.vars.map(nameOf2)];
+  const vars = [...spread2, ...G.vars.map(nameOf2)];
   if (vars.length) body.unshift($variableDeclaration("var", vars.map((x) => $variableDeclarator($identifier(x)))));
   return why.length ? { body, fallback: true, reason: [...new Set(why)].join("；") } : { body, fallback: false };
 }
@@ -100273,7 +101394,7 @@ function debugOf(w, ast, theirs, placed, named) {
         if (cell2 !== first && (firsts.has(cell2) || l.jumps.has(cell2) || (times.get(cell2) ?? 0) > 1)) break;
         const at2 = usable2(cell2), least = Math.min(...at2.map((q2) => shareOf(q2, l.point))), x = at2.find((q2) => shareOf(q2, l.point) <= least * 1.25);
         if (x && (!best || shareOf(x, l.point) < best.share * 0.7)) best = { cell: cell2, places: x === at2[0] ? [x] : [x, at2[0]], share: shareOf(x, l.point) };
-        if (acts.has(cell2) || !l.falls.has(cell2)) break;
+        if (acts2.has(cell2) || !l.falls.has(cell2)) break;
       }
       return best;
     };
@@ -100285,8 +101406,8 @@ function debugOf(w, ast, theirs, placed, named) {
     const vm = engineOf(l.point), e = engines[vm], id2 = keyOf2(l.code), own2 = e.many && codes.get(l.point).has(id2);
     if (e.many && !own2) continue;
     const { used, stmts } = parts2.get(p);
-    const firsts = /* @__PURE__ */ new Set(), list = [], acts = /* @__PURE__ */ new Set(), order = [...l.steps.keys()].sort((a, b) => a - b), rank = new Map(order.map((c, i) => [c, i]));
-    for (const b of l.func.blocks.values()) for (const r of b.ops) if (ACTS.has(r.op)) acts.add(r.pc);
+    const firsts = /* @__PURE__ */ new Set(), list = [], acts2 = /* @__PURE__ */ new Set(), order = [...l.steps.keys()].sort((a, b) => a - b), rank = new Map(order.map((c, i) => [c, i]));
+    for (const b of l.func.blocks.values()) for (const r of b.ops) if (ACTS.has(r.op)) acts2.add(r.pc);
     for (const s of stmts) {
       const at2 = addressIn(s), line = lineOf.get(s)?.[0];
       if (at2 !== null && at2 >= 0 && line !== void 0 && l.steps.has(at2)) {
