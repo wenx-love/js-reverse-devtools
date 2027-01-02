@@ -133,6 +133,14 @@ function hasContent(json: unknown): boolean {
   return walk(json, 0);
 }
 /**
+ * 解密函数返回的东西当成文字看：字符串照原样，对象、数组、数字写成 JSON。
+ * 2027-01-02：true、false、null 是「没解开」（JSEncrypt 解不开时返回 false、null），给空的。原来写成 JSON 文字，密文不到 256 个字节时，
+ * 下面把 "false"、"null" 当成了可打印的明文
+ */
+export function decryptedText(v: unknown): string {
+  return typeof v === 'string' ? v : v === null || v === undefined || typeof v === 'boolean' ? '' : JSON.stringify(v) ?? '';
+}
+/**
  * 解出来的东西是不是明文：能按 JSON 解析成对象或数组，或者几乎全是可打印字符（而且和输入不同）。
  * 2026-12-06 国家医保局：12016 个字节的密文，地图库里的 decodeStyle（解 protobuf 的）「解」出 {"styles":[],"version":"","N9t":""}，
  * 当成了明文。两条：JSON 里全是空值的不算；输入解码后有 256 个字节以上、而解出来的不到它的八分之一的不算

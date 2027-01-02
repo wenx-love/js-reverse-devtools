@@ -7,6 +7,7 @@ import { type ValidationScript } from '../../../core/capture-validation.js';
 import type { Script } from './types.js';
 import { decCandidatesEl } from './dom.js';
 import { session } from './session.js';
+import { esc } from './text.js';
 import { UNLISTED_CHARS, UNLISTED_MAX, allCandidates, discoveredScripts, isAddedDiscovered, isInlineDiscovered, scripts, tinySource, unlistedScriptOf } from './script-store.js';
 
 /**
@@ -175,7 +176,7 @@ function decoderCardBody(cand: CandidateDecoder): HTMLElement {
     // 基本信息
     body.innerHTML += `
       <div class="decoder-info-row"><strong>类型:</strong> ${cand.kind}</div>
-      <div class="decoder-info-row"><strong>参数:</strong> ${cand.paramCount} (${cand.paramNames.join(', ')})</div>
+      <div class="decoder-info-row"><strong>参数:</strong> ${cand.paramCount} (${esc(cand.paramNames.join(', '))})</div>
       <div class="decoder-info-row"><strong>位置:</strong> ${cand.location.startLine}:${cand.location.startColumn}</div>
     `;
 
@@ -203,7 +204,7 @@ function decoderCardBody(cand: CandidateDecoder): HTMLElement {
       for (const dep of cand.dependencies) {
         const depItem = document.createElement('div');
         depItem.className = 'dep-item';
-        depItem.innerHTML = `<code>${dep.name}</code> — ${dep.description}`;
+        depItem.innerHTML = `<code>${esc(dep.name)}</code> — ${esc(dep.description)}`;
         depsSection.appendChild(depItem);
       }
       body.appendChild(depsSection);
@@ -220,7 +221,8 @@ function decoderCardBody(cand: CandidateDecoder): HTMLElement {
         const site = cand.callSites[i];
         const callItem = document.createElement('div');
         callItem.className = 'call-item';
-        callItem.innerHTML = `${site.location.startLine}:${site.location.startColumn} — <code>${site.callText}</code>`;
+        // 调用的原文是网页的代码，里面可能写着 HTML
+        callItem.innerHTML = `${site.location.startLine}:${site.location.startColumn} — <code>${esc(site.callText)}</code>`;
         callsSection.appendChild(callItem);
       }
       if (callTotal > limit) {

@@ -3,7 +3,7 @@
  */
 import { functionInView, mapRange } from '../../../core/pos-map.js';
 import { requestLabel } from '../../../core/semantic-names.js';
-import { classifyPayload, readablePlain, sha256Hex } from '../../../core/response-decode.js';
+import { classifyPayload, decryptedText, readablePlain, sha256Hex } from '../../../core/response-decode.js';
 import { judgeBinary, judgePayload, plainSummary, type JudgedPayload, type PayloadPart } from '../../../core/response-kind.js';
 import { bytesString, base64ToBytes, hexDump, knownBinaryFormat, legacyTextOf, utf8TextOf, binaryFacts } from '../../../core/binary-payload.js';
 import { cipherName, decodeOnly, type SecretSource } from '../../../core/cipher-search.js';
@@ -453,7 +453,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
     const { u, site } = direct.at;
     const fn = site.fn!;
     const v = direct.out;
-    const plain = typeof v === 'string' ? v : JSON.stringify(v);
+    const plain = decryptedText(v);
     const rd = readablePlain(plain, value);
     const pm = u.restored ? pairsOf(u.sc, u.code) : null;
     const o = !u.restored ? { start: fn.start, end: fn.end } : pm ? mapRange(pm, 'gen-to-input', fn.start, fn.end, u.sc.source) : null;
