@@ -5,8 +5,8 @@ import { type CallValues, type PromiseResult, type ResultPart } from '../manual-
 import type { FinishOutcome } from '../../debugger/finish-call.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { functionInView, isFunctionInView, mapRange } from '../../../core/pos-map.js';
-import { planFunctionExport, buildExportFile, buildExportCheck, missingExternals, valueCode, exportFileName, type ExportValues, type ExportCase, type ExportExternal } from '../../../core/function-export.js';
-import { readablePlain, type OutsideRef } from '../../../core/response-decode.js';
+import { planFunctionExport, buildExportFile, buildExportCheck, missingExternals, valueCode, exportFileName, leftLines, type ExportValues, type ExportCase, type ExportExternal, type ExportLeft } from '../../../core/function-export.js';
+import { decryptedText, readablePlain, type OutsideRef } from '../../../core/response-decode.js';
 import { isBinaryString, latin1Bytes, bytesArgCode } from '../../../core/binary-payload.js';
 import type { CallMatch, RecordedCall, CallSearch } from '../../../core/crypto-calls.js';
 import { type MissingKinds, CONSTANT, argsOfCall, standardReproCode, reproName, classifyMissing, nodeReproFile, iv8ReproFile, libraryCallOf, libraryCallCode, recordedCases, recordedInside, recordedReturn, shownArgs, waitsForOthers, cut, DOUBT } from '../../../core/repro-code.js';
@@ -73,7 +73,7 @@ async function decryptInSandbox(sc: Script, o: { start: number; end: number }, v
     last = { out: r0.value ?? 'undefined', args };
     let v: unknown;
     try { v = JSON.parse(last.out!); } catch { v = undefined; }
-    if (readablePlain(typeof v === 'string' ? v : v !== undefined ? JSON.stringify(v) : '', value).readable) return last;
+    if (readablePlain(decryptedText(v), value).readable) return last;
   }
   return last;
 }
@@ -156,7 +156,7 @@ export async function tryDecryptCands(value: string, cands: CandAt[], owner: Loc
       if (t.out === undefined) { tries.push(x.c.label + '：' + (t.reason ?? '没做成')); continue; }
       let v: unknown;
       try { v = JSON.parse(t.out); } catch { v = undefined; }
-      const plain = typeof v === 'string' ? v : v !== undefined ? JSON.stringify(v) : '';
+      const plain = decryptedText(v);
       const rd = readablePlain(plain, value);
       if (!rd.readable) { tries.push(x.c.label + '：解出来的不像明文' + (source === 'sandbox' ? '（沙箱）' : '')); continue; }
       return { hit: { sc, c: x.c, o: x.o, view: x.view, out: t.out, plain, json: typeof v === 'string' ? rd.json : v, where: t.where ?? '', ref: t.ref ?? x.c.label, source, args }, tries };
@@ -228,6 +228,8 @@ async function exportValuesFor(sc: Script, plan: Extract<ReturnType<typeof planF
   }
   return { fnR, probe, values, reasons };
 }
+/** 用到的变量声明以后还改过、没能带进来的（core/export-later.ts）：结果和页面不一样时，多半就是因为它 */
+const leftText = (plan: { left?: ExportLeft[] }): string => (plan.left?.length ? '它用到的变量声明以后还改过，这些没有带进来：' + leftLines(plan.left).join('；') : '');
 export async function exportFunctionAt(sc: Script, offset: number, known?: KnownCase): Promise<void> {
   const seq = ++exportSeq;
   const code = sc.recovered as string;
@@ -248,6 +250,7 @@ export async function exportFunctionAt(sc: Script, offset: number, known?: Known
   if (got.length) lines.push({ kind: 'info', text: '断点时页面里的值写进了文件：' + got.map((x) => x.name).join('、') });
   const missing = missingExternals(plan, values);
   if (missing.length) lines.push({ kind: 'warn', text: '缺页面环境，导出的代码还不能单独运行：' + missing.map((x) => describeExternal(x) + (reasons.has(x.name) ? '——' + reasons.get(x.name) : '')).join('；') });
+  if (plan.left?.length) lines.push({ kind: 'warn', text: leftText(plan) + '。算出来的可能和页面不一样，行号是右栏里的' });
   if (!fnR) lines.push({ kind: 'warn', text: '右栏这段对不回原文，没法在页面里读值核对' });
   else if (!probe) lines.push({ kind: 'warn', text: '没有暂停：在这个函数里下断点，停下后再导出，插件会读这次调用的输入、在页面里算出结果来核对' });
   else {
@@ -403,7 +406,7 @@ function checkedLine(r: Checked, which: string, plan: Extract<ReturnType<typeof 
   if (r.status === 'same') return { kind: 'ok', text: '✅ ' + which + '，切出的代码在沙箱里算出的和页面算出的一样' };
   if (r.status === 'varies') return { kind: 'info', text: '切出的代码用同样的输入，每次算出的都不一样（带随机数），没法和页面算出的逐字比' };
   if (r.status === 'failed') return { kind: 'bad', text: '❌ ' + which + '，切出的代码在沙箱里报错：' + r.why };
-  return { kind: 'bad', text: '❌ 结果不一致：' + which + '，页面 ' + r.page.slice(0, 120) + '，切出的代码 ' + r.out.slice(0, 120) + (plan.externals.length ? '（它用到的外面的变量后来变过，也会不一样）' : '') };
+  return { kind: 'bad', text: '❌ 结果不一致：' + which + '，页面 ' + r.page.slice(0, 120) + '，切出的代码 ' + r.out.slice(0, 120) + (plan.left?.length ? '（' + leftText(plan) + '）' : plan.externals.length ? '（它用到的外面的变量后来变过，也会不一样）' : '') };
 }
 type ReproAt = { fn: FnLoc; req?: SelectionRequest; shown: string; sc: Script | null };
 type OkPlan = Extract<ReturnType<typeof planFunctionExport>, { ok: true }>;
@@ -795,6 +798,7 @@ async function reproduceCall(s: ReproAt, seq: number, opened: LiveExport[]): Pro
   }
   const { plan, values, reasons, c } = now, later = laterOf(plan);
   lines.push(...inside);
+  if (plan.left?.length && !haveExpected && !got) lines.push({ kind: 'warn', text: leftText(plan) + '。算出来的可能和页面不一样，行号是右栏里的' });
   if (now.live?.lost.length) lines.push({ kind: 'warn', text: '没能带上：' + now.live.lost.slice(0, 5).join('；') + '（代码里写成了 undefined）' });
   const kinds = classifyMissing(plan, values);
   /** 写进代码里的输入和页面算出的；refusedLeft：还没有和页面核对过 */

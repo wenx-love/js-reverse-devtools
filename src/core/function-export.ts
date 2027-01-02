@@ -13,8 +13,10 @@
 import * as t from '@babel/types';
 import type { NodePath, Binding } from '@babel/traverse';
 import { parseCode } from './parser.js';
+import { EXPORT_BUILTINS, LaterFinder, atLoad, atOnce, freshIn, inside, leftLines, listed, loopHead, neverRuns, propKey, staticMember, stuck, type ExportLeft, type Later, type Unsure } from './export-later.js';
 import { traverse, generate } from './transforms/_common.js';
-import { SANDBOX_SAFE_GLOBALS, instrumentLoops } from './sandbox-decode.js';
+import { instrumentLoops } from './sandbox-decode.js';
+export { EXPORT_BUILTINS, leftLines, neverRuns, type ExportLeft } from './export-later.js';
 
 export type ExportForm = 'declaration' | 'variable' | 'assignment' | 'method';
 
@@ -58,6 +60,8 @@ export interface ExportPlan {
   renamed: { from: string; to: string }[];
   /** 已经认出是用户本地有的库的名字（externals 里的） */
   libs?: { name: string; lib: 'crypto-js' | 'jsencrypt' | 'sm-crypto'; /** sm-crypto 里的哪一个（sm2） */ member?: string }[];
+  /** 依赖的变量声明以后还改过、没有带进来的（算出来的可能和页面不一样），按行号 */
+  left?: ExportLeft[];
 }
 
 export interface ExportReject {
@@ -75,37 +79,6 @@ export interface ExportCase {
 
 type FnPath = NodePath<t.Function>;
 
-/**
- * 导出后在 Node 里也有的标准内置对象：不算页面环境。window、document、navigator、location、crypto（随机数）这些仍算。
- * 沙箱核对时它们来自沙箱自己（与页面同一个 V8），结果不同会如实显示为不一致
- */
-export const EXPORT_BUILTINS = new Set([
-  ...SANDBOX_SAFE_GLOBALS,
-  'Date', 'Map', 'Set', 'WeakMap', 'WeakSet', 'Symbol', 'Promise', 'Proxy', 'Reflect', 'BigInt', 'Function',
-  'EvalError', 'ReferenceError', 'URIError', 'AggregateError',
-  'Int8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView',
-  'TextEncoder', 'TextDecoder', 'URL', 'URLSearchParams', 'console', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'structuredClone',
-]);
-
-const inside = (n: t.Node, outer: t.Node): boolean =>
-  typeof n.start === 'number' && typeof n.end === 'number' && typeof outer.start === 'number' && typeof outer.end === 'number' && n.start >= outer.start && n.end <= outer.end;
-
-/** 写死的条件的真假（true、!1、"a" === "b"）；看不出的 null */
-function fixedTest(n: t.Node | null | undefined): boolean | null {
-  if (t.isBooleanLiteral(n)) return n.value;
-  if (t.isUnaryExpression(n, { operator: '!' }) && t.isNumericLiteral(n.argument)) return !n.argument.value;
-  if (t.isBinaryExpression(n) && /^[!=]==?$/.test(n.operator) && ((t.isStringLiteral(n.left) && t.isStringLiteral(n.right)) || (t.isNumericLiteral(n.left) && t.isNumericLiteral(n.right)))) return (n.left.value === n.right.value) === (n.operator[0] === '=');
-  return null;
-}
-/**
- * 2026-12-24 mashangpa 第 8 题的 OOOoOo：混淆器塞的死代码（if (false) { … new _0x4fb763(…) }）里用到页面上根本没有的名字，
- * 原来算「还缺页面里的 _0x4fb763」，能跑的代码也说不能单独运行、没有核对。写死的条件走不到的那一段不执行，里面用到的不算依赖
- */
-export function neverRuns(p: NodePath): boolean {
-  const up = p.parent;
-  if (t.isIfStatement(up) || t.isConditionalExpression(up)) return p.key !== 'test' && fixedTest(up.test) === (p.key === 'alternate');
-  return t.isLogicalExpression(up) && p.key === 'right' && up.operator !== '??' && fixedTest(up.left) === (up.operator === '||');
-}
 /** 函数里属于它自己的 this（不算嵌套的普通函数里的；箭头函数里的算） */
 function ownThis(fn: FnPath): NodePath<t.ThisExpression>[] {
   const out: NodePath<t.ThisExpression>[] = [];
@@ -115,23 +88,6 @@ function ownThis(fn: FnPath): NodePath<t.ThisExpression>[] {
     Function(p: NodePath<t.Function>) { if (!p.isArrowFunctionExpression()) p.skip(); },
   } as any);
   return out;
-}
-
-function propKey(p: t.ObjectProperty | t.ObjectMethod): string | null {
-  if (p.computed) return t.isStringLiteral(p.key) ? p.key.value : null;
-  if (t.isIdentifier(p.key)) return p.key.name;
-  if (t.isStringLiteral(p.key)) return p.key.value;
-  if (t.isNumericLiteral(p.key)) return String(p.key.value);
-  return null;
-}
-
-/** obj.key、obj["key"] 的 key；不是静态成员读时 null */
-function staticMember(ref: NodePath): string | null {
-  const m = ref.parentPath;
-  if (!m || !m.isMemberExpression() || m.node.object !== ref.node) return null;
-  if (!m.node.computed && t.isIdentifier(m.node.property)) return m.node.property.name;
-  if (m.node.computed && t.isStringLiteral(m.node.property)) return m.node.property.value;
-  return null;
 }
 
 /** 选中位置所在、能按名字调用的最内层函数，以及它的定义方式 */
@@ -188,9 +144,32 @@ type Piece =
   /** value：初始值里真正给出值的那一段（逗号表达式取最后一项） */
   | { kind: 'var'; binding: Binding; path: NodePath<t.VariableDeclarator>; value: NodePath }
   | { kind: 'object'; binding: Binding; path: NodePath<t.VariableDeclarator>; keys: Set<string>; whole: boolean }
+  /** 声明以后改它的那个式子、那一句（见 export-later.ts）；var i = 0 又写了一遍的是那个声明 */
+  | { kind: 'then'; binding: Binding; path: NodePath }
+  /** 只要声明，不要初值：切进来的那一句里会先给它赋值（for (i = 0; …) 的 i） */
+  | { kind: 'bare'; binding: Binding; path: NodePath<t.VariableDeclarator> }
   | { kind: 'target'; path: FnPath };
 
 const MAX_PIECES = 400;
+/** 有它没它都能跑的整句：一句最多再牵出这么多段；总共切了这么多段以后不再带 */
+const PART_PIECES = 60, SOFT_PIECES = 250;
+/** 一句最多这么多字 */
+const PART_CHARS = 30_000;
+const TIMERS = new Set(['setTimeout', 'setInterval', 'queueMicrotask']);
+
+/**
+ * 按执行的先后排：同一层的照原文；写在立即执行的函数里的，跟着它所在的位置；写在别的函数（工厂函数、webpack 的模块）里的，等外层的都执行完。
+ * 2027-01-02：原来只看在原文里的位置，function make() { var k = K * 2; return function sign() {…}; } var K = 5; 导出成先算 K * 2、后给 K 赋值，算出 NaN，也不报错
+ */
+function orderOf(p: NodePath): number[] {
+  const out = [p.node.start ?? 0];
+  for (let q = p.parentPath; q; q = q.parentPath) if (q.isFunction()) out.unshift(atOnce(q) ? q.node.start ?? 0 : Infinity);
+  return out;
+}
+function laterFirst(a: number[], b: number[]): number {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return a.length - b.length;
+}
 
 /**
  * 切出 at 所在的函数与它的依赖（code 是右栏的还原后代码）。不碰页面：页面里的值、输入输出由面板在断点时读，再交给 buildExportFile / buildExportCheck
@@ -209,9 +188,27 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
   const externals = new Map<Binding | string, ExportExternal>();
   const queue: NodePath[] = [];
   const objectOf = new Map<Binding, Extract<Piece, { kind: 'object' }>>();
+  /** 切进来的代码里出现过的成员名、字符串；还没用到的那几处改动（见 export-later.ts） */
+  const said = new Set<string>();
+  let waiting: { b: Binding; x: Later }[] = [];
+  const finder = new LaterFinder(fn.node), later = (b: Binding): Later[] => finder.of(b).list;
+  /** 整个列出来用的（见 listed） */
+  const whole = new Map<Binding, 'all' | 'data'>();
+  const wanted = (b: Binding, x: Later | Unsure): boolean => x.bare || [...x.keys].some((k) => said.has(k)) || ('always' in x && x.always) || whole.get(b) === 'all' || (whole.get(b) === 'data' && !('fn' in x && x.fn));
+  /** 会被改写的变量，用它的是一加载就执行的代码：空下来再看能不能把改它的几句也切进来 */
+  const changing: { b: Binding; ref: NodePath }[] = [];
+  const loose = new Set<Binding>();
+  const left: ExportLeft[] = [];
+  /** 正在试的一句：why：不行的原因；need：没有它一定不对，可以另外用到页面里的值 */
+  let trial: { why: string; need: boolean } | null = null;
+  const fail = (why: string): void => { if (trial && !trial.why) trial.why = why; };
+  let root: NodePath = fn;
 
   const addExternal = (key: Binding | string, name: string, kind: 'closure' | 'global', declStart: number, ref: NodePath): void => {
     let ex = externals.get(key);
+    if (!ex && trial) {
+      if (kind === 'global') { if (!trial.need) fail('要用到页面的 ' + name); } else if ((key as Binding).constantViolations.length || loopHead((key as Binding).path)) fail('要用到会变的变量 ' + name); else if (!trial.need) fail('要用到外面传进来的 ' + name);
+    }
     if (!ex) { ex = { name, kind, declStart, uses: [] }; externals.set(key, ex); }
     // 成员路径：document.cookie、CryptoJS.AES.encrypt
     let path = name;
@@ -238,6 +235,8 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
     }
     if (o.whole || o.keys.has(key)) return;
     const idx = props.findIndex((p) => !t.isSpreadElement(p) && propKey(p as t.ObjectProperty) === key);
+    // 声明以后才添的：那一句会切进来（waiting）
+    if (idx < 0 && later(o.binding).some((x) => x.keys.has(key))) { o.keys.add(key); return; }
     // 没有这个成员（后来才加的、或在原型上）：整个对象
     if (idx < 0) { addObjectKey(o, null); return; }
     o.keys.add(key);
@@ -245,8 +244,13 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
   };
 
   const useBinding = (b: Binding, ref: NodePath): void => {
+    const bp = b.path, had = pieces.has(bp.node);
+    takeBinding(b, ref);
+    if (!had && pieces.has(bp.node)) for (const x of later(b)) waiting.push({ b, x });
+  };
+  const takeBinding = (b: Binding, ref: NodePath): void => {
     const bp = b.path;
-    if (pieces.has(bp.node)) {
+    if (pieces.has(bp.node) && !loose.has(b)) {
       const o = objectOf.get(b);
       if (o) addObjectKey(o, staticMember(ref));
       return;
@@ -262,8 +266,7 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
       return;
     }
     const decl = bp.isVariableDeclarator() ? (bp as NodePath<t.VariableDeclarator>) : null;
-    const loopHead = decl && decl.parentPath?.parentPath && (decl.parentPath.parentPath.isForInStatement() || decl.parentPath.parentPath.isForOfStatement() || (decl.parentPath.parentPath.isForStatement() && decl.parentPath.parentPath.node.init === decl.parentPath.node));
-    if (decl && t.isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead) {
+    if (decl && t.isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead(decl)) {
       if (t.isObjectExpression(decl.node.init)) {
         const o: Extract<Piece, { kind: 'object' }> = { kind: 'object', binding: b, path: decl, keys: new Set(), whole: false };
         pieces.set(bp.node, o);
@@ -271,27 +274,55 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
         addObjectKey(o, staticMember(ref));
         return;
       }
-      // 2026-12-05 ccprec：压缩后的 var _ = (w.clientType, n("219c"), n("13d5"), [99, 124, …])——逗号前面的是压缩时并进来的语句
-      // （只为副作用执行，这里是 webpack 加载别的模块、读一个 getter），值是最后一项。导出只切声明、不切顶层语句，这几句同样不切：
-      // 原来连它们一起切进来，沙箱里没有 n（webpack 的加载函数），解密函数一行都跑不起来
-      const init = decl.get('init') as unknown as NodePath;
-      const value = init.isSequenceExpression() ? (init.get('expressions') as unknown as NodePath[]).slice(-1)[0] : init;
+      const value = valueOf(decl);
       pieces.set(bp.node, { kind: 'var', binding: b, path: decl, value });
       queue.push(value);
       return;
     }
+    if (decl && t.isIdentifier(decl.node.id) && (b.constantViolations.length || loopHead(decl)) && atLoad(ref, root)) { takeChanging(b, decl, ref); return; }
     // 外层函数的参数、会被改写的变量、catch 的错误……：用页面断点时的值
     addExternal(b, b.identifier.name, 'closure', b.identifier.start ?? -1, ref);
   };
 
-  /** root 里引用到的、在 root 外面声明的名字 */
-  const scan = (root: NodePath): void => {
+  // 2026-12-05 ccprec：压缩后的 var _ = (w.clientType, n("219c"), n("13d5"), [99, 124, …])——逗号前面的是压缩时并进来的语句
+  // （只为副作用执行，这里是 webpack 加载别的模块、读一个 getter），值是最后一项。这几句不切：
+  // 原来连它们一起切进来，沙箱里没有 n（webpack 的加载函数），解密函数一行都跑不起来
+  const valueOf = (d: NodePath<t.VariableDeclarator>): NodePath => { const init = d.get('init') as unknown as NodePath; return init.isSequenceExpression() ? (init.get('expressions') as unknown as NodePath[]).slice(-1)[0] : init; };
+  const addPart = (b: Binding, path: NodePath): void => {
+    if (pieces.has(path.node)) return;
+    if (inside(fn.node, path.node)) { fail('和要导出的函数写在同一句里'); return; }
+    if ((path.node.end ?? 0) - (path.node.start ?? 0) > PART_CHARS) { fail('那一段太长'); return; }
+    if (stuck(path)) { fail('离不开它外面的那个函数'); return; }
+    pieces.set(path.node, { kind: 'then', binding: b, path });
+    queue.push(path.isVariableDeclarator() && path.node.init ? (path.get('init') as unknown as NodePath) : path);
+  };
+  /**
+   * 会被改写的变量，用它的是一加载就执行的代码：断点时页面里的值已经是后来的了，用它会算错。
+   * 先给它赋值再用的（for (i = 0; …) 的 i）只要声明；改它的几句都一定会执行的，照先后全切进来；都不行的才用页面的值
+   */
+  const takeChanging = (b: Binding, d: NodePath<t.VariableDeclarator>, ref: NodePath): void => {
+    if (freshIn(b, root)) { if (!pieces.has(d.node) && !externals.has(b)) { pieces.set(d.node, { kind: 'bare', binding: b, path: d }); loose.add(b); } return; }
+    if (trial) addChanging(b, d); else if (externals.has(b)) addExternal(b, b.identifier.name, 'closure', b.identifier.start ?? -1, ref); else changing.push({ b, ref });
+  };
+  const addChanging = (b: Binding, d: NodePath<t.VariableDeclarator>): void => {
+    const all = finder.writes(b);
+    if (!all) { fail('要用到会变的变量 ' + b.identifier.name); return; }
+    loose.delete(b);
+    externals.delete(b);
+    if (d.node.init && !loopHead(d)) { const value = valueOf(d); pieces.set(d.node, { kind: 'var', binding: b, path: d, value }); queue.push(value); } else pieces.set(d.node, { kind: 'bare', binding: b, path: d });
+    for (const p of all) addPart(b, p);
+    for (const x of later(b)) waiting.push({ b, x });
+  };
+
+  /** r 里引用到的、在 r 外面声明的名字 */
+  const scan = (r: NodePath): void => {
+    root = r;
     const visit = (p: NodePath, name: string): void => {
       if (name === 'arguments' && p.getFunctionParent() && !p.getFunctionParent()!.isArrowFunctionExpression()) return;
       if (name === 'undefined' && !p.scope.getBinding(name)) return;
       const b = p.scope.getBinding(name);
       if (!b) {
-        if (EXPORT_BUILTINS.has(name)) return;
+        if (EXPORT_BUILTINS.has(name)) { if (TIMERS.has(name)) fail('里面用了定时器'); return; }
         // 赋给全局名字的导出函数（sign = function () {…} 没有声明）递归调用自己
         if (name === found.name && form === 'assignment') return;
         addExternal(name, name, 'global', -1, p);
@@ -300,12 +331,19 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
       if (inside(b.path.node, root.node) || b.path.node === root.node) return;
       // 导出的函数本身（递归调用自己）
       if (b === targetBinding || b.path.node === fn.node || (b.path.isVariableDeclarator() && (b.path.node as t.VariableDeclarator).init === fn.node)) return;
+      const how = listed(p);
+      if (how && whole.get(b) !== 'all') whole.set(b, how);
       useBinding(b, p);
     };
     if (root.isIdentifier()) { visit(root, root.node.name); return; }
+    // var md5 = lib.md5：初值整个就是一个成员
+    if (root.isMemberExpression() && !root.node.computed && t.isIdentifier(root.node.property)) said.add(root.node.property.name);
     root.traverse({
       enter(p: NodePath) { if (neverRuns(p)) p.skip(); },
       ReferencedIdentifier(p: NodePath<t.Identifier>) { if (p.isIdentifier()) visit(p, p.node.name); },
+      MemberExpression(p: NodePath<t.MemberExpression>) { if (!p.node.computed && t.isIdentifier(p.node.property)) said.add(p.node.property.name); },
+      ObjectProperty(p: NodePath<t.ObjectProperty>) { if (p.parentPath.isObjectPattern() && t.isIdentifier(p.node.key)) said.add(p.node.key.name); },
+      StringLiteral(p: NodePath<t.StringLiteral>) { said.add(p.node.value); },
       AssignmentExpression(p: NodePath<t.AssignmentExpression>) { if (t.isIdentifier(p.node.left)) visit(p.get('left') as unknown as NodePath, p.node.left.name); },
       UpdateExpression(p: NodePath<t.UpdateExpression>) { if (t.isIdentifier(p.node.argument)) visit(p.get('argument') as unknown as NodePath, p.node.argument.name); },
     } as any);
@@ -331,17 +369,71 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
     pieces.set(owner.node, o);
     objectOf.set(b, o);
     addObjectKey(o, found.key!);
+    for (const x of later(b)) waiting.push({ b, x });
     thisArg = b.identifier.name;
     callee = thisArg + '.' + found.key;
   } else {
     pieces.set(fn.node, { kind: 'target', path: fn });
     queue.push(fn);
   }
+  // function sign(x) { return x + sign.key; } sign.key = "k";
+  if (targetBinding) for (const x of later(targetBinding)) waiting.push({ b: targetBinding, x });
 
-  while (queue.length > 0) {
-    if (pieces.size > MAX_PIECES) return { ok: false, message: '依赖的代码超过 ' + MAX_PIECES + ' 段，太大了，不适合单独导出（可以选更小的函数）' };
-    scan(queue.shift()!);
+  const TOO_MANY = '依赖的代码超过 ' + MAX_PIECES + ' 段，太大了，不适合单独导出（可以选更小的函数）';
+  /** 把要看的都看完。声明以后添的成员：只是数据的都要，带函数的用到了才要（F.prototype 上几十个方法，多半和要导出的没有关系）。切得太多的给 false */
+  const drain = (most: number): boolean => {
+    for (;;) {
+      if (!queue.length) {
+        const i = waiting.findIndex(({ b, x }) => x.kind !== 'part' && wanted(b, x));
+        if (i < 0) return true;
+        const [{ b, x }] = waiting.splice(i, 1);
+        if (x.kind === 'decl') { const d = x.path as NodePath<t.VariableDeclarator>, o = t.isIdentifier(d.node.id) ? d.scope.getBinding(d.node.id.name) : null; root = d; if (o) useBinding(o, d); continue; }
+        if (pieces.has(x.path.node)) continue;
+        pieces.set(x.path.node, { kind: 'then', binding: b, path: x.path });
+        queue.push(x.path);
+      }
+      if (pieces.size > most) return false;
+      scan(queue.shift()!);
+      if (trial?.why) return true;
+    }
+  };
+  /** 试着带上一句：不行就照原样退回去，给出原因 */
+  const attempt = (add: () => void, need: boolean): string => {
+    const old = { pieces: [...pieces], externals: [...externals].map(([k, x]) => [k, { ...x, uses: [...x.uses] }] as const), objects: [...objectOf].map(([b, o]) => ({ b, o, keys: new Set(o.keys), whole: o.whole })), said: [...said], waiting: [...waiting], loose: [...loose], whole: [...whole] };
+    const now = (trial = { why: '', need });
+    add();
+    if (!now.why && !drain(Math.min(MAX_PIECES, pieces.size + PART_PIECES))) now.why = '牵连的代码太多';
+    trial = null;
+    if (!now.why) return '';
+    const back = <K, V>(m: Map<K, V>, list: readonly (readonly [K, V])[]): void => { m.clear(); for (const [k, v] of list) m.set(k, v); }, refill = <T>(s: Set<T>, list: readonly T[]): void => { s.clear(); for (const x of list) s.add(x); };
+    queue.length = 0;
+    back(pieces, old.pieces);
+    back(externals, old.externals);
+    back(whole, old.whole);
+    objectOf.clear();
+    for (const { b, o, keys, whole } of old.objects) { o.keys = keys; o.whole = whole; objectOf.set(b, o); }
+    refill(said, old.said);
+    refill(loose, old.loose);
+    waiting = old.waiting;
+    return now.why;
+  };
+  for (;;) {
+    if (!drain(MAX_PIECES)) return { ok: false, message: TOO_MANY };
+    const c = changing.shift();
+    if (c) {
+      if (externals.has(c.b) || (pieces.has(c.b.path.node) && !loose.has(c.b))) continue;
+      if (attempt(() => addChanging(c.b, c.b.path as NodePath<t.VariableDeclarator>), false)) addExternal(c.b, c.b.identifier.name, 'closure', c.b.identifier.start ?? -1, c.ref);
+      continue;
+    }
+    const i = waiting.findIndex(({ b, x }) => wanted(b, x));
+    if (i < 0) break;
+    const [{ b, x }] = waiting.splice(i, 1), why = pieces.has(x.path.node) ? '' : !x.need && pieces.size > SOFT_PIECES ? '已经切了很多段' : attempt(() => addPart(b, x.path), x.need);
+    if (why) left.push({ what: x.what, line: x.line, why });
   }
+  // 写在别的函数里的改动：那个函数也切进来了的（自己的缓存）不算
+  const bound = new Set<Binding>([...pieces.values()].flatMap((p) => (p.kind === 'target' ? [] : [p.binding])).concat(targetBinding ?? []));
+  for (const b of bound) for (const x of finder.of(b).unsure) if (wanted(b, x) && ![...pieces.values()].some((p) => inside(x.at.node, p.path.node))) left.push({ what: x.what, line: x.line, why: '写在' + (x.who ? '函数 ' + x.who + ' ' : '回调函数') + '里，执行没执行、什么时候执行说不准' });
+  const seen = new Set<string>(), leftOver = left.filter((x) => { const k = x.line + ' ' + x.what; return !seen.has(k) && !!seen.add(k); }).sort((a, b) => a.line - b.line).slice(0, 50);
 
   // 放到同一层后撞名的：后出现的改名（导出的函数、页面全局不改）
   const used = new Set<string>();
@@ -352,7 +444,12 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
   const renamed: { from: string; to: string }[] = [];
   const fresh = (base: string): string => { let i = 2; while (used.has(base + i) || taken.has(base + i)) i++; used.add(base + i); return base + i; };
   const owned: Array<{ binding: Binding; start: number }> = [];
-  for (const pc of pieces.values()) if (pc.kind !== 'target') owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  for (const pc of pieces.values()) if (pc.kind !== 'target' && pc.binding !== targetBinding) owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  // 整句里用 var 声明的，到了文件里也在最外层
+  for (const pc of pieces.values()) if (pc.kind === 'then') pc.path.traverse({
+    Function(p: NodePath) { p.skip(); },
+    VariableDeclaration(p: NodePath<t.VariableDeclaration>) { if (p.node.kind === 'var') for (const name of Object.keys(t.getBindingIdentifiers(p.node))) { const b = p.scope.getBinding(name); if (b && b !== targetBinding) owned.push({ binding: b, start: b.identifier.start ?? 0 }); } },
+  } as any);
   for (const [key, ex] of externals) if (ex.kind === 'closure') owned.push({ binding: key as Binding, start: ex.declStart });
   owned.sort((a, b) => a.start - b.start);
   for (const o of owned) {
@@ -370,7 +467,7 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
 
   const gen = (n: t.Node): string => generate(n as any, { comments: true, jsescOption: { minimal: true } } as any).code;
   const out: { name: string; code: string; start: number }[] = [];
-  for (const pc of pieces.values()) {
+  for (const pc of [...pieces.values()].map((p) => ({ p, at: orderOf(p.path) })).sort((a, b) => laterFirst(a.at, b.at)).map((x) => x.p)) {
     if (pc.kind === 'decl') out.push({ name: (pc.path.node.id as t.Identifier).name, code: gen(pc.path.node), start: pc.path.node.start ?? 0 });
     else if (pc.kind === 'var') {
       const kind = (pc.path.parentPath.node as t.VariableDeclaration).kind;
@@ -381,6 +478,11 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
       const props = pc.whole ? init.properties : init.properties.filter((p) => !t.isSpreadElement(p) && pc.keys.has(propKey(p as t.ObjectProperty) ?? '\u0000'));
       const kind = (pc.path.parentPath.node as t.VariableDeclaration).kind;
       out.push({ name: (pc.path.node.id as t.Identifier).name, code: gen(t.variableDeclaration(kind, [t.variableDeclarator(pc.path.node.id, t.objectExpression(props))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === 'bare') {
+      out.push({ name: pc.binding.identifier.name, code: gen(t.variableDeclaration('var', [t.variableDeclarator(t.identifier(pc.binding.identifier.name))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === 'then') {
+      const n = pc.path.node, st = t.isVariableDeclarator(n) ? t.expressionStatement(t.assignmentExpression('=', n.id as t.Identifier, n.init!)) : t.isExpression(n) ? t.expressionStatement(n) : n;
+      out.push({ name: pc.binding.identifier.name, code: gen(st), start: n.start ?? 0 });
     } else {
       const n = pc.path.node;
       if (t.isFunctionDeclaration(n)) out.push({ name: found.name, code: gen(n), start: n.start ?? 0 });
@@ -390,7 +492,6 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
       }
     }
   }
-  out.sort((a, b) => a.start - b.start);
   return {
     ok: true,
     target: { label: form === 'method' && thisArg ? callee : found.name, callee, thisArg, form, ...(found.key ? { methodKey: found.key } : {}), start: fn.node.start ?? 0, end: fn.node.end ?? 0, ...(fn.node.async ? { async: true as const } : {}) },
@@ -398,6 +499,7 @@ export function planFunctionExport(code: string, at: number, as?: string): Expor
     externals: [...externals.values()].sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'closure' ? -1 : 1)),
     strict: isStrictAt(fn, ast),
     renamed,
+    ...(leftOver.length ? { left: leftOver } : {}),
   };
 }
 
@@ -468,6 +570,7 @@ export function buildExportFile(plan: ExportPlan, values: ExportValues, cases: E
     L.push('// 还不能单独运行：缺页面环境 ' + missing.map((m) => (m.uses.length && m.uses[0] !== m.name ? m.name + '（' + m.uses.join('、') + '）' : m.name)).join('、') + '。');
     L.push('// 在 Node 里要先补上这些（或换成同功能的库），否则运行会报错。');
   }
+  if (plan.left?.length) L.push('// 用到的变量声明以后还改过，下面这些没有带进来，算出来的可能和页面不一样（行号是右栏里的）：', ...leftLines(plan.left).map((x) => '//   ' + x));
   const withCases = cases.filter((c) => c.expected !== undefined);
   if (withCases.length) L.push('// 直接运行（node ' + exportFileName(plan) + '）会用断点时读到的 ' + withCases.length + ' 组输入核对，结果与页面一致时打印 PASS。');
   else if (cases.length) L.push('// 断点时读到了输入，但没能在页面里算出结果（见文件末尾），运行时只打印导出的代码算出的值。');
