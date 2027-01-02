@@ -17,6 +17,7 @@ import * as t from '@babel/types';
 import type { File } from '@babel/types';
 import type { VmInterpreterView } from './restored-view.js';
 import { memoryText } from './wasm-inspect.js';
+import type { WasmOut } from './wasm-values.js';
 
 // ── 要盯的原生函数 ──
 
@@ -276,6 +277,8 @@ export interface RowValues {
   error: string | null;
   /** 2026-12-04 路线第 7 项（wasm）：数字参数、返回值当作内存地址读到的内容（可打印的按文字） */
   memory: { where: string; address: number; text: string; printable: boolean }[];
+  /** 2027-01-02（wasm）：结果在内存里的，怎么给的 */
+  out?: WasmOut;
 }
 
 const toPreview = (v: unknown): Preview => {
@@ -305,12 +308,15 @@ export function rowValues(row: VmTraceRow): RowValues {
     out.args = Array.isArray(d.a) ? d.a : [];
     try {
       const m = row.mem ? JSON.parse(row.mem) : {};
+      if (row.out) out.out = JSON.parse(row.out) as WasmOut;
       for (const [k, bytes] of Object.entries(m)) { const a = out.args[Number(k)]; out.memory.push({ where: '参数 ' + (Number(k) + 1), address: a && a[0] === 'n' ? Number(a[1]) : -1, ...memoryText(bytes as number[]) }); }
     } catch { /* 不显示 */ }
     if (row.result) {
       try { out.result = JSON.parse(row.result); out.resultFrom = 'page'; } catch { /* 留空 */ }
-      try { if (row.memResult && out.result && out.result[0] === 'n') out.memory.push({ where: '返回值', address: Number(out.result[1]), ...memoryText(JSON.parse(row.memResult)) }); } catch { /* 不显示 */ }
+      try { if (!row.out && row.memResult && out.result && out.result[0] === 'n') out.memory.push({ where: '返回值', address: Number(out.result[1]), ...memoryText(JSON.parse(row.memResult)) }); } catch { /* 不显示 */ }
     }
+    // 照着给了的长度读的：不会带上后面别的内容
+    if (out.out) out.memory.push({ where: out.out.how === 'pair' || out.out.how === 'arg' ? '写回的内容' : '返回值', address: out.out.at, text: out.out.s ?? (out.out.h ?? '').slice(0, 128).replace(/../g, '$& ').trim(), printable: out.out.s !== undefined });
     return out;
   }
   out.receiver = Array.isArray(d.r) ? d.r : null;
@@ -346,7 +352,7 @@ export function inputsOf(values: RowValues[], i: number): number[] {
   const me = values[i];
   const ins = [me.receiver, ...me.args];
   const strs = ins.flatMap((p) => (p && p[0] === 's' ? [String(p[1])] : p && p[0] === 'a' && Array.isArray(p[2]) ? (p[2] as unknown[]).filter((x: any) => x && x[0] === 's').map((x: any) => String(x[1])) : []))
-    .concat(me.memory.filter((m) => m.printable && m.where !== '返回值').map((m) => m.text));
+    .concat(me.memory.filter((m) => m.printable && /^参数/.test(m.where)).map((m) => m.text));
   const nums = new Set(ins.flatMap((p) => (p && p[0] === 'n' ? [String(p[1])] : p && p[0] === 'a' && Array.isArray(p[2]) ? (p[2] as unknown[]).filter((x: any) => x && x[0] === 'n').map((x: any) => String(x[1])) : [])));
   const out: number[] = [];
   for (let j = i - 1; j >= 0 && j >= i - 200; j--) {

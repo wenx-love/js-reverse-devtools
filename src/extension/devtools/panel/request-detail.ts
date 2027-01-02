@@ -23,6 +23,7 @@ import { callRecBarEl } from './call-recording.js';
 import { renderResponseSection } from './response-section.js';
 import { showBodyProvenance, showFieldProvenance } from './field-provenance.js';
 import { reproRow } from './repro-row.js';
+import { wasmRow } from './wasm-row.js';
 import { messagesSection } from './messages.js';
 import { peersOf } from './message-store.js';
 import { targetTitle, targetWord } from './targets.js';
@@ -94,7 +95,7 @@ export function renderRequestFields(r: NetworkRequestInfo, keep?: FieldsKept): H
       const mine = ++fieldClicks;
       void (f.where === 'raw-body' ? showBodyProvenance(r, f, out) : showFieldProvenance(r, f, out)).then(() => {
         // 2027-01-01 用户：「在最后放一个复现代码的按钮」：都写完了才放；又点了别的字段的，out 已经是别的字段的了
-        if (mine === fieldClicks) out.append(...reproRow(r, f));
+        if (mine === fieldClicks) { const last = reproRow(r, f); out.append(...(last.length ? last : wasmRow(r, f))); }
         recheckFields();
       }).catch((e: unknown) => {
         // 2027-01-02：中途出错没人接的话，一直停在「正在…」那一行，像是卡死了

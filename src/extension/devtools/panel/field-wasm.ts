@@ -4,8 +4,9 @@
 import { type WireField } from '../../../core/semantic-names.js';
 import { wasmCallGraph, dataHasText } from '../../../core/wasm-code.js';
 import { glueImportUses, glueExportCalls, wasmBuilders, webpackModuleAt, type WasmBuilder, type GlueCall } from '../../../core/wasm-glue.js';
-import { wasmFrameUrl } from '../../debugger/wasm-frames.js';
+import { NO_RESULT, wasmFrameUrl } from '../../debugger/wasm-frames.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
+import type { WasmCall } from '../wasm-panel.js';
 import type { Script } from './types.js';
 import { session } from './session.js';
 import { scripts } from './script-store.js';
@@ -50,6 +51,21 @@ export function wasmModuleMatcher(m: { url: string }): (url: string) => boolean 
   const short = wasmFrameUrl(m.url);
   return (url) => url === m.url || url === short;
 }
+/** 「记录加密调用」记到的这个模块的调用，写成 WASM 页用的样子（翻成 JS 时当例子、导出测试用例） */
+export function recordedWasmCalls(scriptId: string): WasmCall[] {
+  const m = session.wasmPanel?.modules().find((x) => x.scriptId === scriptId);
+  if (!m) return [];
+  const mine = wasmModuleMatcher(m), num = (t: string | undefined): unknown => (t === undefined ? undefined : Number.isSafeInteger(Number(t)) ? Number(t) : /^-?\d+$/.test(t) ? BigInt(t) : Number(t));
+  return cryptoCalls.filter((c) => c.kind === 'wasm' && !c.partial && (c.ret || c.note === NO_RESULT) && mine(c.frames[0]?.url ?? '')).map((c) => {
+    const args = [...c.args].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), o = c.ret?.out, fr = c.frames[1];
+    return { seq: c.seq, exportName: /导出函数 (\S+?)（/.exec(c.label)?.[1] ?? '', args: args.map((a) => num(a.ptr ?? a.s)), result: num(o ? c.ret!.first : c.ret?.s),
+      memory: args.flatMap((a) => (a.ptr !== undefined ? [{ where: '参数 ' + ((a.at ?? 0) + 1), address: Number(a.ptr), text: a.s ?? a.h ?? '', printable: a.s !== undefined }] : [])),
+      ...(o ? { out: { ...o, ...(c.ret!.s !== undefined ? { s: c.ret!.s } : { h: c.ret!.h }) } } : {}), caller: { scriptId: fr?.scriptId ?? '', lineNumber: fr?.lineNumber ?? 0, columnNumber: fr?.columnNumber ?? 0, fn: fr?.functionName ?? '' } };
+  });
+}
+/** 记录到的 WASM 调用，和值就是它给的请求字段（给核对脚本看，scripts/p76-wasm-sites.ts） */
+export const wasmRows = (): object[] => cryptoCalls.filter((c) => c.kind === 'wasm').map((c) => ({ label: c.label, args: c.args.map((a) => a.s ?? '0x' + (a.h ?? '')), ret: c.ret?.s ?? c.ret?.h ?? '', how: c.ret?.out?.how ?? '', note: c.note ?? '',
+  fields: (c.ret?.s ?? '').length < 6 ? [] : requests.flatMap((r) => wireFieldsOf(r).filter((g) => g.value === c.ret!.s).map((g) => r.url.split(/[?#]/)[0] + ' › ' + g.path)) }));
 /** JS 里找不到写这个字段的代码时：页面里构造请求头的 WASM 导出函数（只有一个说得清是哪个的才给） */
 export function wasmLeadFor(f: WireField): WasmLead | null {
   const mods = session.wasmPanel?.modules() ?? [];

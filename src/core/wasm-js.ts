@@ -9,6 +9,7 @@
  */
 import { BytesReader, readModule, skipBlockType, type WasmModule } from './wasm-code.js';
 import { wasmAlgos } from './wasm-algos.js';
+import type { WasmOut } from './wasm-values.js';
 
 /** externref 是页面的 JS 对象，新版 wasm-bindgen 直接传；翻出来就是普通的 JS 值 */
 type Ty = 'i32' | 'i64' | 'f32' | 'f64' | 'externref' | 'funcref';
@@ -55,7 +56,7 @@ HELPERS.growTable = 'const growTable = (list, value, n) => { const had = list.le
 const NEEDS: Record<string, string[]> = { rotl64: ['i64', 'u64'], clz64: ['u64'], ctz64: ['u64'], popcnt64: ['u64'], divS: ['trap'], div64: ['trap'], divU: ['trap'], remS: ['trap'], remU: ['trap'], toI32: ['trap'], toI64: ['trap', 'i64'], i32bits: ['bits'], f32bits: ['bits'], i64bits: ['bits'], f64bits: ['bits'], fill: ['trap'], copy: ['trap'] };
 HELPERS.rotl = 'const rotl = (x, n) => (x << (n & 31)) | (n & 31 ? x >>> (32 - (n & 31)) : 0);';
 
-const isName = (s: string): boolean => /^[A-Za-z_$][\w$]*$/.test(s) && !/^(?:break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield|await|eval|arguments|undefined|NaN|Infinity|mem|view|table\d*|imports|MAX_PAGES|put|spare|newText|readText|rows|got|console|Buffer|Math|BigInt|Number|String|Object|Array|Date|Error|JSON|Uint8Array|ArrayBuffer|DataView|TextEncoder|TextDecoder|atob)$/.test(s) && !(s in HELPERS);
+const isName = (s: string): boolean => /^[A-Za-z_$][\w$]*$/.test(s) && !/^(?:break|case|catch|class|const|continue|debugger|default|delete|do|else|enum|export|extends|false|finally|for|function|if|implements|import|in|instanceof|interface|let|new|null|package|private|protected|public|return|static|super|switch|this|throw|true|try|typeof|var|void|while|with|yield|await|eval|arguments|undefined|NaN|Infinity|mem|view|table\d*|imports|MAX_PAGES|put|spare|newRoom|newText|readText|readBack|rows|got|ret|size|console|Buffer|Math|BigInt|Number|String|Object|Array|Date|Error|JSON|Uint8Array|ArrayBuffer|DataView|TextEncoder|TextDecoder|atob)$/.test(s) && !(s in HELPERS);
 
 export interface WasmJs {
   code: string;
@@ -73,8 +74,8 @@ export interface WasmJs {
   /** 代码最后先执行的导出函数（页面加载模块时也先执行它们）：和真的模块对着跑时，那边也要先执行 */
   first: string[];
 }
-/** 记录到的一次调用：参数、返回值，参数和返回值当地址时那里的内容（wasm-panel.ts 的 WasmCall） */
-export interface WasmSeen { args: unknown[]; result: unknown; memory: { where: string; address: number; text: string; printable: boolean }[] }
+/** 记录到的一次调用：参数、返回值，参数和返回值当地址时那里的内容；out：结果在内存里的，怎么给的（wasm-panel.ts 的 WasmCall） */
+export interface WasmSeen { args: unknown[]; result: unknown; memory: { where: string; address: number; text: string; printable: boolean }[]; out?: WasmOut }
 /** 太大的不翻：翻出来也没法看 */
 const MAX_FUNCTIONS = 400, MAX_INSTRUCTIONS = 120_000;
 
@@ -510,83 +511,103 @@ export function wasmToJs(bytes: Uint8Array, exportName: string): WasmJs | { no: 
   return { code: L.join('\n') + '\n', functions: done.size, imports: [...t.imports.keys()].map((f) => m.importList[f].module + '.' + m.importList[f].name), name: t.nameOf(exp.index), params: type.params, results: type.results, first: starters.map((e) => e.name), ...(maker ? { alloc: { name: t.nameOf(maker.index), args: t.typeOf(maker.index).params.length } } : {}) };
 }
 
-/** 记录到的内容太长时只记了开头：这么长的不拿来当例子（放回去的不完整，结果对不上） */
+/** 返回的文字这么长、又没有给出长度的，可能只记了开头：只比开头 */
 const TEXT_KEPT = 200;
-const value = (v: unknown, type: string): string | null => (type === 'i64' ? (typeof v === 'bigint' ? v + 'n' : typeof v === 'string' && /^-?\d+$/.test(v) ? v + 'n' : null) : typeof v === 'number' ? (Object.is(v, -0) ? '-0' : String(v)) : null);
+const value = (v: unknown, type: string): string | null => (type === 'i64' ? (typeof v === 'bigint' ? v + 'n' : typeof v === 'number' || (typeof v === 'string' && /^-?\d+$/.test(v)) ? v + 'n' : null) : typeof v === 'number' ? (Object.is(v, -0) ? '-0' : String(v)) : null);
 const sizeOf = (s: string): number => new TextEncoder().encode(s).length;
+/** 结果写进传入的地方的：第几个参数是那个地方 */
+const roomAt = (c: WasmSeen): number => (c.out?.how === 'pair' ? 0 : c.out?.how === 'arg' ? c.out.arg ?? -1 : -1);
 /**
- * 一次调用的各个参数怎么写：指向文字的写成 newText("…")，后面跟着它的长度的（Rust 的字符串末尾没有 0）只取这么长；别的照数写。
- * 有一个像地址、那里又不是文字的（二进制、输出用的缓冲区），或者文字没读完整的：不能照着再跑一遍，null
+ * 一次调用的各个参数怎么写：指向文字的写成 newText("…")，后面跟着它的长度的（Rust 的字符串末尾没有 0）只取这么长；放结果的地方写成 ret；别的照数写。
+ * 有一个像地址、那里又不是文字的（二进制），或者文字没读完整的：不能照着再跑一遍，null
  */
 function argsOf(js: WasmJs, c: WasmSeen): string[] | null {
   if (c.args.length !== js.params.length) return null;
-  const out: string[] = [];
+  const out: string[] = [], room = roomAt(c);
   for (const [i, x] of c.args.entries()) {
     const v = value(x, js.params[i]), at = c.memory.find((m) => m.where === '参数 ' + (i + 1));
     if (v === null) return null;
+    if (i === room) { out.push('ret'); continue; }
     // 1024 以下的是长度、个数这些，不是地址
     if (js.params[i] !== 'i32' || typeof x !== 'number' || x < 1024 || !at) { out.push(v); continue; }
     const next = c.args[i + 1], whole = at.printable ? sizeOf(at.text) : 0;
     if (!at.printable) return null;
     if (typeof next === 'number' && next > 0 && next <= whole) { const cut = new TextDecoder().decode(new TextEncoder().encode(at.text).slice(0, next)); if (sizeOf(cut) !== next) return null; out.push('newText(' + JSON.stringify(cut) + ')'); continue; }
-    if (whole >= TEXT_KEPT) return null;
+    // 记录时一处最多只留 256 个字节（认出是完整文字的除外）：正好这么长的当成没读完
+    if (whole === 256) return null;
     out.push('newText(' + JSON.stringify(at.text) + ')');
   }
   return out;
 }
-export const usableCalls = (js: WasmJs, calls: readonly WasmSeen[]): WasmSeen[] => calls.filter((c) => argsOf(js, c) !== null).slice(0, 4);
+export const usableCalls = (js: WasmJs, calls: readonly WasmSeen[]): WasmSeen[] => calls.filter((c) => argsOf(js, c) !== null && (!c.out || c.out.n <= 65536)).slice(0, 4);
+/** 怎么把结果读成文字（got 是返回的）；返回的就是要的数：null */
+function readOut(c: WasmSeen): string | null {
+  const o = c.out;
+  if (!o) return c.memory.some((m) => m.where === '返回值' && m.printable) ? 'readText(got)' : null;
+  const read = o.s !== undefined ? 'readText(' : 'readHex(';
+  return o.how === 'ptr' ? 'readText(got)' : o.how === 'pair' ? read + '...readBack(ret))' : o.how === 'multi' ? read + 'got[0], got[1])' : o.how === 'packed' ? read + 'Number(BigInt.asUintN(64, got) >> 32n), Number(got & 0xffffffffn))' : read + 'ret, ' + (typeof c.result === 'number' && c.result === o.n ? 'got' : o.n) + ')';
+}
+/** 页面里的结果；短的才完整 */
+const seenOut = (c: WasmSeen): { text: string; whole: boolean } | null => { const m = c.out ? null : c.memory.find((x) => x.where === '返回值' && x.printable); return c.out ? { text: c.out.s ?? c.out.h ?? '', whole: true } : m ? { text: m.text, whole: m.text.length < TEXT_KEPT } : null; };
 /**
- * 翻出来的代码加上两个放字符串、读字符串的小函数；记录到调用的，把那几次的参数写成例子，运行就看得到结果。
- * asCheck：不打印，把每次的返回值和它指向的文字收成数组（沙箱里核对用）
+ * 翻出来的代码加上放字符串、读字符串的小函数；记录到调用的，把那几次的参数写成例子，运行就看得到结果。
+ * asCheck：不打印，把每次的返回值和读出来的结果收成数组（沙箱里核对用）
  */
 export function wasmJsProgram(js: WasmJs, calls: readonly WasmSeen[], asCheck = false): string {
-  const room = js.alloc ? js.alloc.name + '(b.length + 1' + (js.alloc.args > 1 ? ', 1' : '') + ')' : 'spare';
-  const L = [js.code.trimEnd(), '', '// 把一段文字放进内存（末尾补 0），返回它的地址' + (js.alloc ? '：地方是模块自己申请的' : ''), ...(js.alloc ? [] : ['let spare = Math.max(0, mem.length - 16384);']),
-    'function newText(text) {', '    const b = new TextEncoder().encode(text), at = ' + room + ';', ...(js.alloc ? [] : ['    spare += (b.length + 8) & -8;']), '    mem.set(b, at); mem[at + b.length] = 0;', '    return at;', '}',
-    '// 从内存里读一段文字；不给长度就读到 0 为止', 'function readText(at, size) {', '    at >>>= 0;', '    const end = size === undefined ? mem.indexOf(0, at) : at + size;', '    return new TextDecoder().decode(mem.slice(at, end < 0 ? mem.length : end));', '}'];
-  const list = usableCalls(js, calls);
+  const list = usableCalls(js, calls), args = list.map((c) => argsOf(js, c)!), reads = list.map(readOut), rust = js.alloc?.name === '__wbindgen_malloc', back = rust && !js.results.length && js.params[0] === 'i32', uses = (s: string): boolean => reads.some((x) => x?.includes(s));
+  const L = [js.code.trimEnd(), '', '// 在内存里要一块地方，返回它的地址' + (js.alloc ? '（模块自己的 ' + js.alloc.name + '）' : ''),
+    ...(js.alloc ? ['const newRoom = (size) => ' + js.alloc.name + '(size' + (js.alloc.args > 1 ? ', 8' : '') + ');'] : ['let spare = Math.max(0, mem.length - 16384);', 'function newRoom(size) { const at = spare; spare += (size + 7) & -8; return at; }']),
+    '// 把一段文字放进内存（末尾补 0），返回它的地址', 'function newText(text) {', '    const b = new TextEncoder().encode(text), at = newRoom(b.length + 1);', '    mem.set(b, at); mem[at + b.length] = 0;', '    return at;', '}',
+    '// 从内存里读一段文字；不给长度就读到 0 为止', 'function readText(at, size) {', '    at >>>= 0;', '    const end = size === undefined ? mem.indexOf(0, at) : at + size;', '    return new TextDecoder().decode(mem.slice(at, end < 0 ? mem.length : end));', '}',
+    ...(uses('readHex') ? ['// 读一段字节，写成十六进制', 'const readHex = (at, size) => Array.from(mem.slice(at >>> 0, (at >>> 0) + size), (b) => b.toString(16).padStart(2, \'0\')).join(\'\');'] : []),
+    ...(uses('readBack') || back ? ['// Rust 的函数把结果的地址、长度写在第一个参数指的地方', 'const readBack = (ret) => [view.getInt32(ret, true), view.getInt32(ret + 4, true)];'] : [])];
   if (asCheck) L.push('const rows = [];');
   list.forEach((c, i) => {
-    const back = c.memory.find((m) => m.where === '返回值' && m.printable), call = js.name + '(' + argsOf(js, c)!.join(', ') + ')', want = js.results.length === 1 ? value(c.result, js.results[0]) : null;
-    L.push('', '// 记录到的第 ' + (i + 1) + ' 次调用', '{', '    const got = ' + call + ';');
-    if (asCheck) L.push('    rows.push([String(got), ' + (back ? 'readText(got)' : 'null') + ']);');
-    // 返回的是文字的地址：地址和页面里的不一样没关系，看文字
-    else if (back) L.push('    console.log(readText(got)); // 页面里是 ' + JSON.stringify(back.text.length < TEXT_KEPT ? back.text : back.text.slice(0, TEXT_KEPT) + '…').replace(/\u2028|\u2029/g, ' '));
+    const how = reads[i], seen = seenOut(c), want = js.results.length === 1 ? value(c.result, js.results[0]) : null, room = roomAt(c);
+    L.push('', '// 记录到的第 ' + (i + 1) + ' 次调用', '{', ...(room >= 0 ? ['    const ret = newRoom(' + (c.out!.how === 'pair' ? 16 : Math.max(64, c.out!.n + 1)) + ');'] : []), '    const got = ' + js.name + '(' + args[i].join(', ') + ');');
+    if (asCheck) L.push('    rows.push([String(got), ' + (how ?? 'null') + ']);');
+    // 结果在内存里的：地址和页面里的不一样没关系，看内容
+    else if (how && seen) L.push('    console.log(' + how + '); // 页面里是 ' + JSON.stringify(seen.text.length <= 400 ? seen.text : seen.text.slice(0, 400) + '…').replace(/\u2028|\u2029/g, ' '));
     else L.push('    console.log(got);' + (want !== null ? ' // 页面里是 ' + want : ''));
     L.push('}');
   });
-  if (!list.length && !asCheck) L.push('', '// 例子：' + js.name + '(' + js.params.map((p) => (p === 'i64' ? '0n' : p === 'i32' ? 'newText("文字")' : '0')).join(', ') + ')，返回的是地址就用 readText(…) 读');
+  if (!list.length && !asCheck) {
+    // Rust 的字符串传地址和长度；两个两个配，单出来的是对象的地址
+    const rest = js.params.slice(back ? 1 : 0), one = (p: string): string => (p === 'i64' ? '0n' : p === 'i32' ? 'newText("文字")' : '0'), pairs = rust ? [...(rest.length % 2 ? ['0'] : []), ...Array.from({ length: rest.length >> 1 }, () => 'newText("abc"), 3')] : rest.map(one);
+    L.push('', back ? '// 例子：const ret = newRoom(16); ' + js.name + '(' + ['ret', ...pairs].join(', ') + '); console.log(readText(...readBack(ret)));' : '// 例子：' + js.name + '(' + pairs.join(', ') + ')，返回的是地址就用 readText(…) 读');
+  }
   if (asCheck) L.push('return rows;');
   return L.join('\n') + '\n';
 }
 /**
- * 这几次和记录到的一样不一样：返回的是文字的地址就比文字（内存怎么分的和页面里不同，地址可以不一样），别的比返回值。
+ * 这几次和记录到的一样不一样：结果在内存里的比那里的内容（内存怎么分的和页面里不同，地址可以不一样），别的比返回值。
  * 返回值像个地址、那里又不是文字的比不了，不算在里面
  */
 export function sameAsSeen(js: WasmJs, calls: readonly WasmSeen[], rows: unknown): { same: number; of: number; bad: string } {
   const list = usableCalls(js, calls), got = Array.isArray(rows) ? rows as [string, string | null][] : [];
   let same = 0, of = 0, bad = '';
   list.forEach((c, i) => {
-    const back = c.memory.find((m) => m.where === '返回值' && m.printable), r = got[i];
-    if (!r || (!back && typeof c.result === 'number' && c.result >= 1024 && c.memory.some((m) => m.where === '返回值'))) return;
+    const seen = seenOut(c), r = got[i];
+    if (!r || (!seen && (!js.results.length || (typeof c.result === 'number' && c.result >= 1024 && c.memory.some((m) => m.where === '返回值'))))) return;
     of++;
-    const ok = back ? (back.text.length < TEXT_KEPT ? r[1] === back.text : (r[1] ?? '').startsWith(back.text)) : !js.results.length || r[0] === String(c.result);
-    if (ok) same++; else bad ||= '第 ' + (i + 1) + ' 次：翻出来的 ' + (back ? JSON.stringify((r[1] ?? '').slice(0, 80)) : r[0]) + '，记录到的 ' + (back ? JSON.stringify(back.text.slice(0, 80)) : String(c.result));
+    const ok = seen ? (seen.whole ? r[1] === seen.text : (r[1] ?? '').startsWith(seen.text)) : r[0] === String(c.result);
+    if (ok) same++; else bad ||= '第 ' + (i + 1) + ' 次：翻出来的 ' + (seen ? JSON.stringify((r[1] ?? '').slice(0, 80)) : r[0]) + '，记录到的 ' + (seen ? JSON.stringify(seen.text.slice(0, 80)) : String(c.result));
   });
   return { same, of, bad };
 }
 
 /**
  * 在沙箱里跑的核对程序：真的模块和翻出来的 JS，喂一样的参数、一样的内存，比返回值和整段内存。页面给的函数两边都用返回 0 的替身。
- * 先跑 JS 那边，循环有上限：随便给的参数可能让它转几百万圈，转太多的那一组不算；JS 跑得完的，真的 WASM 一定跑得完
+ * 先跑 JS 那边，循环有上限：随便给的参数可能让它转几百万圈，转太多的那一组不算；JS 跑得完的，真的 WASM 一定跑得完。
+ * 模块有自己的 malloc 的，前一半照习惯给：文字放进它申请的地方（Rust 的跟着长度，第一个参数是放结果的地方），后一半随便给
  */
 export function wasmJsCheck(bytes: Uint8Array, exportName: string, js: WasmJs, groups = 8): string {
   const m = readModule(bytes), result = (i: number): string => m.types[m.funcType[i]]?.results[0] ?? '';
-  const limited = js.code.replace(/=> Date\.now\(\)/g, '=> 0').replace(/(while \(true\) \{|do \{)$/gm, "$1 if (++__n > 400000) throw new Error('__long');") + '\nreturn { f: ' + js.name + ', mem: () => mem };';
+  const limited = js.code.replace(/=> Date\.now\(\)/g, '=> 0').replace(/(while \(true\) \{|do \{)$/gm, "$1 if (++__n > 400000) throw new Error('__long');") + '\nreturn { f: ' + js.name + ', mem: () => mem, alloc: ' + (js.alloc?.name ?? 'null') + ' };';
   const data = m.data.reduce((a, d) => Math.max(a, (d.address ?? 0) + d.end - d.start), 1);
   return `(function () {
   var bytes = Uint8Array.from(atob(${JSON.stringify(b64(bytes))}), function (c) { return c.charCodeAt(0); }), mod = new WebAssembly.Module(bytes), make = new Function('var __n = 0;\\n' + ${JSON.stringify(limited)});
-  var kinds = ${JSON.stringify(m.importList.map((x, i) => [x.module, x.name, result(i)]))}, params = ${JSON.stringify(js.params)}, seed = 7, same = 0, tried = 0, failed = 0, bad = '';
+  var kinds = ${JSON.stringify(m.importList.map((x, i) => [x.module, x.name, result(i)]))}, params = ${JSON.stringify(js.params)}, alloc = ${JSON.stringify(js.alloc ?? null)}, rust = ${js.alloc?.name === '__wbindgen_malloc'}, back = ${!js.results.length && js.params[0] === 'i32'}, seed = 7, same = 0, tried = 0, failed = 0, bad = '';
   function rnd(n) { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; }
   function stubs() {
     var o = {};
@@ -598,12 +619,25 @@ export function wasmJsCheck(bytes: Uint8Array, exportName: string, js: WasmJs, g
     return o;
   }
   function run(f, args) { try { return [0, String(f.apply(null, args))]; } catch (e) { return [e instanceof ReferenceError || (e instanceof TypeError && !/not a function/.test(e.message)) ? 2 : 1, String(e && e.message)]; } }
+  function plain(t, base) { return t === 'i64' ? BigInt(rnd(1 << 20)) : t === 'i32' ? [base + rnd(8) * 64, rnd(60), base + 512 + rnd(8) * 16][rnd(3)] : t === 'externref' ? 'text' + rnd(9) : rnd(1000) / 8; }
+  function usual(i, mine, ex, mems) {
+    var room = function (b) { var n = b.length || 1, a = alloc.args > 1 ? mine.alloc(n, rust ? 1 : 8) : mine.alloc(n), x = alloc.args > 1 ? ex[alloc.name](n, rust ? 1 : 8) : ex[alloc.name](n); if (a !== x) throw new Error('申请内存给的地址不一样'); mine.mem().set(b, a >>> 0); new Uint8Array(mems[0].buffer).set(b, a >>> 0); return a; };
+    var letters = ['abcdefghijklmnopqrstuvwxyz0123456789', '0123456789abcdef', 'page=1&kw=abc'][i % 3], text = function () { var n = [11, 16, 32, 45, 16, 1, 24][rnd(7)], b = []; while (b.length < n) b.push(letters.charCodeAt(rnd(letters.length))); return b; };
+    var out = [], k = 0;
+    if (rust && back) { out.push(room(new Array(16).fill(0))); k = 1; }
+    while (k < params.length) {
+      if (params[k] !== 'i32') { out.push(plain(params[k++], 0)); continue; }
+      var b = text();
+      if (rust && params[k + 1] === 'i32') { out.push(room(b), b.length); k += 2; } else if (rust) { out.push(rnd(60)); k++; } else { out.push(room(b.concat(0))); k++; }
+    }
+    return out;
+  }
   for (var i = 0; i < ${groups * 2} && same < ${groups} && !bad; i++) {
     var o = stubs(), ex = new WebAssembly.Instance(mod, o).exports, mine = make(), mems = Object.values(ex).concat(Object.values(o).flatMap(function (x) { return Object.values(x); })).filter(function (x) { return x instanceof WebAssembly.Memory; });
     ${JSON.stringify(js.first)}.forEach(function (k) { ex[k](); });
     var size = mine.mem().length, base = Math.max(0, Math.min(size - 4096, Math.ceil(${data} / 65536) * 65536));
     for (var k = 0; k < 1024 && size >= 4096; k++) { var b = rnd(8) ? 97 + rnd(26) : rnd(256); mine.mem()[base + k] = b; new Uint8Array(mems[0].buffer)[base + k] = b; }
-    var args = params.map(function (t) { return t === 'i64' ? BigInt(rnd(1 << 20)) : t === 'i32' ? [base + rnd(8) * 64, rnd(60), base + 512 + rnd(8) * 16][rnd(3)] : t === 'externref' ? 'text' + rnd(9) : rnd(1000) / 8; });
+    var args; try { args = alloc && i < ${Math.ceil(groups / 2)} ? usual(i, mine, ex, mems) : params.map(function (t) { return plain(t, base); }); } catch (e) { bad = '准备输入时：' + String(e && e.message); break; }
     var b1 = run(mine.f, args);
     if (b1[1] === '__long' || /call stack/i.test(b1[1])) continue;
     tried++;

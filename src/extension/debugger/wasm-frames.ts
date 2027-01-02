@@ -11,6 +11,7 @@
  * 每个值是 V8 的 wasmvalue 对象，Runtime.getProperties 读它的 type、value（不执行页面代码）。
  */
 import type { WasmFunc } from '../../core/wasm-code.js';
+import { chunkIn, chunkMark, outOf, outTries, sizeAfter, WASM_LOW, type WasmChunk, type WasmIn, type WasmOut } from '../../core/wasm-values.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
@@ -193,6 +194,52 @@ export async function wasmMemory(send: Send, frame: any): Promise<string | null>
   const first = (Array.isArray(pr?.result) ? pr.result : []).find((x: any) => x?.value?.objectId && x.value.className === 'Memory');
   return first?.value?.objectId ?? null;
 }
+
+/**
+ * 在内存里一次读几处（只读：建一个视图、读出来）。list 里一处写成 [地址, 长度或 0, 1 是「那里写着地址、长度，读它们指的那一段」]；每处最多 cap 个字节。
+ * 读到长度和第一个 0 里靠后的那个为止，不到 64 个的读够 64 个（看返回时变没变）。没给长度、又碰到文字里不会有的控制字符的，不是文字，也只读 64 个
+ */
+const CHUNKS = `function (list, cap) {
+  var b = new Uint8Array(this.buffer), z = b.length, out = [], u32 = function (p) { return (b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24) >>> 0; };
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i][0], n = list[i][1], a = [], zero = -1;
+    out[i] = null;
+    if (list[i][2]) { if (!(p >= 8 && p + 8 <= z)) continue; n = u32(p + 4); p = u32(p); if (!n || p + n > z) continue; }
+    if (!(p >= 1024 && p < z)) continue;
+    if (p + n > z) n = 0;
+    for (var j = 0, e = Math.min(cap, z - p); j < e; j++) { var v = b[p + j]; if (v === 0 && zero < 0) zero = j; else if (v < 9 && !n && zero < 0) zero = -2; if (zero !== -1 && j >= n && j >= 64) break; a[j] = v; }
+    out[i] = { at: p, n: n, b: a, zero: zero < 0 ? -1 : zero, start: b[p - 1] === 0 || p % 4 === 0 };
+  }
+  return out;
+}`;
+/** 参数、返回的内容最多读多少个字节 */
+const CAP = 65536;
+async function chunksAt(send: Send, memory: string, spots: { at: number; n?: number; pair?: boolean }[], cap: number): Promise<(WasmChunk | null)[]> {
+  const r = await send('Runtime.callFunctionOn', { objectId: memory, functionDeclaration: CHUNKS, arguments: [{ value: spots.map((x) => [x.at, x.n ?? 0, x.pair ? 1 : 0]) }, { value: cap }], returnByValue: true, silent: true, throwOnSideEffect: true });
+  return !r?.exceptionDetails && Array.isArray(r?.result?.value) ? r.result.value : [];
+}
+/** 进去时看到的：参数里的数、它们指的内容、那几处的开头（返回时看变没变）、原样的字节（面板上写十六进制用） */
+export interface WasmEntry { nums: (number | null)[]; ins: (WasmIn | null)[]; marks: Map<number, number[]>; raw: Map<number, number[]>; rust: boolean }
+/** wasm-bindgen（Rust）的模块：字符串总是「地址、长度」，返回字符串的没有返回值 */
+export const isRust = (m: WasmModuleFuncs): boolean => m.funcs.some((f) => /^__wbindgen_/.test(f.name));
+/** 停在入口时，参数指的内容（参数都不像地址的不读内存）。memory：已经在找的那块内存（和读参数并排发的，省得等） */
+export async function wasmInputs(send: Send, frame: any, vals: (WasmValue | null)[], rust: boolean, memory?: Promise<string | null>): Promise<WasmEntry> {
+  const nums = vals.map((v) => (v?.type === 'i32' && /^-?\d+$/.test(v.text) ? Number(v.text) >>> 0 : null)), e: WasmEntry = { nums, ins: nums.map(() => null), marks: new Map(), raw: new Map(), rust };
+  const which = nums.flatMap((p, i) => (p !== null && p >= WASM_LOW ? [i] : [])), mem = which.length ? await (memory ?? wasmMemory(send, frame)) : null;
+  if (!mem) return e;
+  const got = await chunksAt(send, mem, which.map((i) => ({ at: nums[i]!, n: sizeAfter(nums, i) })), CAP);
+  which.forEach((i, k) => { const x = got[k]; if (x) { e.ins[i] = chunkIn(x, rust); e.marks.set(i, chunkMark(x)); e.raw.set(i, x.b.slice(0, 256)); } });
+  return e;
+}
+/** 停在出口时，函数给出的文字、字节（在内存里的）；没有给 null */
+export async function wasmOutput(send: Send, frame: any, vals: (WasmValue | null)[], results: number, e: WasmEntry, memory?: Promise<string | null>): Promise<WasmOut | null> {
+  const tries = outTries(vals, results, e), mem = tries.length ? await (memory ?? wasmMemory(send, frame)) : null;
+  return mem ? outOf(tries, await chunksAt(send, mem, tries, CAP), e.marks) : null;
+}
+/** 停在出口，签名上没有返回值、内存里也没看到结果的（2027-01-02 携程的 session_sign_request：返回的是页面的 JS 对象，内存里只有它的序号） */
+export const NO_RESULT = '没有返回值，或者返回的是 JS 对象';
+/** 没有返回值的导出函数值不值得记：Rust 的（字符串结果写在第一个参数指的地方），名字像签名、加解密的（写进传入的缓冲区） */
+export const mayGive = (f: WasmFunc, rust: boolean, signer: RegExp): boolean => f.results.length > 0 || (rust ? f.params[0] === 'i32' : f.params.length >= 2 && signer.test(f.name));
 
 /**
  * 一个模块的导出函数上要下的断点：入口一个，出口（return、最后的 end）各一个。同一个函数导出了几个名字的只下一次；

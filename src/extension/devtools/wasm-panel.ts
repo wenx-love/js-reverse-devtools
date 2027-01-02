@@ -19,6 +19,7 @@ import { inspectWasm, sigText, type WasmModuleInfo } from '../../core/wasm-inspe
 import { wasmAlgos, type WasmAlgos } from '../../core/wasm-algos.js';
 import { localTry } from './panel/local-worker.js';
 import { wasmFrameUrl } from '../debugger/wasm-frames.js';
+import type { WasmOut } from '../../core/wasm-values.js';
 
 export interface WasmCall {
   seq: number;
@@ -26,6 +27,8 @@ export interface WasmCall {
   args: unknown[];
   result: unknown;
   memory: { where: string; address: number; text: string; printable: boolean }[];
+  /** 结果在内存里的：怎么给的、写的是什么 */
+  out?: WasmOut;
   caller: { scriptId: string; lineNumber: number; columnNumber: number; fn: string };
 }
 
@@ -234,9 +237,16 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
       return [...mods.values()].filter((m) => m.bytes && !m.sameAs).map((m) => ({ scriptId: m.scriptId, url: m.url, name: short(m), bytes: m.bytes! }));
     },
     /** 这个导出函数会用到哪些算法（按模块里的常量认的）；没认出来的空数组 */
-    algosOf(scriptId: string, exportName: string): { sure: string[]; maybe: string[] } {
-      const a = mods.get(scriptId)?.algos;
+    algosOf(scriptId: string, exportName: string, url = ''): { sure: string[]; maybe: string[] } {
+      const a = (mods.get(scriptId) ?? [...mods.values()].find((o) => url && (o.url === url || wasmFrameUrl(o.url) === url)))?.algos;
       return { sure: a?.byExport.get(exportName) ?? [], maybe: a?.maybe.get(exportName) ?? [] };
+    },
+    /** 把一个导出函数翻成 JS（字段结论最后的按钮）。没有这个模块的字节给 false */
+    toJs(scriptId: string, url: string, exportName: string): boolean {
+      const had = mods.get(scriptId), m = had?.bytes ? had : [...mods.values()].find((o) => o.bytes && url && (o.url === url || wasmFrameUrl(o.url) === url));
+      if (!m?.bytes) return false;
+      ctx.toJs({ name: fileBase(m), bytes: m.bytes }, exportName, ctx.calls(m.scriptId).filter((c) => c.exportName === exportName));
+      return true;
     },
     /** 页面里有几个 WASM 模块 */
     count(): number { return mods.size; },

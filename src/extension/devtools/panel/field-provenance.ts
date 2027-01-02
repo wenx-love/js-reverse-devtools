@@ -47,7 +47,7 @@ import { goneLines, startCallRecording } from './call-recording.js';
 import { type FoundWriter, type RuleShown, explained, ruleOnlyLines, ruleStepsByCode, xorLeadFor, xorLeadLines } from './field-custom.js';
 import { wasmLeadFor, wasmWriterLines } from './field-wasm.js';
 import { envelopeLines, recordedVerdictLines, sm2VerdictLines, subtleVerdictLines } from './field-verdict-lines.js';
-import { warmVerdict } from './verdict-ahead.js';
+import { nearOf, warmVerdict } from './verdict-ahead.js';
 import { encodedLines, fieldVerdictLines, quickVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest, ruleDigestLines, secretLike } from './standard-verdict.js';
 import { noteLater } from './analysis-store.js';
 import { peersOf } from './message-store.js';
@@ -133,6 +133,8 @@ async function byBytecode(r: NetworkRequestInfo, f: WireField, out: HTMLElement)
 const ORIGIN_WAIT_MS = 700;
 /** 点开字段先按原文试一遍算不算得出来，最多等这么久，再去生成还原视图、找写入位置 */
 const QUICK_FIRST_MS = 2000;
+/** 写入位置列出来以后，那一遍还没做完的再等这么久 */
+const QUICK_LAST_MS = 3500;
 /** known：来源已经查到了；late：先往下做了，后来才查到来源（用它从头写一遍，和一开始就等到时一样） */
 async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement, known: FieldOrigin | null, late: (origin: FieldOrigin) => void): Promise<void> {
   const seq = ++session.provSeq;
@@ -429,22 +431,37 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     return { sc, scriptId, restored, code, stack: rawStack.map((s) => ({ frame: s.frame, offset: toView(s.offset) })).filter((s) => s.offset >= 0), paused: all(pausedAt.get(sc)), rec: all(recAt.get(sc)), writers, offStack };
   }
   const firstScripts = [...byScript].slice(0, PROV_SCRIPT_MAX);
-  let concluded = false;
+  let concluded = false, enough = false;
+  /** 先试的那一遍试出来的 */
+  let tried: HTMLElement[] = [];
   const trying = settledEarly || !canBeDigest(valueShape(f.value)) ? null : (async () => {
-    // 先看最像的：写了这个字段、里面有摘要字样的，大的脚本靠后（读一遍要几秒）。看一个试一次，试出来就停
+    // 先看最像的：写了这个字段、里面有摘要字样的，大的脚本靠后（读一遍要几秒）。第一个写了这个字段的单独试，没试出来再看后面的。
+    // 2027-01-02 爱奇艺的 sign：写字段的脚本只是调用，算签名的函数在另一个打包文件里，不在调用栈上；原来每加一个脚本就全部重算一遍，轮不到它
     const on = firstScripts.map(([sc]) => sc), header = f.where === 'header';
     const rank = (sc: Script): number => (mayWriteField(sc, f.field, header) ? 2 : 0) + (/md5|sha-?(1|256|512)|hmac|sm3|createHash|digest/i.test(sc.source) ? 3 : 0) + (on.includes(sc) ? 2 : 0) - (sc.source.length > 1_000_000 ? 2 : 0);
-    const todo = placeFirst(scripts.filter((sc) => sc.source.length <= 3_000_000 && fieldMention(sc, f.field, header) !== null), r).map((sc, i) => ({ sc, i, k: rank(sc) })).sort((x, y) => y.k - x.k || x.i - y.i).slice(0, 5), list: Prep[] = [];
-    let got: HTMLElement[] | null = null;
-    for (const { sc } of todo) {
-      const p = await look(sc, '', [], true, 'ahead');
-      if (seq !== session.provSeq || concluded) return;
-      if (!p?.writers.length) continue;
-      list.push(p);
-      got = await quickVerdictLines(r, f, list, () => seq === session.provSeq && !concluded);
-      if (got?.length) break;
+    const todo = placeFirst(scripts.filter((sc) => sc.source.length <= 3_000_000 && fieldMention(sc, f.field, header) !== null), r).map((sc, i) => ({ sc, i, k: rank(sc) })).sort((x, y) => y.k - x.k || x.i - y.i).slice(0, 7).map((x) => x.sc), list: Prep[] = [], going = (): boolean => seq === session.provSeq && !enough;
+    const ready: Prep[] = [];
+    let got = null as HTMLElement[] | null;
+    // 没有一个脚本里看得到这个名字（混淆过，要先解码十几秒）：签名要的值可能都在请求里，用不着代码（国家医保局的 x-tif-signature = SHA-256(时间戳 + nonce + 时间戳)）
+    if (!todo.length) got = await quickVerdictLines(r, f, [], going);
+    let n = 0, one: Prep | null = null, allRead = false, wake = (): void => undefined, failed = (): void => undefined;
+    while (n < todo.length && !one && going()) { const p = await look(todo[n++], '', [], true, 'ahead'); if (!p) continue; list.push(p); if (p.writers.length) one = p; else ready.push(p); }
+    // 它多半一下子就试出来：没试出来，或者过了 450 毫秒还没结果，才去读后面的（同时读会拖慢它）
+    const slow = one ? new Promise<void>((done) => { failed = done; setTimeout(done, 450); }) : null;
+    void (async () => { await slow; for (const sc of todo.slice(n)) { if (!going() || got?.length) break; const p = await look(sc, '', [], true, 'field'); if (!p || !going()) continue; await nearOf(p, false, 'field'); list.push(p); ready.push(p); wake(); } })().catch(() => undefined).then(() => { allRead = true; wake(); });
+    if (one && going()) got = await quickVerdictLines(r, f, [one], going);
+    failed();
+    // 读好一批试一批；都读完了还没有，全部合在一起再试一次（拼法在一个脚本里、盐在另一个里的）
+    while (!got?.length && going()) {
+      if (!ready.length && !allRead) { await new Promise<void>((done) => { wake = done; }); continue; }
+      const last = allRead, batch = last ? list : ready.splice(0);
+      if (batch.length > (last && one ? 1 : 0)) got = await quickVerdictLines(r, f, batch, going);
+      if (last) break;
     }
-    if (!got?.length || seq !== session.provSeq || concluded) return;
+    if (!got?.length || seq !== session.provSeq) return;
+    tried = got;
+    // 写入位置已经列出来了的：放进正在核对的那一行（见下面）
+    if (concluded) return;
     quick = got; quickRow = reproRow(r, f);
     progress(said || '正在找写「' + f.path + '」的位置…');
   })();
@@ -681,6 +698,11 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
   }
   // 写入位置已经显示出来；加密方式核对完再填到值的下面
   if (!verdictPending) return;
+  // 先试的那一遍还没做完的等一等：算签名的函数在别的打包文件里的，只有它看得到。试出来了先显示着
+  if (trying && !tried.length) await Promise.race([trying.catch(() => undefined), new Promise<void>((done) => { setTimeout(done, QUICK_LAST_MS); })]);
+  enough = true;
+  if (seq !== session.provSeq) return;
+  if (tried.length && !quick.length) { quick = tried; verdictPending.before(...quick); verdictPending.hidden = true; }
   const verdict = await fieldVerdictLines(r, f, prepared, origin, recorded, () => seq === session.provSeq, (text) => { if (seq === session.provSeq) verdictPending.textContent = text; }, nat?.why ?? [], wasm, found);
   if (seq !== session.provSeq || !verdict) return;
   // 2026-12-18 用户（match/1 的 m）：真正算摘要的那一处（eval 出来的 window.f = hex_md5(…)）也标出来，接在加密方式后面、写入位置上面。
@@ -699,6 +721,8 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     for (const x of verdict) if ((unsure.includes(x) && /不确定/.test(x.textContent ?? '')) || x.dataset.role === 'action' || x.dataset.role === 'before') x.style.display = 'none';
   }
   for (const x of quick) x.remove();
+  // 算法也核对出来了的：上面那一行改成说是谁算的，不写两遍「加密方式」
+  if (recorded?.wasm && verdict.some((x) => x.dataset.role === 'head' && /^加密方式/.test(x.textContent ?? ''))) { const l = recorded.wasm.querySelector('.req-prov-label'); if (l) l.textContent = '算它的函数：'; }
   verdictPending.replaceWith(...verdict);
   if (unsure.length) undecided = { seq, origin, frames: [...r.frames, ...(recorded?.frames ?? [])], found, vms };
   // 2026-12-14 第 5 步：搜到的管线把那句提醒里的每一个值（同一个请求里的第二个、别的站点同名接口的也算）都逐字算出来了：
@@ -737,7 +761,7 @@ export async function showBodyProvenance(r: NetworkRequestInfo, f: WireField, ou
   lines.push(...recorded.lines);
   if (recorded.located) {
     // 2026-12-08 用户：「加密方式要写在加密位置的前面」：没定下加密方式的，「不确定」和它的说明、加密过程插在加密位置这一段前面
-    if (!recorded.settled) lines.splice(recorded.placeAt !== undefined ? recAt + recorded.placeAt : lines.length, 0, provHead('warn', '加密方式', '不确定'), ...(recorded.note ? [whyUnsure(recorded.note)] : []), ...(recorded.process ?? []));
+    if (!recorded.settled && !recorded.wasm) lines.splice(recorded.placeAt !== undefined ? recAt + recorded.placeAt : lines.length, 0, provHead('warn', '加密方式', '不确定'), ...(recorded.note ? [whyUnsure(recorded.note)] : []), ...(recorded.process ?? []));
     out.replaceChildren(...lines);
     return;
   }

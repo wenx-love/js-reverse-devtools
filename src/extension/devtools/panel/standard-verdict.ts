@@ -224,7 +224,7 @@ async function digestMatchLines(r: NetworkRequestInfo, f: WireField, m: DigestHi
   return out;
 }
 /** 点开字段时先试的那一遍算出来的：后面核对到这一步直接用 */
-const quickKept = new Map<string, DigestResult>();
+const quickKept = new Map<string, { dg: DigestResult; saltAt: Map<string, SaltSpot> }>();
 const quickKey = (r: NetworkRequestInfo, f: WireField): string => [r.requestId, f.where, f.path, f.value].join('|');
 /**
  * 2027-01-02：真实网站上点开一个签名字段，常常先花十几秒生成还原视图、找写入位置，最后才重算，而重算只要几百毫秒。
@@ -236,7 +236,7 @@ export async function quickVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   const dg = await localTry<DigestResult>({ job: 'digest', value: f.value, atoms: [...atomsOf(r, f), ...near.salts], findings: [], maxMs: 400, ...clockOf(r, near.dated), ...near.code, bodies: earlierBodies(r), strong: true }, 'ahead', '加密方式核对：重算摘要出错');
   if (!alive() || !dg?.match) return null;
   if (quickKept.size >= 24) quickKept.delete(quickKept.keys().next().value as string);
-  quickKept.set(quickKey(r, f), dg);
+  quickKept.set(quickKey(r, f), { dg, saltAt: near.saltAt });
   return digestMatchLines(r, f, dg.match, prepared, near.saltAt, alive);
 }
 /**
@@ -339,7 +339,10 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   const leading = smp.length >= 2 ? searchLeadFor(f, smp, [...salts.map((x) => x.text), ...numLits], { findings: modified.map((x) => x.f) }, 'ahead') : null;
   // 前面就有了结果、不等它的时候，它出的错没有人接
   leading?.catch(() => undefined);
-  const dg = quickKept.get(quickKey(r, f)) ?? await localTry<DigestResult>({ job: 'digest', value: v, atoms: [...atoms, ...salts], findings: allFindings, maxMs: code.signs ? 900 : 1500, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated), ...code, ...(wasmOnly ? {} : { bodies: earlierBodies(r) }), ...(sameThroughLoad(r, f) ? { steady: true } : {}) }, 'field', '加密方式核对：重算摘要出错');
+  const kept = quickKept.get(quickKey(r, f));
+  // 盐写在别的脚本里的（算签名的函数在另一个打包文件里）：那一处也找得到
+  for (const [text, at] of kept?.saltAt ?? []) if (!saltAt.has(text)) saltAt.set(text, at);
+  const dg = kept?.dg ?? await localTry<DigestResult>({ job: 'digest', value: v, atoms: [...atoms, ...salts], findings: allFindings, maxMs: code.signs ? 900 : 1500, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated), ...code, ...(wasmOnly ? {} : { bodies: earlierBodies(r) }), ...(sameThroughLoad(r, f) ? { steady: true } : {}) }, 'field', '加密方式核对：重算摘要出错');
   if (!alive()) return null;
   if (dg && dg.match) {
     verifying = false;
@@ -411,6 +414,8 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   }
   const sw = sl && !sl.verdict.unknown && sl.verdict.exact === sl.verdict.n ? searchLeadLines(r, f, sl, writerScripts(prepared)) : null;
   if (sw?.settled) return [...out, ...sw.lines];
+  // 记录到了是哪个 WASM 函数算的（上面写着函数、参数，最后有「翻成 JS」）：不写不确定，也不用再记录
+  if (recorded?.wasm) return [...out, ...(sw?.lines ?? [])];
   // ⑥ 都核对不出来：写不确定；why：看得出原因的（在 JSVMP 解释器里算的），和下面的原因一样不显示（见 whyUnsure）
   const reasons = why.map(whyUnsure);
   if (sw) out.push(...sw.lines, ...reasons);

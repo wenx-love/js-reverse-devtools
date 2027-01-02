@@ -16,6 +16,7 @@ import { initManualPanel } from './manual-panel.js';
 import { initVmPanel } from './vm-panel.js';
 import { initWasmPanel } from './wasm-panel.js';
 import { showWasmJs } from './panel/wasm-js-window.js';
+import { recordedWasmCalls, wasmRows } from './panel/field-wasm.js';
 import { buildCallReader } from '../../core/vm-trace.js';
 import { getScriptAst } from '../../core/capture-validation.js';
 import { lineStartOffsets } from '../../core/generator.js';
@@ -510,7 +511,7 @@ session.vmPanel = initVmPanel({
 });
 // 2026-12-04 路线第 7 项：「WASM」页
 session.wasmPanel = initWasmPanel({
-  calls: (sid) => session.vmPanel?.wasmCalls(sid) ?? [],
+  calls: (sid) => [...(session.vmPanel?.wasmCalls(sid) ?? []), ...recordedWasmCalls(sid)],
   toJs: (mod, name, calls) => { void showWasmJs(mod, name, calls); },
   showVmPane: () => { (document.querySelector('.dock-tab[data-pane="vm"]') as HTMLElement | null)?.click(); },
   log: (level, message) => rtLog(level, message),
@@ -572,6 +573,7 @@ session.manualPanel = initManualPanel({
   autoApply: (scriptId) => applyVerified(scriptId ? pausedScriptListed(scriptId) ?? undefined : undefined),
 });
 (globalThis as any).__obRecoverPanel = {
+  wasmRows,
   // 2026-12-06：每个 Cookie 名字是哪些返回用 Set-Cookie 设的（cookieSetBy 的全部内容，给核对脚本看）
   setCookieNames: () => Object.fromEntries([...cookieSetters.keys()].map((k) => [k, cookieSetBy(k)])),
   // 列表现在列哪些类型（设置里勾的），每个请求算哪一类

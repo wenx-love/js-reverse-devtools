@@ -5,6 +5,7 @@ import type { ChallengeRoundMeta } from '../../core/ruishu-round.js';
 import type { LongText } from '../../core/long-text.js';
 import type { ObservedRequest } from '../../core/observed-request.js';
 import type { RoundSample } from '../../core/round-samples.js';
+import type { WasmOut } from '../../core/wasm-values.js';
 /**
  * CDP 调试器类型定义
  */
@@ -337,6 +338,8 @@ export interface CallRecordValue {
   local?: 'own' | 'changed';
   /** 同上：参数是对象、数组的，内容是返回时读的。函数自己没有改它；交给别的函数改了的，看不出来 */
   held?: true;
+  /** 2027-01-02：WASM 的参数是内存地址的，s、h 写那里的内容，这里是地址 */
+  ptr?: string;
 }
 /** 2026-12-17：太长、没有记下原文的一个字符串：在哪个变量里，多少个字符，均匀取出的一些字符（long-text.ts）。别的字段同 CallRecordValue */
 export interface CallRecordLong extends LongText { name: string; frame: number; at?: number; local?: 'own' | 'changed' }
@@ -363,7 +366,8 @@ export interface CallRecordRow {
   /** kind prim（写字段的函数执行期间调用的浏览器自带函数）：在哪一次写字段的调用里（那一行的 seq）、调用处写了几个实参 */
   within?: number;
   argc?: number;
-  ret?: { s?: string; h?: string; big?: boolean };
+  /** out（2027-01-02）：WASM 函数的结果在内存里，s、h 是那里的内容，怎么给的看这里；first：它返回的数（没有返回值的没有） */
+  ret?: { s?: string; h?: string; big?: boolean; out?: Pick<WasmOut, 'how' | 'arg' | 'at' | 'n'>; first?: string };
   /** 函数自己的参数里的数字、布尔值（原样的写法，如 16、false）；at：在参数里排第几。只用来把调用写给人看，不参与核对 */
   lits?: { name: string; text: string; at: number }[];
   /** 读这次调用用了多少毫秒（页面这段时间停着） */

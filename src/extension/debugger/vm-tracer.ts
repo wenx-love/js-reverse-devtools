@@ -12,7 +12,7 @@
 import { ENTRY_READER, resultExpression, readerExpression, type VmTraceRow, type ReaderParts } from '../../core/vm-trace-page.js';
 import type { VmTracePlan, VmTraceReader } from './types.js';
 import { asCondition } from './condition-checks.js';
-import { wasmBreakpoints, wasmParams, wasmStackTop, wasmMemory, isWasmFrame, onlyIn, pageOrigin, WasmLeftovers, type WasmModuleFuncs, type WasmValue } from './wasm-frames.js';
+import { NO_RESULT, wasmBreakpoints, wasmInputs, wasmOutput, wasmParams, wasmStackTop, wasmMemory, isRust, isWasmFrame, onlyIn, pageOrigin, WasmLeftovers, type WasmEntry, type WasmModuleFuncs, type WasmValue } from './wasm-frames.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
@@ -33,7 +33,7 @@ type Bp =
    * 2026-12-04 路线第 7 项：WASM 导出函数。2026-12-06 spa14：断点按字节位置下在函数的入口（参数是前几个局部变量，调用方 JS 是下一帧）
    * 和出口（return、最后的 end：返回值在表达式栈顶）；key：哪个模块的哪个函数（出口对上同一次调用）
    */
-  | { kind: 'wasm'; label: string; role: 'entry' | 'exit' | 'both'; params: number; results: number; key: string; sid: string; col: number };
+  | { kind: 'wasm'; label: string; role: 'entry' | 'exit' | 'both'; params: number; results: number; rust: boolean; key: string; sid: string; col: number };
 
 /** CDP 的 RemoteObject 写成预览（与页面里的预览同一格式） */
 function remotePreview(o: any): unknown[] {
@@ -80,7 +80,7 @@ export class VmTracer {
   /** 正在处理的暂停（停止时等它处理完再撤断点） */
   private busy: Promise<void> = Promise.resolve();
   /** 进了还没返回的 WASM 调用（出口对上同一个函数、调用栈一样深的那一次） */
-  private wasmOpen: { key: string; depth: number; row: VmTraceRow }[] = [];
+  private wasmOpen: { key: string; depth: number; row: VmTraceRow; entry: WasmEntry }[] = [];
   /**
    * 2026-12-07 gdtv.cn：页面刷新时记录随之结束，可 V8 沿用同一个 WASM 脚本，按脚本编号下的断点还在模块里、调试器却不认了
    * （停下时 hitBreakpoints 是空的，撤不掉；见 wasm-frames.ts 的 WasmLeftovers）。记下这些位置：停在那里直接继续，脚本再报上来时清掉
@@ -156,7 +156,7 @@ export class VmTracer {
         try {
           const r = await this.send('Debugger.setBreakpoint', { location: { scriptId: m.scriptId, lineNumber: 0, columnNumber: b.at }, ...(origin === null ? {} : { condition: asCondition(onlyIn(origin)) }) });
           if (!r?.breakpointId) continue;
-          this.bps.set(r.breakpointId, { kind: 'wasm', label, role: b.role, params: b.f.params.length, results: b.f.results.length, key: m.scriptId + '#' + b.f.index, sid: String(m.scriptId), col: b.at });
+          this.bps.set(r.breakpointId, { kind: 'wasm', label, role: b.role, params: b.f.params.length, results: b.f.results.length, rust: isRust(m), key: m.scriptId + '#' + b.f.index, sid: String(m.scriptId), col: b.at });
           this.leftovers.drop(String(m.scriptId), b.at);
           if (b.role !== 'exit') st.ok = true;
         } catch (e: any) { st.error ??= String(e?.message ?? e).slice(0, 160); }
@@ -247,13 +247,15 @@ export class VmTracer {
           if (!caller || isWasmFrame(caller)) return;
           const loc = caller.location;
           const row: VmTraceRow = { seq: ++this.seq, t: Date.now() - this.t0, kind: 'wasm', label: bp.label, scriptId: loc.scriptId, lineNumber: loc.lineNumber, columnNumber: loc.columnNumber ?? 0, fn: caller.functionName || '' };
-          const args = (await wasmParams(this.send, top, bp.params)).map(wasmPreview);
-          row.data = JSON.stringify({ r: ['u'], a: args });
-          const mem = await wasmMemory(this.send, top).catch(() => null);
-          if (mem) { try { const m = await this.peek(mem, args); if (Object.keys(m).length) row.mem = JSON.stringify(m); } catch { /* 不读 */ } }
+          const memory = bp.params ? wasmMemory(this.send, top).catch(() => null) : undefined, vals = await wasmParams(this.send, top, bp.params);
+          row.data = JSON.stringify({ r: ['u'], a: vals.map(wasmPreview) });
+          // 参数是地址的：是文字就记那段文字（Rust 的字符串后面还接着别的内容，照长度取），不是就记开头的字节
+          const none: WasmEntry = { nums: [], ins: [], marks: new Map(), raw: new Map(), rust: bp.rust }, entry = await wasmInputs(this.send, top, vals, bp.rust, memory).catch(() => none), seen: Record<string, number[]> = {};
+          for (const [i, raw] of entry.raw) { const s = entry.ins[i]?.s, b = s !== undefined ? [...new TextEncoder().encode(s)] : raw; if (b.some((x) => x !== 0)) seen[String(i)] = b; }
+          if (Object.keys(seen).length) row.mem = JSON.stringify(seen);
           this.push(row);
           if (bp.role === 'entry') {
-            this.wasmOpen.push({ key: bp.key, depth: frames.length, row });
+            this.wasmOpen.push({ key: bp.key, depth: frames.length, row, entry });
             if (this.wasmOpen.length > 64) this.wasmOpen.shift();
           }
         } else {
@@ -262,13 +264,16 @@ export class VmTracer {
           for (let i = this.wasmOpen.length - 1; i >= 0; i--) if (this.wasmOpen[i].key === bp.key && this.wasmOpen[i].depth === frames.length) { k = i; break; }
           if (k < 0) return;
           const [o] = this.wasmOpen.splice(k, 1);
-          const v = (await wasmStackTop(this.send, top, bp.results))[0] ?? null;
+          const vals = await wasmStackTop(this.send, top, bp.results), v = vals[0] ?? null;
+          const w = v || !bp.results ? await wasmOutput(this.send, top, vals, bp.results, o.entry).catch(() => null) : null;
+          if (w) o.row.out = JSON.stringify(w);
           if (v) {
             const pv = wasmPreview(v);
             o.row.result = JSON.stringify(pv);
-            const mem = await wasmMemory(this.send, top).catch(() => null);
+            const mem = w ? null : await wasmMemory(this.send, top).catch(() => null);
             if (mem) { try { const m = await this.peek(mem, [pv]); if (m['0']) o.row.memResult = JSON.stringify(m['0']); } catch { /* 不读 */ } }
-          } else o.row.error = '没读到返回值';
+          } else if (bp.results) o.row.error = '没读到返回值';
+          else if (!w) o.row.error = NO_RESULT;
           if (!this.outbox.includes(o.row)) this.outbox.push(o.row);
           this.scheduleFlush();
         }

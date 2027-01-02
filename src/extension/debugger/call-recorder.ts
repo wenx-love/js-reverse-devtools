@@ -23,7 +23,7 @@ import type { CallRecordPlan, CallRecordPoint, CallRecordRow, CallRecordValue, C
 import { longText, sameLong } from '../../core/long-text.js';
 import { asCondition, CHECK_WINDOW_MS, ConditionChecks } from './condition-checks.js';
 import { madeFrom, NEAR_MS, OFTEN_MS, SelfCalls, YOUNG_MS, type Due } from './self-calls.js';
-import { wasmBreakpoints, wasmModuleName, wasmFrameUrl, wasmParams, wasmStackTop, wasmMemory, wasmPauseAt, noHits, isWasmFrame, onlyIn, pageOrigin, WasmLeftovers, WASM_RUNTIME, type WasmModuleFuncs } from './wasm-frames.js';
+import { wasmBreakpoints, wasmModuleName, wasmFrameUrl, wasmParams, wasmStackTop, wasmMemory, wasmPauseAt, noHits, isWasmFrame, isRust, mayGive, onlyIn, pageOrigin, NO_RESULT, wasmInputs, wasmOutput, WasmLeftovers, WASM_RUNTIME, type WasmEntry, type WasmModuleFuncs } from './wasm-frames.js';
 
 /**
  * 在页面里只读执行（this 是 WASM 模块的 WebAssembly.Memory）：从 start 起扫 len 个字节，连续的可见字符（不含空格）拆成像密钥的片段
@@ -109,7 +109,7 @@ const WASM_FNS_MAX = 160;
 /** 数停了几轮、判断了几次条件的时候，WASM 导出函数是这个数减第几个（盯着的浏览器自带函数是 -1 减第几个） */
 const WASM_KEY = -1000;
 const WASM_SIGNER = /sign|encrypt|decrypt|crypt|hash|md5|sha|hmac|aes|sm[234]|token|encode|digest|nonce|cipher|key/i;
-interface WasmFnRec { key: string; label: string; name: string; url: string; params: number; results: number; recent: number[]; muted: boolean }
+interface WasmFnRec { key: string; label: string; name: string; url: string; params: number; results: number; /** Rust 编的模块：字符串是「地址、长度」 */ rust: boolean; recent: number[]; muted: boolean }
 
 interface Bp { point: number; role: 'entry' | 'return'; byUrl: boolean; /** 现在不带条件（见 swap） */ loud?: boolean; /** 要停在哪里 */ at?: { lineNumber: number; columnNumber: number }; /** 下断点时给的是前一个字符（见 Late） */ early?: boolean; /** 下的时候放对了地方的那几份（脚本编号）；按编号下的就是那一份 */ in?: string[]; /** 停错了几次（见 wrongStop） */ wrong?: number; /** 撤掉又下回来时，有一份里没放对：以后加载的里面也说不准（见 putEntry） */ stray?: boolean; /** 只认一模一样的位置（见 setAt） */ exact?: boolean; /** 按地址下的：下的时候已经加载了的那几份脚本（编号） */ old?: string[]; /** 按地址下的入口：在哪几份脚本里停对过 */ right?: Set<string>; /** 往上找到的调用者多下的返回处（见 pickReturns 的 extra、moreReturns）：用不上的只撤它们（见 spare） */ extra?: boolean; /** 撤掉了、过一会儿还要下回来（见 entryOff） */ off?: boolean; /** 和别的点合用一个断点：它的编号（见 usesOf） */ via?: string }
 /** 一帧的局部变量里记下的：现成的值，或者要读的对象（objects 里第几个） */
@@ -985,7 +985,7 @@ export class CallRecorder {
   /** WASM 导出函数上的断点、函数、进了还没返回的调用（出口要对上同一次调用：同一个函数、调用栈一样深） */
   private wasmBps = new Map<string, WasmBp>();
   private wasmFns: WasmFnRec[] = [];
-  private wasmOpen: { fn: number; depth: number; row: CallRecordRow }[] = [];
+  private wasmOpen: { fn: number; depth: number; row: CallRecordRow; entry: WasmEntry | null }[] = [];
   /**
    * 2026-12-07 gdtv.cn：WASM 断点按位置（脚本编号:字节位置）。页面刷新后 V8 沿用同一个 WASM 脚本，刷新前下的断点还在，
    * 停下时调试器却报不出编号（hitBreakpoints 是空的）：按位置认出是哪个函数的入口、出口
@@ -1276,7 +1276,7 @@ export class CallRecorder {
   }
 
   /**
-   * 页面里 WASM 模块导出的、有返回值的函数：入口、出口各下断点。fresh：只下还没下过的模块（记录着的时候调试器新报上来的：
+   * 页面里 WASM 模块导出的、给得出结果的函数（有返回值，或者结果写在内存里，见 mayGive）：入口、出口各下断点。fresh：只下还没下过的模块（记录着的时候调试器新报上来的：
    * 刷新后 V8 重新编译了同样的字节、或页面新加载的模块）；同一份模块（key 相同）的函数还是同一条，已经不再记录的不下
    */
   private async armWasm(fresh = false): Promise<{ label: string; ok: boolean; error?: string }[]> {
@@ -1288,7 +1288,7 @@ export class CallRecorder {
     const state = new Map<number, { entry: boolean; error?: string }>();
     // 名字像签名、加解密的在前；太多时只留前面的（新报上来的模块里已经在记录的函数不占名额）
     const known = (m: WasmModuleFuncs, index: number): WasmFnRec | undefined => this.wasmFns.find((x) => x.key === keyOf(m, index));
-    const cands = mods.flatMap((m) => m.funcs.filter((f) => f.results.length > 0 && !WASM_RUNTIME.test(f.name) && !known(m, f.index)?.muted).map((f) => ({ m, f })));
+    const cands = mods.flatMap((m) => { const rust = isRust(m); return m.funcs.filter((f) => mayGive(f, rust, WASM_SIGNER) && !WASM_RUNTIME.test(f.name) && !known(m, f.index)?.muted).map((f) => ({ m, f })); });
     const order = cands.filter((x) => !known(x.m, x.f.index))
       .sort((a, b) => Number(WASM_SIGNER.test(b.f.name)) - Number(WASM_SIGNER.test(a.f.name))).slice(0, Math.max(0, WASM_FNS_MAX - this.wasmFns.length));
     const keep = new Set([...order, ...cands.filter((x) => known(x.m, x.f.index))].map((x) => x.f));
@@ -1304,7 +1304,7 @@ export class CallRecorder {
         // 有地址的按地址下：同一个地址的模块（字节相同、编译了几次）只算一份
         const key = keyOf(m, b.f.index);
         let fi = this.wasmFns.findIndex((x) => x.key === key);
-        if (fi < 0) fi = this.wasmFns.push({ key, label: 'WASM 导出函数 ' + b.f.name + '（' + wasmModuleName(m.url) + '）', name: b.f.name, url: wasmFrameUrl(m.url), params: b.f.params.length, results: b.f.results.length, recent: [], muted: false }) - 1;
+        if (fi < 0) fi = this.wasmFns.push({ key, label: 'WASM 导出函数 ' + b.f.name + '（' + wasmModuleName(m.url) + '）', name: b.f.name, url: wasmFrameUrl(m.url), params: b.f.params.length, results: b.f.results.length, rust: isRust(m), recent: [], muted: false }) - 1;
         const st = state.get(fi) ?? { entry: false };
         state.set(fi, st);
         const bp: WasmBp = { fn: fi, role: b.role, url, sid, col: b.at };
@@ -3179,15 +3179,17 @@ export class CallRecorder {
           // 调试器给 WASM 帧的地址是空的：写上模块的地址（调用栈里写得出是哪个模块）
           if (row.frames[0] && !row.frames[0].url) row.frames[0].url = f.url;
           const ask: Send = (m, q) => this.read(gen, m, q, true);
-          const vals = await wasmParams(ask, top, f.params).catch(() => []);
+          const memory = f.params ? wasmMemory(ask, top).catch(() => null) : undefined, vals = await wasmParams(ask, top, f.params).catch(() => []);
           if (this.missed.has(gen)) row.partial = CUT + '，参数没有记全';
-          vals.forEach((v, i) => { if (v) row.args.push({ name: '参数 ' + (i + 1), frame: 0, s: v.text, at: i }); });
-          got.set(b.fn, row.args.map((x) => x.s));
+          // 参数是地址的，写那里的文字、字节。没来得及读的照写地址
+          const entry = await wasmInputs(ask, top, vals, f.rust, memory).catch(() => null);
+          vals.forEach((v, i) => { if (v) { const x = entry?.ins[i]; row.args.push({ name: '参数 ' + (i + 1), frame: 0, ...(x ?? { s: v.text }), at: i, ...(x ? { ptr: v.text } : {}) }); } });
+          got.set(b.fn, row.args.map((x) => x.s ?? x.h));
           row.read = 1;
           row.paused = Date.now() - t0;
           if (b.role === 'both') { row.out = ++this.tick; this.push(row); continue; }
           if (this.past(gen)) { row.note = '没等到返回'; this.push(row); return; }
-          this.wasmOpen.push({ fn: b.fn, depth: frames.length, row });
+          this.wasmOpen.push({ fn: b.fn, depth: frames.length, row, entry });
           if (this.wasmOpen.length > 64) { const o = this.wasmOpen.shift()!; o.row.note = '没等到返回'; this.push(o.row); }
         } else {
           let k = -1;
@@ -3195,14 +3197,16 @@ export class CallRecorder {
           if (k < 0) continue;
           const [o] = this.wasmOpen.splice(k, 1);
           const t0 = Date.now();
-          const vals = await wasmStackTop((m, q) => this.read(gen, m, q, true), top, f.results).catch(() => []);
+          const ask: Send = (m, q) => this.read(gen, m, q, true), memory = o.entry?.marks.size || f.results ? wasmMemory(ask, top).catch(() => null) : undefined, vals = await wasmStackTop(ask, top, f.results).catch(() => []);
           o.row.out = ++this.tick;
-          const v = vals[0];
-          if (v) o.row.ret = { s: v.text }; else o.row.note = this.missed.has(gen) ? CUT + '，返回值没有记' : '没读到返回值';
+          const v = vals[0], w = o.entry && (v || !f.results) ? await wasmOutput(ask, top, vals, f.results, o.entry, memory).catch(() => null) : null;
+          if (w) o.row.ret = { ...(w.s !== undefined ? { s: w.s } : { h: w.h }), out: { how: w.how, ...(w.arg !== undefined ? { arg: w.arg } : {}), at: w.at, n: w.n }, ...(v ? { first: v.text } : {}) };
+          else if (v) o.row.ret = { s: v.text };
+          else o.row.note = this.missed.has(gen) ? CUT + '，返回值没有记' : f.results ? '没读到返回值' : NO_RESULT;
           // 2026-12-07 gdtv.cn：签名在 WASM 里用 HMAC-SHA256 算，密钥是模块解密后放在内存里的一个串，脚本里没有。返回时读一遍内存
           const mem = await this.wasmTokens(top, f, (m, q) => this.read(gen, m, q)).catch(() => null);
           if (mem?.length) o.row.mem = mem;
-          got.set(b.fn, [o.row.args.map((x) => x.s), o.row.ret?.s, mem]);
+          got.set(b.fn, [o.row.args.map((x) => x.s ?? x.h), o.row.ret?.s ?? o.row.ret?.h, mem]);
           o.row.paused = (o.row.paused ?? 0) + Date.now() - t0;
           this.push(o.row);
         }

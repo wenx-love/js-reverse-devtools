@@ -288,10 +288,10 @@ export function initVmPanel(ctx: VmPanelCtx) {
     row.append(el('span', 'vm-c-seq', '#' + r.seq), el('span', 'vm-c-t', r.t + 'ms'));
     if (r.kind === 'wasm') {
       const memArg = (k: number) => { const m = v.memory.find((x) => x.where === '参数 ' + (k + 1)); return m && m.printable ? ' @' + JSON.stringify(m.text.length > 40 ? m.text.slice(0, 40) + '…' : m.text) : ''; };
-      const mr = v.memory.find((x) => x.where === '返回值');
+      const mr = v.memory.find((x) => !/^参数/.test(x.where));
       row.append(el('span', 'vm-c-name', wasmLabel(r.label)), el('span', 'vm-c-pc', 'WASM'),
         el('span', 'vm-c-in', '(' + v.args.map((a, k) => previewText(a, 40) + memArg(k)).join(', ') + ')'),
-        el('span', 'vm-c-out', v.result ? '→ ' + previewText(v.result, 60) + (mr && mr.printable ? ' @' + JSON.stringify(mr.text.slice(0, 60)) : '') : r.error ? '（' + r.error.slice(0, 60) + '）' : ''));
+        el('span', 'vm-c-out', v.result || (mr && mr.printable) ? '→ ' + (v.result ? previewText(v.result, 60) : '') + (mr && mr.printable ? (v.result ? ' @' : '') + JSON.stringify(mr.text.slice(0, 60)) : '') : r.error ? '（' + r.error.slice(0, 60) + '）' : ''));
     } else if (r.kind === 'native') {
       row.append(el('span', 'vm-c-name', r.label), el('span', 'vm-c-pc', v.pc !== null ? 'pc ' + v.pc : ''));
       const ins = [v.receiver && v.receiver[0] !== 'u' && v.receiver[0] !== 'x' && USES_THIS.has(r.label) ? previewText(v.receiver, 80) + '.' : '', '(' + v.args.map((a) => previewText(a, 80)).join(', ') + ')'].join('');
@@ -355,7 +355,7 @@ export function initVmPanel(ctx: VmPanelCtx) {
     const kv = (k: string, val: string) => { const d = el('div', 'vm-kv'); d.append(el('span', 'vm-k', k), el('span', 'vm-v', val)); detail.appendChild(d); };
     if (r.kind === 'wasm') {
       v.args.forEach((a, k) => kv('参数 ' + (k + 1), previewText(a, 2000)));
-      kv('返回值', v.result ? previewText(v.result, 2000) + '（WASM 函数返回时读的）' : r.error ? '（' + r.error + '）' : '（还没返回）');
+      kv('返回值', v.result ? previewText(v.result, 2000) + '（WASM 函数返回时读的）' : v.out ? '（没有返回值，结果写在内存里）' : r.error ? '（' + r.error + '）' : '（还没返回）');
       for (const m of v.memory) kv(m.where + ' @' + m.address, (m.printable ? JSON.stringify(m.text) : m.text) + (m.printable ? '' : '（十六进制，前 64 字节）'));
     } else if (r.kind === 'native') {
       if (v.pc !== null) kv('pc', String(v.pc));
@@ -446,7 +446,7 @@ export function initVmPanel(ctx: VmPanelCtx) {
         if (r.kind !== 'wasm' || !m || m[1] !== moduleScriptId) return;
         const v = values[i];
         const val = (p: any) => { const d = p ? decodePreview(p) : { ok: false as const }; return d.ok ? (d as any).value : p ? previewText(p, 2000) : null; };
-        out.push({ seq: r.seq, exportName: m[2], args: v.args.map(val), result: val(v.result), memory: v.memory, caller: { scriptId: r.scriptId, lineNumber: r.lineNumber, columnNumber: r.columnNumber, fn: r.fn } });
+        out.push({ seq: r.seq, exportName: m[2], args: v.args.map(val), result: val(v.result), memory: v.memory, ...(v.out ? { out: v.out } : {}), caller: { scriptId: r.scriptId, lineNumber: r.lineNumber, columnNumber: r.columnNumber, fn: r.fn } });
       });
       return out;
     },

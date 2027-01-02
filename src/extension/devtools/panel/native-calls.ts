@@ -498,7 +498,7 @@ export function jsonSourcesNear(c: CallRecordRow, atoms: Atom[]): { label: strin
   }
   return out;
 }
-export interface RecordedVerdict { lines: HTMLElement[]; settled: boolean; note: string; nameComputed?: boolean; located?: boolean; process?: HTMLElement[];
+export interface RecordedVerdict { lines: HTMLElement[]; settled: boolean; note: string; /** 值是 WASM 函数算的、算法没有写出来：写着「加密方式：WASM 函数 …」的那一行。后面不再写不确定 */ wasm?: HTMLElement; nameComputed?: boolean; located?: boolean; process?: HTMLElement[];
   /** 定下来的是分组加密：算法、密钥、IV、明文（面板上已经写了，导出时用，见 noteCipher） */
   cipher?: CipherHit;
   /**

@@ -66,5 +66,7 @@ export interface VmTraceRow {
   /** 2026-12-04 路线第 7 项（wasm）：数字参数当作内存地址读到的字节 { 参数序号: [字节…] }、返回值当地址读到的字节 */
   mem?: string;
   memResult?: string;
+  /** 2027-01-02（wasm）：函数的结果在内存里的，那里的内容（JSON，wasm-values.ts 的 WasmOut） */
+  out?: string;
   error?: string;
 }

@@ -15,11 +15,12 @@ import { subtleCipher } from '../../../core/cipher-pipeline.js';
 import { BINARY_OUTPUT } from '../../../core/crypto-calls.js';
 import { exportedFunctions, functionExpr, evalExpr, exprText, functionJs, type WExpr, type WasmFunc } from '../../../core/wasm-code.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
-import type { NetworkRequestInfo, CallRecordRow, CallRecordFrame } from '../../debugger/types.js';
+import type { NetworkRequestInfo, CallRecordRow, CallRecordFrame, CallRecordValue } from '../../debugger/types.js';
 import type { Script } from './types.js';
 import { fmtAgo, pageName, quoteShort, shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
+import { noteWasm } from './wasm-row.js';
 import { bodyBlock } from './body-block.js';
 import { discoveredScripts, scripts } from './script-store.js';
 import { retiredScriptIds } from './decoder-list.js';
@@ -176,8 +177,9 @@ export async function sm2VerdictLines(c: Sm2Cipher, ver: { v: Sm2Verified; call:
  *   - 函数体做不成算式的：写原因，参数、返回值照样写
  * 返回 null：用户已经点了别的字段
  */
-async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestInfo, f: WireField, alive: () => boolean): Promise<{ lines: HTMLElement[]; settled: boolean; note: string } | null> {
+async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestInfo, f: WireField, alive: () => boolean): Promise<{ lines: HTMLElement[]; settled: boolean; note: string; head?: HTMLElement } | null> {
   const out: HTMLElement[] = [];
+  let head: HTMLElement | undefined;
   const fr = c.frames[0];
   const bytes = fr ? session.wasmPanel?.bytesOf(fr.scriptId, fr.url) ?? null : null;
   let fn: WasmFunc | undefined;
@@ -192,7 +194,7 @@ async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestIn
   } else why = '没拿到模块的字节';
   const name = fn?.name ?? /导出函数 (\S+?)（/.exec(c.label)?.[1] ?? 'WASM 函数';
   // 参数：函数自己这一帧读到的（入口时的前几个局部变量）
-  const params = c.args.filter((a) => a.frame === 0 && a.s !== undefined).sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  const params = c.args.filter((a) => a.frame === 0 && (a.s !== undefined || a.ptr !== undefined)).sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), textOf = (a: CallRecordValue): string => a.s ?? '0x' + (a.h ?? '');
   const fields = wireFieldsOf(r);
   const idents = new Set<string>();
   const ident = (want: string, i: number): string => {
@@ -202,7 +204,7 @@ async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestIn
     return id;
   };
   // 这次请求里值相同的字段（不算这个字段自己）
-  const sames = params.map((a) => fields.filter((g) => g !== f && g.value === a.s));
+  const sames = params.map((a) => fields.filter((g) => g !== f && a.s !== undefined && g.value === a.s));
   // 2026-12-06 spa14 第 2 页（offset=10）：limit、offset 都是 10，原来取了第一个，算式写成 limit + …（错的）。
   // 值相同的字段不止一个：看调用处的代码，传进去的实参写进了哪个字段（arg-fields.ts，在 Worker 里）；分不出的写不确定
   const picked = new Map<number, WireField>();
@@ -215,7 +217,7 @@ async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestIn
   }
   const pickedWhy: string[] = [];
   const roles = params.map((a, i) => {
-    const t = a.s!;
+    const t = textOf(a);
     const same = sames[i];
     const g = picked.get(i) ?? (same.length === 1 ? same[0] : null);
     if (g) {
@@ -235,7 +237,7 @@ async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestIn
   let settled = false;
   if (expr) {
     let got: bigint | null = null;
-    try { got = evalExpr(expr, params.map((a) => BigInt(a.s!))); } catch { got = null; }
+    try { got = evalExpr(expr, params.map((a) => BigInt(a.ptr ?? a.s!))); } catch { got = null; }
     if (got !== null && /^-?\d+$/.test(v) && got === BigInt(v)) {
       const t = exprText(expr, roles.map((x) => x.label));
       out.push(provHead('ok', '加密方式', 'WASM 函数 ' + name + '（' + wasmModuleLabel(fr, c.label) + ' 导出的，整数运算）'));
@@ -244,15 +246,27 @@ async function wasmVerdictLines(c: CallRecordRow, v: string, r: NetworkRequestIn
       settled = true;
     } else why = '函数体写成算式后，拿这次调用的参数重算对不上';
   }
-  if (!settled) out.push(provLine('info', '这个值是 WASM 函数 ' + name + '（' + wasmModuleLabel(fr, c.label) + ' 导出的）的返回值' + (why ? '；函数体' + (why.startsWith('函数体') ? why.slice(3) : why) + '，没写成算式，要看算法到「WASM」页看这个函数' : '')));
-  params.forEach((a, i) => out.push(provLine('info', '参数 ' + (i + 1) + ' = ' + a.s + (roles[i].line ? '：' + roles[i].line : ''))));
+  if (!settled) {
+    const uses = fr ? session.wasmPanel?.algosOf(fr.scriptId, name, fr.url) : undefined, from = wasmModuleLabel(fr, c.label), list = [...(uses?.sure ?? []), ...(uses?.maybe ?? []).map((x) => x + '（可能）')];
+    out.push(head = provHead('ok', '加密方式', 'WASM 函数 ' + name + (from === 'WASM 模块' ? '' : '（' + from + ' 导出的）') + (list.length ? '，里面用到 ' + list.join('、') : ''), { tip: why ? '函数体' + (why.startsWith('函数体') ? why.slice(3) : why) + '，没写成算式' : '' }));
+    noteWasm(r, f, c, name);
+  }
+  // 文字后面跟着的长度、放结果的地方，不是给它算的东西，不写
+  const size = (a: CallRecordValue | undefined): number => (a?.ptr === undefined ? -1 : a.s !== undefined ? new TextEncoder().encode(a.s).length : (a.h ?? '').length / 2), into = c.ret?.out;
+  params.forEach((a, i) => {
+    if ((a.ptr === undefined && Number(a.s) === size(params[i - 1])) || (into?.arg !== undefined && into.arg === a.at)) return;
+    const name = '参数 ' + ((a.at ?? i) + 1), text = textOf(a), tail = roles[i].line ? '：' + roles[i].line : '';
+    // 长的（整段请求体）放进能展开的框里，不写成一行
+    if (text.length > 200) out.push(provLine('info', name + '（' + text.length.toLocaleString('en-US') + ' 个字符）' + tail), bodyBlock(text, { plain: true }));
+    else out.push(provLine('info', name + ' = ' + text + tail));
+  });
   for (const w of pickedWhy) out.push(provEvidence(w));
   if (settled && expr) {
     groupAlgorithmDetails(out, 1, 'WASM 整数运算');
     const js = functionJs(name, expr, roles.map((x) => x.id));
     if (js) { out.push(provLine('info', '写成 JS（与 WASM 算的一样）：')); out.push(bodyBlock(js, { plain: true })); }
   }
-  return { lines: out, settled, note: settled ? '' : 'WASM 函数 ' + name + ' 的返回值就是这个值' + (why ? '；函数体' + (why.startsWith('函数体') ? why.slice(3) : why) + '，没写成算式' : '') };
+  return { lines: out, settled, ...(head ? { head } : {}), note: settled ? '' : 'WASM 函数 ' + name + ' 的返回值就是这个值' + (why ? '；函数体' + (why.startsWith('函数体') ? why.slice(3) : why) + '，没写成算式' : '') };
 }
 const wasmModuleLabel = (fr: CallRecordFrame | undefined, label = ''): string => {
   const tail = fr ? fr.url.split(/[?#]/)[0].split('/').filter(Boolean).pop() ?? '' : '';
@@ -514,10 +528,10 @@ export async function recordedVerdictLines(r: NetworkRequestInfo, f: WireField, 
     const w = await wasmVerdictLines(c, v, r, f, alive);
     if (!w) return null;
     // 2026-12-08 用户：「加密方式要写在加密位置的前面」：函数体核对出了加密方式的，加密方式、算式、参数这几行挪到加密位置前面
-    if (w.settled) { out.splice(placeAt, 0, ...w.lines); placeAt += w.lines.length; } else out.push(...w.lines);
+    if (w.settled || w.head) { out.splice(placeAt, 0, ...w.lines); placeAt += w.lines.length; } else out.push(...w.lines);
     res.settled = w.settled;
     res.located = true;
-    if (!w.settled) res.note = w.note;
+    if (w.head) res.wasm = w.head; else if (!w.settled) res.note = w.note;
   } else if (returned) {
     const c = byId.get(returned.id)!;
     shown = c;
