@@ -44,6 +44,8 @@ export class Var {
   shared = false;
   /** 里面放的是虚拟机的小盒子（给闭包共用的变量）；试过不是的为 false */
   box: boolean | null = null;
+  /** 作用域造出来时就放着对象（this 存进作用域的那一格）、后来放进去的也都是对象：当条件用一定为真。放过别的、造的时候还没有值的为 false */
+  solid: boolean | null = null;
   /** 造闭包时带进去的值：外面那个函数里的哪个运算 */
   of: Res | null = null;
   /** 在哪个函数（第几个 Lifter）的作用域里 */
@@ -64,6 +66,8 @@ export class Fail extends Error {
   constructor(what: string, node: t.Node | null = null) { const E = Error as any, n = E.stackTraceLimit; E.stackTraceLimit = 0; super(what); E.stackTraceLimit = n; this.what = what; this.node = node; }
 }
 
+/** 新造出来的、内置的：一定是对象 */
+const MADE = new Set(['array', 'object', 'closure', 'new', 'builtin', 'globalThis']);
 export const isPrim = (v: V): v is Prim => v === null || typeof v !== 'object';
 
 /** 一个作用域的变量表。misses：找过、当时还没有的名字；by：哪个函数的 */
@@ -151,6 +155,8 @@ export interface Frame {
   made: V;
   /** 返回以后给调用方的值改成这个（访问器的 set） */
   give: { v: V } | null;
+  /** sym：紧接着就返回、已经去掉的那几层（return f(…)）是哪些函数：看是不是又调用了自己时要算上 */
+  gone?: Code[];
 }
 
 interface Out { prev: Out | null; r: Res; n: number }
@@ -297,6 +303,32 @@ const PROTO_METHODS: Record<string, string[]> = {
 /** 同样的参数总给同样的结果、没有副作用的内置函数：残余里可以当运算看 */
 export const PURE_CALLS = new Set([...Object.keys(PURE), 'String', 'Number', 'Boolean']);
 
+/** 沿原型找成员的小函数：stop 是遇到就不找的名字（没有的是 null）；own：怎么问有没有，o.hasOwnProperty(k) 还是 Object.prototype.hasOwnProperty.call(o, k)；self：找不到就给 o 自己（f(o, k) || o） */
+export interface Finder { stop: string | null; own: 'method' | 'proto'; self?: boolean }
+/** 试出来的一条路：依次问过的、结果、做过的运算 */
+interface Path { conds: [Res, boolean][]; v: V; ops: Res[] }
+/** 函数里提到自己的名字 */
+function callsItself(c: Code): boolean { const go = (n: any): boolean => !!n && typeof n.type === 'string' && ((n.type === 'Identifier' && n.name === c.name) || (t.VISITOR_KEYS[n.type] ?? []).some((k) => (Array.isArray(n[k]) ? n[k].some(go) : go(n[k])))); return !!c.name && t.isFunction(c.node) && go(c.node.body); }
+/** 各条路合起来是不是「沿原型找」（见 Machine.finder） */
+function finderOf(paths: Path[], o: Res, k: Res, fn: Ref): Finder | null {
+  const call = (v: V, name: RegExp): Res[] | null => (v instanceof Res && v.op === 'call' && v.a[0] instanceof Res && v.a[0].op === 'builtin' && name.test(v.a[0].x) ? v.a.slice(1) as Res[] : null);
+  let stop: string | null = null, own: Finder['own'] | null = null;
+  const seen = new Set<string>();
+  for (const { conds, v, ops } of paths) {
+    let empty = false, stopped = false, has: boolean | null = null;
+    for (const [c, yes] of conds) {
+      const f = c.op === 'call' ? c.a[0] : null, asked = call(c, /^Object\.prototype\.hasOwnProperty$/);
+      if (c === o) empty ||= !yes;
+      else if (c.op === 'bin' && ['==', '===', '!=', '!=='].includes(c.x) && c.a.includes(k) && typeof c.a.find((x) => x !== k) === 'string') { const s = c.a.find((x) => x !== k) as string; if (stop !== null && stop !== s) return null; stop = s; stopped ||= yes === (c.x[0] === '='); } else if (asked ? asked[0] === o && asked[1] === k : f instanceof Res && f.op === 'get' && f.a[0] === o && f.a[1] === 'hasOwnProperty' && c.a[1] === o && c.a[2] === k) { const how = asked ? 'proto' : 'method'; if (own !== null && own !== how) return null; own = how; has = yes; } else return null;
+    }
+    const again = v instanceof Res && v.op === 'again' && v.a[0] instanceof Ref && v.a[0].id === fn.id && v.a[2] === k ? call(v.a[1], /^(?:Object|Reflect)\.getPrototypeOf$/) : null;
+    const kind = empty || stopped ? (v === null ? 'none' : '') : has === true ? (v === o ? 'own' : '') : has === false && again && again[again.length - 1] === o ? 'up' : '';
+    // 做过的每一样都要是上面问的那几样：多一次调用、多写一个变量就不是了
+    if (!kind || !ops.every((r) => r.op === 'bin' || r.op === 'un' || r.op === 'builtin' || (r.op === 'get' && r.a[0] === o && r.a[1] === 'hasOwnProperty') || (r.op === 'call' && (conds.some(([c]) => c === r) || (kind === 'up' && (v as Res).a[1] === r))))) return null;
+    seen.add(kind);
+  }
+  return own && seen.size === 3 ? { stop, own } : null;
+}
 const idx = (k: V): number => (typeof k === 'number' ? (k >= 0 && Number.isInteger(k) ? k : -1) : typeof k === 'string' && /^(?:0|[1-9]\d{0,8})$/.test(k) ? Number(k) : -1);
 
 /** 记下的一个结果。vars：读过的变量（变量表、第几格、当时的值）；objs：读过的底层对象 */
@@ -569,11 +601,15 @@ export class Machine {
     if (!(fn instanceof Ref) && this.stopThrows) return this.emit(st, 'call', [fn, this.toRes(st, self), ...args.map((x) => this.item(st, x))], undefined, n);
     if (!(fn instanceof Ref)) return this.fail(st, 'TypeError', (fn === null || fn === undefined ? String(fn) : typeof fn) + ' is not a function');
     const h = this.h(st, fn);
+    // 正在试它是不是「沿原型找成员」：又调用自己的那次留着看
+    if (this.trying && h.cls === 'fn' && args[0] instanceof Res && this.trying === h.code!.id + ':' + h.env) return this.res('again', [fn, ...args]);
     // 又进了一个解释器：当成一次整体的调用，不往里走
     if (h.cls === 'fn' && this.again && h.code!.node === this.again) { this.index = { k: 'loop', code: h.code!, ip: -1 }; return undefined; }
     if (h.cls === 'fn' && this.opaque?.has(h.code!.node)) return this.emit(st, 'vmcall', [self, ...args], h.code!.name, n);
     // 辅助函数带着算不出来的参数调用自己（沿作用域链一层层找）：不展开
-    if (this.sym && h.cls === 'fn' && args.some((x) => x instanceof Res) && st.frames.some((x) => x.code === h.code && x !== st.frames[0])) return this.emit(st, 'vmcall', [self, ...args], h.code!.name, n);
+    if (this.sym && h.cls === 'fn' && args.some((x) => x instanceof Res) && st.frames.some((x) => x !== st.frames[0] && (x.code === h.code || !!x.gone?.includes(h.code!)))) return this.emit(st, 'vmcall', [self, ...args], h.code!.name, n);
+    // 找成员在原型的哪一层，问的是程序的对象：不展开，写成 ownerOf(o, k)
+    if (h.cls === 'fn' && !this.sym && !this.oracle && args.length === 2 && args[0] instanceof Res && !(args[1] instanceof Ref)) { const w = this.finder(st, fn, h); if (w) return args[1] === w.stop && w.stop !== null ? null : this.emit(st, 'ownerof', args, w, n); }
     if (h.cls === 'fn' && !this.sym && !this.onEnter) { const p = this.proxyOf(h.code!); if (p) { const v = p.op === 'call' ? this.call(st, args[p.i], undefined, p.rest!.map((j) => args[j]), p.n) : this.bin(st, p.op, args[p.i], args[p.j], p.n); return v; } }
     if (h.cls === 'fn') {
       const f = st.top;
@@ -586,7 +622,7 @@ export class Machine {
       if (key !== null && !this.memoing && st.frames.length > 1) { this.memoing = { code, key, out: st.out, frame: st.top, st }; this.memoFloor = this.ids - 2; this.memoDirty = false; this.memoVars = []; this.memoObjs = new Map(); }
       // 紧接着就返回的调用：原来那一层用不着了（递归分发的写法不会越叠越高）
       const k = st.frames.length - 2;
-      if (k > 0 && f.tries.length === 0 && f.code.ins[f.ip]?.o === 'ret' && f.made === undefined && !f.give) st.frames.splice(k, 1);
+      if (k > 0 && f.tries.length === 0 && f.code.ins[f.ip]?.o === 'ret' && f.made === undefined && !f.give) { st.frames.splice(k, 1); if (this.sym) st.top.gone = [...(f.gone ?? []), f.code]; }
       return PUSHED;
     }
     if (h.cls === 'nat') return this.callNative(st, h, self, args, n, false);
@@ -642,6 +678,39 @@ export class Machine {
     }
     this.proxies.set(c, r);
     return r;
+  }
+  /** 函数（带着哪一层变量）→ 是不是「沿原型找有这个成员的那一层」；trying：正在试哪一个 */
+  private readonly finders = new Map<string, Finder | null>();
+  private trying = '';
+  /**
+   * function f(o, k) { if (!o || k == "__proto__") return null; if (o.hasOwnProperty(k)) return o; return f(Object.getPrototypeOf(o), k); }
+   * 不看写法，拿两个不知道的参数执行一遍：空的、名字是 stop 的给 null，自己有的给自己，别的一定是拿原型再问一次。
+   * 多一条路、结果对不上、顺手做了别的事（记个数、写个变量）都不算
+   */
+  private finder(st: State, fn: Ref, h: H): Finder | null {
+    const code = h.code!, key = code.id + ':' + h.env, known = this.finders.get(key);
+    if (known !== undefined) return known;
+    if (code.params !== 2 || code.ins.length > 120 || this.trying || this.memoing || !callsItself(code)) return null;
+    const o = this.res('probe', [], 'o'), k = this.res('probe', [], 'k'), was = { onEffect: this.onEffect, trail: this.trail, place: this.place }, out: Path[] = [];
+    this.onEffect = null; this.trail = null; this.trying = key;
+    const walk = (s: State, conds: [Res, boolean][]): boolean => {
+      const x = this.run(s);
+      if (x.k === 'ret') return out.push({ conds, v: x.v, ops: s.ops() }) <= 4 && ![...s.heap].some(([id, q]) => (st.heap.has(id) ? st.heap.get(id) !== q : this.base.has(id) && q.touched));
+      if (x.k !== 'fork' || conds.length > 3) return false;
+      let c = x.cond, flip = false;
+      while (c.op === 'un' && c.x === '!' && c.a[0] instanceof Res) { c = c.a[0]; flip = !flip; }
+      return [true, false].every((yes) => { const b = s.clone(); this.assume(b, x.cond, yes); b.top.ip = yes ? x.yes : x.no; return walk(b, [...conds, [c, yes !== flip]]); });
+    };
+    let got: Finder | null = null;
+    try {
+      const s = st.clone(), a = this.array(s, [o, k]);
+      s.frames = []; s.out = null;
+      this.w(s, a).isArgs = true;
+      this.enter(s, fn, h, undefined, a);
+      if (walk(s, [])) got = finderOf(out, o, k, fn);
+    } catch (e) { if (!(e instanceof Fail)) throw e; } finally { Object.assign(this, was); this.trying = ''; this.index = null; this.thrown = null; }
+    this.finders.set(key, got);
+    return got;
   }
   private enter(st: State, fn: V, h: H, self: V, args: V): void {
     const code = h.code!;
@@ -709,6 +778,17 @@ export class Machine {
   }
   private thrown: { v: V } | null = null;
 
+  /** 一定是对象：新造出来的、不是严格模式的函数里的 this、一直只放着对象的变量 */
+  solid(v: V): boolean { return v instanceof Ref || (v instanceof Res && (MADE.has(v.op) || (v.op === 'this' && v.x === 'object') || (v.op === 'getv' && (v.x.solid === true || (!!v.x.of && this.solid(v.x.of)))))); }
+  /** 这个值还留在哪几处：各层的栈上、变量里、对象里、后面的运算里 */
+  holders(st: State, v: Res): number {
+    let n = 0;
+    const see = (x: unknown): void => { if (x === v) n++; };
+    for (const f of st.frames) f.st.forEach(see);
+    for (const h of st.heap.values()) { h.list?.forEach(see); h.props?.forEach(see); h.map?.forEach((p) => p.forEach(see)); }
+    for (let o = st.out; o && o.r !== v; o = o.prev) o.r.a.forEach(see);
+    return n;
+  }
   /** 条件是真是假；不知道的返回 null */
   known(st: State, c: V): boolean | null {
     if (!(c instanceof Res)) return c instanceof Ref ? true : !!c;
@@ -717,7 +797,7 @@ export class Machine {
     if (c.op === 'un' && c.x === '!') { const k = this.known(st, c.a[0]); return k === null ? null : !k; }
     if (this.sym) { const q = this.value(st, c); if (q) return !!q.v; }
     // 不是严格模式的函数里，this 一定是对象
-    if (c.op === 'array' || c.op === 'object' || c.op === 'closure' || c.op === 'new' || c.op === 'builtin' || c.op === 'globalThis' || (c.op === 'this' && c.x === 'object')) return true;
+    if (this.solid(c)) return true;
     const d = st.doms.get(c.id);
     if (d) { if (d.is) return !!d.is.v; if (d.lo > 0 || d.hi < 0) return true; }
     if (c.op === 'bin') {
@@ -1211,7 +1291,7 @@ export class Machine {
       if (r instanceof Ref && isPrim(p) && (op.length === 3 || p === null || p === undefined || typeof p === 'boolean')) return !eq;
       if (!this.sym && r instanceof Ref && p instanceof Res) { const q = this.h(st, r); if (!q.res && !q.name && q.cls !== 'glob' && q.cls !== 'nat') return !eq; }
       // 新造出来的东西不会是空值
-      const made = (v: V): boolean => v instanceof Res && (['array', 'object', 'closure', 'new', 'builtin', 'globalThis'].includes(v.op) || (v.op === 'this' && v.x === 'object'));
+      const made = (v: V): boolean => v instanceof Res && this.solid(v);
       if ((x === null || x === undefined) && made(y)) return !eq;
       if ((y === null || y === undefined) && made(x)) return !eq;
     }
@@ -1311,6 +1391,13 @@ export class Machine {
   }
   grew = false;
   varIds = 0;
+  /** 变量里放进了 v。first：作用域刚造出来时就放着的。以为一直是对象的，后来放了别的：重来 */
+  fill(to: Var, v: V, first: boolean): void {
+    if (to.solid === false) return;
+    const was = to.solid;
+    to.solid = (first || was === true) && this.solid(v);
+    if (was && !to.solid) throw Object.assign(new Again('不一直是对象'), { by: to.by });
+  }
   private getOwn(st: State, o: Ref, h: H, k: Prim, n: t.Node | null, lit = false): Got {
     const name = String(k);
     if (h.vars) {
@@ -1343,6 +1430,8 @@ export class Machine {
         break;
       }
       case 'glob': {
+        // 作用域的原型一路连到 window 的：scope.hasOwnProperty 就是从这里取到的
+        if (name === 'hasOwnProperty' && !this.opts.global?.(name)) return this.native('Object.prototype.hasOwnProperty');
         if (this.sym || this.opts.global?.(name) || GLOBALS.has(name) || GLOBAL_FUNCS.has(name) || NAMESPACES.has(name) || ['NaN', 'Infinity', 'undefined'].includes(name) || st.sure.includes(name)) return this.globalVar(st, name, n);
         const r = this.emit(st, 'get', [this.toRes(st, o), name], undefined, n);
         if (r instanceof Res) r.global = true;
@@ -1385,7 +1474,7 @@ export class Machine {
     if (h.infra && idx(k) >= 0 && holdsArgs(h)) this.missed.add(idx(k));
     return undefined;
   }
-  private defaultProto(h: H): V { return this.native(h.cls === 'arr' ? 'Array.prototype' : h.cls === 'fn' || h.cls === 'nat' || h.cls === 'bound' ? 'Function.prototype' : 'Object.prototype'); }
+  private defaultProto(h: H): V { if (h.nat === 'Object.prototype') return null; if (h.cls === 'nat' && h.nat.endsWith('.prototype')) return this.native('Object.prototype'); return this.native(h.cls === 'arr' ? 'Array.prototype' : h.cls === 'fn' || h.cls === 'nat' || h.cls === 'bound' ? 'Function.prototype' : 'Object.prototype'); }
 
   /** 知道内容的对象，下标算不出来 */
   private getUnknown(st: State, o: Ref, h: H, k: V, n: t.Node | null): Got {
@@ -1584,6 +1673,7 @@ export class Machine {
       const to = this.varAt(w, name, true)!;
       if (v instanceof Ref && this.internal(st, v, to)) { if (!this.h(st, v).vars) { this.w(st, v).boxOf = to; this.boxes = true; } if (w.cls === 'arr') { const l = this.melt(w), j = idx(k); while (l.length < j) l.push(undefined); l[j] = v; } else (w.props ??= new Map()).set(name, v); return undefined; }
       if (w.cls === 'arr') { if (w.list && w.list[idx(k)] !== undefined) w.list[idx(k)] = undefined; } else w.props?.delete(name);
+      this.fill(to, v, false);
       this.emit(st, 'setv', [this.toRes(st, v)], to, n);
       return undefined;
     }
@@ -1705,7 +1795,7 @@ export class Machine {
         if (j < 0 && (has('enumerable') || !had)) { if (this.known(st, d.props?.get('enumerable'))) w.hidden?.delete(k); else (w.hidden ??= new Set()).add(k); }
         return a[0];
       }
-      case 'Object.getPrototypeOf': case 'Reflect.getPrototypeOf': { if (!(a[0] instanceof Ref)) return NO; const q = this.h(st, a[0]); return q.res ? NO : q.proto === 'default' ? this.defaultProto(q) : q.proto; }
+      case 'Object.getPrototypeOf': case 'Reflect.getPrototypeOf': { if (!(a[0] instanceof Ref)) return NO; const q = this.h(st, a[0]); return q.res || (q.cls === 'glob' && !this.oracle) ? NO : q.proto === 'default' ? this.defaultProto(q) : q.proto; }
       case 'Object.setPrototypeOf': if (a[0] instanceof Ref && !this.h(st, a[0]).res && !(a[1] instanceof Res)) { this.w(st, a[0]).proto = a[1] as V; return a[0]; } return NO;
       case 'Object.freeze': case 'Object.seal': case 'Object.preventExtensions': return a[0] instanceof Ref ? a[0] : NO;
       case 'Object.keys': case 'Object.values': case 'Object.entries': case 'Object.getOwnPropertyNames': case 'Reflect.ownKeys': {

@@ -34,7 +34,7 @@
  * 原来也在面板主线程上解析、遍历整个脚本（nhsa 的 app.js 3 秒，是一整段不响应）
  *
  * 2027-01-01（右栏的「字节码还原」，panel/vm-bytecode.ts）：
- *   { id, op: 'decompile-vm', params: { source, items } }  → decompileVms(source, 读到的值)；中间发 { id, step } 说做到哪里；翻出来的代码里认出的加密算法写在行尾。items 是后台从网页读来的文字，在这里解开：
+ *   { id, op: 'decompile-vm', params: { source, items, spans } }  → decompileVms(source, 读到的值, 解码值)；中间发 { id, step } 说做到哪里；翻出来的代码里认出的加密算法写在行尾。items 是后台从网页读来的文字，在这里解开：
  * 大的有几百万个值，也传不过线程（里面有类的实例）
  */
 import { discoverDecoders, discoveryForPanel, type DiscoveryResult } from '../../core/decoder-discovery.js';
@@ -48,6 +48,8 @@ import { decompileVms, type VmDecompileResult } from '../../core/vm-decompile.js
 import { needName } from '../../core/vm-given.js';
 import { decodeVmRead, type VmReadRaw } from '../../core/vm-read-page.js';
 import { noteCrypto } from '../../core/vm-notes.js';
+import { knownFrom } from '../../core/known-calls.js';
+import type { PackedSpans } from '../../core/packed-spans.js';
 
 interface AnalysisRequest {
   id: number;
@@ -87,14 +89,14 @@ self.onmessage = (ev: MessageEvent<AnalysisRequest>) => {
       return;
     }
     if (req.op === 'decompile-vm') {
-      const { source, items } = req.params as { source: string; items: VmReadRaw['items'] | null };
+      const { source, items, spans } = req.params as { source: string; items: VmReadRaw['items'] | null; spans?: PackedSpans | null };
       const read = Object.entries(items ? decodeVmRead({ ok: true, pausedMs: 0, items }).values : {});
       // 做到哪里告诉面板，最多一秒十次
       let told = 0;
       const onStep = (text: string, done: number, all: number): void => { const now = Date.now(); if (now - told < 100 && done < all) return; told = now; (self as any).postMessage({ id, step: { text, done, all } }); };
       // 代码写好了先给出去，核对接着做：核对完代码不变，只有每个函数的状态变
       let noted: ReturnType<typeof noteCrypto> | null = null;
-      const opts = { onStep, onCode: (x: VmDecompileResult): void => { noted = noteCrypto(x.code); (self as any).postMessage({ id, draft: { ...x, code: noted.code, crypto: noted.notes, facts: paneFacts(noted.code) } }); } };
+      const opts = { onStep, ...(spans ? { strings: knownFrom(spans) } : {}), onCode: (x: VmDecompileResult): void => { noted = noteCrypto(x.code); (self as any).postMessage({ id, draft: { ...x, code: noted.code, crypto: noted.notes, facts: paneFacts(noted.code) } }); } };
       const r = decompileVms(source, items ? Object.fromEntries(read.filter(([, x]) => x.error === undefined).map(([k, x]) => [k, x.value])) : undefined, opts);
       noted ??= r.code ? noteCrypto(r.code) : { code: '', notes: [] };
       // 太大、太深没有抄完的：翻出来的少一截，说清楚

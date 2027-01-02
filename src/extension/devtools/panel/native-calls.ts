@@ -9,14 +9,15 @@ import { classifyFields } from '../../../core/request-secrets.js';
 import type { CipherHit } from '../../../core/cipher-search.js';
 import type { CallValue } from '../../../core/crypto-calls.js';
 import { type VmInterpreterSpot } from '../../../core/local-analysis.js';
+import { spanCount } from '../../../core/packed-spans.js';
 import type { NetworkRequestInfo, CallRecordRow, CallRecordFrame, CallRecordWatch } from '../../debugger/types.js';
 import type { Script } from './types.js';
 import { hexText, shortUrl } from './text.js';
-import { discoveredScripts, isInlineScript, pageLine } from './script-store.js';
+import { discoveredScripts, isInlineScript, pageLine, scripts } from './script-store.js';
 import { lineForOffset } from '../line-map.js';
 import { provLine } from './detail-lines.js';
 import { type LocalOwner, localTry } from './local-worker.js';
-import { restoredPosOf, restoredRemovedOf } from './selection.js';
+import { decodedSpansOf, restoredPosOf, restoredRemovedOf } from './selection.js';
 import { ENTRY_SCAN_MAX, ONE_SCRIPT_MAX, type RecPoint, TRACE_DEPTH_MAX, callRec, cryptoCalls, mixedUp, nativeCalls, nestedIn, ranIn, recPoints, returnUnseen, unseenLabels } from './recording-store.js';
 import { frameScriptOffset, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
 import { fetchScriptSource } from './page-scripts.js';
@@ -58,9 +59,10 @@ const vmSpotsBy = new Map<string, VmInterpreterSpot[]>();
 /** 这份脚本里认出的 JSVMP 解释器。undefined：看不了（太大、分析出错） */
 export async function interpretersOf(scriptId: string, src: string, url: string, alive: () => boolean): Promise<VmInterpreterSpot[] | undefined> {
   if (!src || src.length > ENTRY_SCAN_MAX) return undefined;
-  const key = scriptId + ':' + src.length, had = vmSpotsBy.get(key);
+  // 解出了更多字符串的重新认：字符串混淆过的，没有它们认不出来（见 core/known-calls.ts）
+  const sc = scripts.find((s) => s.source === src && decodedSpansOf.has(s)), spans = sc && decodedSpansOf.get(sc), key = scriptId + ':' + src.length + ':' + (spans ? spanCount(spans) : 0), had = vmSpotsBy.get(key);
   if (had) return had;
-  const got = await localTry<VmInterpreterSpot[]>({ job: 'vm-interpreters', code: src }, 'field', 'JSVMP：分析 ' + (url ? shortUrl(url) : '没有地址的脚本') + ' 出错');
+  const got = await localTry<VmInterpreterSpot[]>({ job: 'vm-interpreters', code: src, ...(spans ? { spans } : {}) }, 'field', 'JSVMP：分析 ' + (url ? shortUrl(url) : '没有地址的脚本') + ' 出错');
   if (!alive() || !got) return undefined;
   if (vmSpotsBy.size >= 24) vmSpotsBy.delete(vmSpotsBy.keys().next().value as string);
   vmSpotsBy.set(key, got);

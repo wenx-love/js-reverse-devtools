@@ -13,7 +13,7 @@
  */
 import * as t from '@babel/types';
 import { Unsupported, type Code, type Layout, type Unit } from './vm-code.js';
-import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, calc, isPrim, type Frame, type H, type Stop, type V } from './vm-machine.js';
+import { Again, Fail, Machine, Ref, Res, Slot, State, Var, VarTable, calc, isPrim, type Finder, type Frame, type H, type Stop, type V } from './vm-machine.js';
 import { Outer } from './vm-outer.js';
 import type { Session } from './vm-find.js';
 import type { VmModel } from './vm-types.js';
@@ -114,7 +114,9 @@ const short = (s: string): string => { if (s.length <= 80) return s; let n = lon
 const fixed = (v: unknown): string | null => (v instanceof Res ? (v.op === 'getv' && v.x.of ? '%带进来的' + v.x.id : FREE.has(v.op) ? '%' + v.op + ':' + String(v.x ?? '') : null) : v instanceof Ref || v instanceof Slot ? null : typeof v + ':' + (Object.is(v, -0) ? '-0' : short(String(v))));
 const same = (a: unknown, b: unknown): boolean => a === b || (fixed(a) !== null && fixed(a) === fixed(b));
 /** 执行时可能抛异常的 */
-const THROWS = new Set(['call', 'new', 'get', 'set', 'delete', 'glob', 'setglob', 'in', 'keysin', 'spread']);
+const THROWS = new Set(['call', 'ownerof', 'new', 'get', 'set', 'delete', 'glob', 'setglob', 'in', 'keysin', 'spread']);
+/** 走不下去的那一边（yes：条件成立的那边）是「对象正好是 0」：对象 === 0 ? 函数.apply(作用域, …) : 对象[名字].apply(对象, …)，程序真的对数字 0 调用方法时名字被当成了函数 */
+const noReceiver = (c: Res, yes: boolean): boolean => c.op === 'bin' && (c.x === (yes ? '===' : '!==') || c.x === (yes ? '==' : '!=')) && c.a.some((x) => x === 0) && c.a.some((x) => x instanceof Res);
 /** 这一段里已经做过看得见的事 */
 const ACTING = new Set(['call', 'new', 'set', 'setglob', 'delete', 'vmcall', 'spread', 'setv']);
 const acted = (st: State): boolean => { for (let o = st.out; o; o = o.prev) if (ACTING.has(o.r.op)) return true; return false; };
@@ -137,6 +139,8 @@ export class World {
   private lifted = 0;
   /** 走到过的解释器函数 */
   ran = new Set<t.Node>();
+  /** 对数字 0 调用方法时原来的会抛错，翻出来的不会（见 noReceiver）：核对时这种不比 */
+  zeroThis = false;
   /** 这样读到的对象，原型是外面一层作用域 */
   readonly chained = new Set<string>();
   /** 能停的各处 → 在那里怎么认出是哪条指令；怎么也认不出的是 null */
@@ -745,6 +749,7 @@ class Lifter {
       for (const [k, x] of moved) {
         const v = m.varAt(w, k, true)!;
         // 参数原样放进一格：那一格就是参数本身
+        m.fill(v, x, true);
         if (entering && x instanceof Res && x.op === 'arg' && (!this.params.has(x.x) || this.params.get(x.x) === v)) { this.params.set(x.x, v); continue; }
         m.emit(st, 'setv', [m.toRes(st, x)], v);
       }
@@ -1238,6 +1243,8 @@ class Lifter {
         this.recorded(s.cond);
         const sure = this.decide(st, s);
         if (sure !== null) { if (this.odd) this.aside(st, s, !sure, this.odd); m.assume(st, s.cond, sure); st.top.ip = sure ? s.yes : s.no; continue; }
+        // ownerOf(o, k) || o：找不到就用自己，合成一个。没有 || 的那个结果还在别处用着的不合
+        if (s.cond.op === 'ownerof' && t.isLogicalExpression(s.n, { operator: '||' }) && m.holders(st, s.cond) === 1) { const b = st.clone(); if (m.upTo(b, s.yes) && b.out === st.out && b.top.st[b.top.st.length - 1] === s.cond.a[0]) { (s.cond as { x: Finder }).x = { ...s.cond.x, self: true }; st.top.ip = s.yes; continue; } }
         if (depth > 24) throw new Fail('一条指令里的岔路太多');
         // 解释器辅助代码里的循环，条件算不出来：循环头也要当成一个位置
         const loops = this.loopsAround(s.n);
@@ -1255,7 +1262,7 @@ class Lifter {
         const yes = side(st, true), no = side(b, false);
         if (!yes && !no) throw new Fail(failed);
         // 一边走不通（跳到算不出来的位置）：真执行时不会走到，写明
-        if (!yes || !no) this.notes.add('有一处条件的一边走不下去（' + failed + '），按不会走到处理');
+        if ((!yes || !no) && noReceiver(s.cond, !yes) && /作用域/.test(failed)) { this.w.zeroThis = true; this.notes.add('解释器用 0 表示「没有对象」：对数字 0 调用方法时（(0).toString(16)）原来的会抛 TypeError，翻出来的照常执行'); } else if (!yes || !no) this.notes.add('有一处条件的一边走不下去（' + failed + '），按不会走到处理');
         // 两边做的事一样（解释器先问「是不是我的函数」，是不是都按普通调用）：只留一边
         const one = !yes || !no ? yes ?? no : this.twins(yes, no) ? yes : null;
         if (one) return { ops: [...before.ops, ...one.ops], tail: one.tail, exc: before.exc !== undefined ? before.exc : one.exc, pc };
@@ -1330,7 +1337,12 @@ class Lifter {
     const marked = (x: V): boolean => x instanceof Res && x.op === 'get' && typeof x.a[1] === 'string' && (this.w.markers.has(x.a[1]) || this.m.marks.has(x.a[1]));
     if (c.op === 'bin' && ['===', '==', '!==', '!='].includes(c.x) && c.a.some(marked) && c.a.some((x) => x instanceof Res && x.op === 'getv' && this.w.isHelper(x.x))) return yes(c.x[0] === '!');
     // 沿作用域一层层找名字，找到了全局对象
-    if (c.op === 'call' && c.a[0] instanceof Res && c.a[0].op === 'builtin' && /hasOwn(?:Property)?$/.test(c.a[0].x) && typeof c.a[c.a.length - 1] === 'string' && c.a.some((x) => x instanceof Res && x.op === 'globalThis')) { st.sure = [...st.sure, c.a[c.a.length - 1] as string]; return yes(true); }
+    if (c.op === 'call' && c.a[0] instanceof Res && c.a[0].op === 'builtin' && /hasOwn(?:Property)?$/.test(c.a[0].x) && typeof c.a[c.a.length - 1] === 'string' && c.a.some((x) => x instanceof Res && x.op === 'globalThis')) {
+      st.sure = [...st.sure, c.a[c.a.length - 1] as string];
+      // 只是问一下有没有，答案没有存下来：不用写
+      if (st.out?.r === c && !this.m.holders(st, c)) st.out = st.out.prev;
+      return yes(true);
+    }
     const test: any = s.n && (t.isIfStatement(s.n) || t.isConditionalExpression(s.n)) ? s.n.test : t.isLogicalExpression(s.n) ? s.n.left : null;
     // 解释器自己的检查：不是函数就抛 TypeError、没有这个全局变量就抛 ReferenceError——写成调用、读变量，本来就会这样抛
     if (c.op === 'bin' && ['===', '!==', '==', '!='].includes(c.x) && c.a.some((x) => x === 'function') && c.a.some((x) => x instanceof Res && x.op === 'un' && x.x === 'typeof') && test && hasText(test, 'function')) return yes(c.x[0] === '=');

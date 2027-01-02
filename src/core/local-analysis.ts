@@ -9,6 +9,8 @@
  */
 import _traverse from '@babel/traverse';
 import { parseCode } from './parser.js';
+import { fillCalls, knownFrom } from './known-calls.js';
+import type { PackedSpans } from './packed-spans.js';
 import { digestCalls, type DigestCall } from './digest-inputs.js';
 import { digestStdOf, type DigestStd } from './digest-pipeline.js';
 import { stringShapes, type StringShape } from './string-shapes.js';
@@ -173,7 +175,7 @@ export type LocalJob =
   /** 2026-12-08 birdreport：代码里写着的 RSA 密钥的模（面板拿请求体比：像不像用它加密的；body-facts.ts 的 rsaModuli） */
   | { job: 'rsa-moduli'; code: string }
   /** 2026-12-06 chng（瑞数）：调用栈上的一帧在不在 JSVMP 解释器里（任意脚本，含 eval 生成的；只看代码形状） */
-  | { job: 'vm-interpreters'; code: string }
+  | { job: 'vm-interpreters'; code: string; /** 手里的解码值 */ spans?: PackedSpans }
   /** 2027-01-01：值是调用谁算出来的、那些函数用到了哪些代码（value-call.ts）。starts：算出它的式子（FieldWriter.valueAt）的开头 */
   | { job: 'value-call'; code: string; starts: number[] }
   /** 写进字段的值是页面上别的脚本里的哪个函数给的（value-call.ts 的 outsideCalls）。spots：写入的范围 */
@@ -296,6 +298,13 @@ function astOf(code: string): ReturnType<typeof parseCode> {
 /** 只用这一次的：留着的直接用，没有的解析了不留 */
 function astOnce(code: string): ReturnType<typeof parseCode> {
   return asts.get(astKey(code))?.ast ?? parseCode(code);
+}
+/** 取字符串的调用换成手里的值（见 known-calls.ts）。要改树，不用留着的那份 */
+function knownAst(code: string, spans?: PackedSpans): ReturnType<typeof parseCode> {
+  if (!spans) return astOnce(code);
+  const ast = parseCode(code);
+  fillCalls(ast as any, knownFrom(spans));
+  return ast;
 }
 function allEntries(ast: any): CryptoEntry[] {
   return [...cryptoEntries(ast), ...modPowEntries(ast).map((e) => ({ ...e, kind: 'helper' as const }))].sort((a, b) => a.start - b.start);
@@ -560,7 +569,7 @@ function runJob(j: LocalJob): LocalResult {
       return outsideCalls(astOf(j.code) as any, j.code, j.spots, j.field);
     case 'vm-interpreters':
       // 2026-12-07：原来截到前 12 个。一份 SDK 脚本里认出 29 个，签名用的那几个排在第 13 个以后，帧对不上（vmOfFrame）。每个只有一百多字节
-      return detectInterpreters(astOnce(j.code) as any).slice(0, 200).map(vmSpot);
+      return detectInterpreters(knownAst(j.code, j.spans) as any).slice(0, 200).map(vmSpot);
     case 'vm-return-chain': {
       const c = vmReturnChain(astOnce(j.code) as any, j.fnStart);
       return c ? { steps: c.steps, spot: { ...vmSpot(c.vm), evidence: c.vm.evidence } } : null;

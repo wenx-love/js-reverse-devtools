@@ -12,7 +12,7 @@ import type { VmDebug, VmDebugFn, VmEngine, VmRow, VmSpot } from './vm-places.js
 export interface Placed { id: string; node: t.Node | null; list: t.Statement[]; l: Lifted; named: Named; /** 翻的时候省掉的赋值 */ dropped: Set<Res>; args: Map<number, string>; vars: Map<Var, string> }
 
 /** 做了看得见的事的、可能抛错的：停得再往后，这一行就已经做了一半，或者根本走不到 */
-const ACTS = new Set(['call', 'new', 'set', 'setglob', 'delete', 'vmcall', 'spread', 'setv', 'get', 'glob', 'in', 'keysin']);
+const ACTS = new Set(['call', 'new', 'set', 'setglob', 'delete', 'vmcall', 'spread', 'setv', 'get', 'glob', 'in', 'keysin', 'ownerof']);
 
 /** 语句的开头到哪里为止：里面还有别的语句的，只到条件 */
 function headOf(n: any): [number, number] { const e = t.isIfStatement(n) || t.isWhileStatement(n) || t.isConditionalExpression(n) ? n.test : t.isSwitchStatement(n) ? n.discriminant : t.isForStatement(n) ? n.init ?? n.test : t.isForInStatement(n) || t.isForOfStatement(n) ? n.right : t.isDoWhileStatement(n) || t.isTryStatement(n) || t.isLabeledStatement(n) ? null : n; return [n.start ?? -1, e?.end ?? -1]; }

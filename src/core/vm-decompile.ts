@@ -12,10 +12,11 @@
  * 翻不出来的函数写明原因，调用它会抛错，不猜。
  */
 import * as t from '@babel/types';
+import { fillCalls, type KnownCalls } from './known-calls.js';
 import { parseCode } from './parser.js';
 import { generateCode } from './generator.js';
 import { Unit, Unsupported } from './vm-code.js';
-import { Fail, Ref, Res, Var, type State, type V, type VarTable } from './vm-machine.js';
+import { Fail, Ref, Res, Var, type Finder, type State, type V, type VarTable } from './vm-machine.js';
 import { companions, scanVms } from './vm-ops.js';
 import type { Found } from './vm-types.js';
 import { World, atEntry, type Lifted } from './vm-lift.js';
@@ -42,6 +43,11 @@ export interface VmDecompileResult {
 }
 
 export interface VmDecompileOptions {
+  /**
+   * 混淆器的取字符串函数算出来的值：那次调用在源码里的开头 → 值。分发就要用到它们的（if (表[f(0x209, 'Q&F*')](操作码, 29))），没有这些认不出解释器；
+   * 它第一次调用时把自己换掉、字符串表还要先转到位，在这里算太慢。只换掉那次调用，别的位置不变
+   */
+  strings?: KnownCalls;
   /** 最多用多久 */
   ms?: number;
   /** 翻完以后核对最多用多久；0：不核对 */
@@ -62,10 +68,11 @@ const FN = (n: any): n is t.Function => t.isFunction(n);
 /** 只说明「这里不是入口」，不说明翻不了的原因：后面有更具体的就用后面的 */
 const VAGUE = /^(?:按算不出来的值分发|没有走到字节码|走了很久没有走到字节码)$/;
 
-export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 30_000, onStep = () => undefined, onCode }: VmDecompileOptions = {}): VmDecompileResult {
+export function decompileVms(source: string, values?: Record<string, unknown>, { ms = 60_000, checkMs = 30_000, onStep = () => undefined, onCode, strings }: VmDecompileOptions = {}): VmDecompileResult {
   const none = (reason: string): VmDecompileResult => ({ code: '', functions: [], needs: null, notes: [], reason });
   let ast: t.File;
   try { ast = parseCode(source); } catch (e) { return none('源码解析不了：' + String((e as Error).message ?? e).slice(0, 120)); }
+  if (strings) fillCalls(ast, strings);
   const held = values ? plant(ast, values) : null;
   onStep('认解释器', 0, 0);
   const { found, session } = scanVms(ast);
@@ -376,27 +383,26 @@ class Work {
   }
 
   // ---- 写回去 ----
-  private keysName = '';
-  private readonly keysAt = new Set<t.Node>();
-  /** 「for in 走到的键」的清单：在这一段所在的最外层函数里（没有就在脚本开头）加一个小函数，一处只加一次 */
-  private keysIn(at: t.Node): string {
-    let home: t.Node = this.ast.program;
+  /** 翻出来的代码要用的小函数：在这一段所在的最外层函数里（没有就在脚本开头）加一份，一处只加一次 */
+  private readonly helpers = new Map<string, { name: string; at: Set<t.Node> }>();
+  private helper(at: t.Node, base: string, key: string, note: string, text: (name: string) => string): string {
+    let home: t.Node = this.ast.program, x = this.helpers.get(key);
     // at 是函数时它的函数体要换掉，不能放在里面
     for (let p: t.Node | null = FN(at) ? this.unit.parentOf(at) : at; p; p = this.unit.parentOf(p)) if (FN(p) && t.isBlockStatement(p.body)) home = p.body;
-    this.keysName ||= this.names.plain('keysOf');
-    if (!this.keysAt.has(home)) {
-      this.keysAt.add(home);
-      const id = (n: string): t.Identifier => t.identifier(n);
-      (home as t.Program | t.BlockStatement).body.unshift(t.functionDeclaration(id(this.keysName), [id('o')], t.blockStatement([
-        t.variableDeclaration('var', [t.variableDeclarator(id('keys'), t.arrayExpression([]))]),
-        t.forInStatement(t.variableDeclaration('var', [t.variableDeclarator(id('k'))]), id('o'), t.expressionStatement(t.callExpression(t.memberExpression(id('keys'), id('push')), [id('k')]))),
-        t.returnStatement(id('keys'))])));
-    }
-    return this.keysName;
+    if (!x) this.helpers.set(key, x = { name: this.names.plain(base), at: new Set() });
+    if (!x.at.has(home)) { x.at.add(home); const f = (parseCode(text(x.name)) as t.File).program.body[0]; (home as t.Program | t.BlockStatement).body.unshift(note ? t.addComment(f, 'leading', ' ' + note, true) : f); }
+    return x.name;
   }
+  /** 沿原型找有这个成员的那一层：解释器赋值以前都先问一遍，原型上有同名的就写在原型上 */
+  private ownerIn(at: t.Node, how: Finder): string {
+    const has = how.own === 'method' ? 'o.hasOwnProperty(k)' : 'Object.prototype.hasOwnProperty.call(o, k)', go = how.stop === null ? 'o' : 'o && k != ' + JSON.stringify(how.stop);
+    return this.helper(at, 'ownerOf', 'owner ' + JSON.stringify(how), '解释器给成员赋值以前，先沿原型找已经有这个成员的那一层，没有才写在自己上', (name) => (how.self ? `function ${name}(o, k) { var from = o; for (; ${go}; o = Object.getPrototypeOf(o)) if (${has}) return o; return from; }` : `function ${name}(o, k) { for (; ${go}; o = Object.getPrototypeOf(o)) if (${has}) return o; return null; }`));
+  }
+  /** 把对象变成「for in 走到的键」的清单 */
+  private keysIn(at: t.Node): string { return this.helper(at, 'keysOf', 'keys', '', (name) => `function ${name}(o) { var keys = []; for (var k in o) keys.push(k); return keys; }`); }
   private replace({ at, got }: Root): void {
     share(got);
-    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at)), had = this.made.length;
+    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at), (how) => this.ownerIn(at, how)), had = this.made.length;
     try { this.put(at, got, g); } finally { for (const m of this.made.slice(had)) m.home = at; this.placed.push(...g.placed); }
   }
   private put(at: t.Node, got: Lifted, g: Gen): void {
@@ -429,7 +435,7 @@ class Work {
     if (!all) return;
     this.onStep('核对', 0, all);
     const inner = born.flatMap((b, i): Origin[] => (b && starts[i] !== null ? [{ ...b, fn: starts[i]! }] : []));
-    const v = verifyVm(source, code, { ms, values, focus: mine, inner, onStep: (n) => this.onStep('核对', n, all) });
+    const v = verifyVm(source, code, { ms, values, focus: mine, inner, scopeThis: this.w.m.scopeAsThis, zeroThis: this.w.zeroThis, onStep: (n) => this.onStep('核对', n, all) });
     const call = v.diff?.call ? '（' + v.diff.call.slice(0, 160) + '）' : '', where = v.diff ? functions[starts.indexOf(v.diff.fn)] ?? null : null;
     if (v.diff) this.notes.add('核对出不一样的地方，翻出来的代码不能全信：' + (where ? '函数 ' + where.name + '：' : '') + v.diff.why + call);
     for (const [i, f] of functions.entries()) {
@@ -530,7 +536,7 @@ class Gen {
   /** 刚写好的一段 */
   last: Omit<Placed, 'id' | 'node'> | null = null;
   /** keys：把对象变成「for in 走到的键」的清单的那个函数叫什么（第一次用到时才写进脚本） */
-  constructor(private readonly w: World, private readonly names: Names, private readonly made: Made[], private readonly notes: Set<string>, private readonly keys: () => string) { this.varNames = new Map(); }
+  constructor(private readonly w: World, private readonly names: Names, private readonly made: Made[], private readonly notes: Set<string>, private readonly keys: () => string, private readonly owner: (how: Finder) => string) { this.varNames = new Map(); }
 
   nameOf(v: Var): string {
     if (!v.own) return v.name;
@@ -615,6 +621,7 @@ class Gen {
       global: (name: string): t.Expression => { this.names.take(name); return t.identifier(name); },
       local: (name: string): boolean => this.names.local.has(name),
       keys: (o: t.Expression): t.Expression => t.callExpression(t.identifier(this.keys()), [o]),
+      owner: (o, k, how) => t.callExpression(t.identifier(this.owner(how)), [o, k]),
     };
     const { graph, declare, named: called, dropped } = toFlow(l.func, ctx);
     const s = structure(graph);

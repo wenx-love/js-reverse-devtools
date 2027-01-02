@@ -51,6 +51,10 @@ export interface VerifyOptions {
   /** 翻出来的函数的开头位置：先核对它们，都走遍了就停 */
   focus?: Iterable<number>;
   inner?: readonly Origin[];
+  /** 翻的时候碰到过：解释器调用普通函数时把自己的作用域当 this 传，翻出来写成 f(x)。原来那边这样传的 this 当成没有 */
+  scopeThis?: boolean;
+  /** 翻的时候碰到过：解释器用 0 表示没有对象，程序对数字 0 调用方法时它去调用那个名字（"toString".apply），一定抛错。这一步不比 */
+  zeroThis?: boolean;
   /** 核对到第几个函数了（一共几个由 focus 定） */
   onStep?: (ran: number) => void;
   /** 查问题用。rounds：最多几轮；log：原来的脚本对外做过的事，一件一行，最后一轮的（有不同的到不同的那一件为止） */
@@ -244,6 +248,9 @@ class Side extends Machine {
   held: ReadonlyMap<string, unknown> | null = null;
   /** 在这些地方造的函数记下来 */
   watch: ReadonlySet<number> | null = null;
+  /** 见 VerifyOptions.scopeThis、zeroThis */
+  scopeThis = false;
+  zeroThis = false;
   /** 脚本往自己的函数上放过的属性名（见 badges） */
   readonly put = new Set<string>();
   /** 执行中比较过的字符串：写在字节码里的也在内，之后拿来当参数 */
@@ -500,8 +507,10 @@ class Side extends Machine {
   private letters(seed: string): string { const d = new Dice(this.seed + '|' + seed); return Array.from({ length: 1 + d.int(14) }, () => d.pick('abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMN0123456789-_=&/%'.split(''))).join(''); }
 
   /** 调用网页的函数 */
+  /** 原型一层层连到 window 的：解释器的作用域，程序自己的对象不会这样 */
+  private scopeLike(o: Ref): boolean { for (let x = this.h(this.st, o); x.proto instanceof Ref; x = this.h(this.st, x.proto)) if (x.proto.id === this.globalRef.id) return true; return false; }
   private ask(e: Thing, self: V, a: V[], isNew: boolean): V {
-    const owner = self instanceof Ref ? (this.things.get(self.id)?.path ?? (self.id === this.globalRef.id ? '' : null)) : self === undefined || self === null ? '' : null;
+    const owner = self instanceof Ref ? (this.things.get(self.id)?.path ?? (self.id === this.globalRef.id || (this.scopeThis && this.scopeLike(self)) ? '' : null)) : self === undefined || self === null ? '' : null;
     if (e.use) e.use.fn++;
     this.does((isNew ? 'new ' : '') + e.path + '(' + a.map((x) => this.text(x)).join(', ') + ')' + (isNew || owner === '' || owner === e.of ? '' : '，this 是 ' + this.text(self)));
     const path = e.path + '()@' + this.log.length, r = this.chance(path), name = e.name;
@@ -542,6 +551,8 @@ class Side extends Machine {
   }
   private page(name: string): V {
     const soft = this.soft;
+    // window 从 Object.prototype 继承来的，不是网页自己的全局变量：作用域一路连到 window 的解释器，拿它看作用域里有没有这个名字
+    if (name === 'hasOwnProperty') return this.native('Object.prototype.hasOwnProperty');
     this.asked.add(name);
     // 多半是漏了声明的变量
     if (this.fair && !this.fair.has(name)) throw new Differ(this.where(), '翻出来的用了全局变量 ' + name + '，原来的没有用过');
@@ -640,6 +651,7 @@ class Side extends Machine {
     if (!isPrim(k)) k = this.key(k);
     if (this.sideMemo.patched) { const v = this.patch(o, String(k)); if (v !== NO) return v; }
     if (!(o instanceof Ref)) {
+      if (this.zeroThis && typeof o === 'string' && (k === 'apply' || k === 'call')) throw new Fail('解释器把数字 0 当成没有对象');
       // ''.slice.call('abc', 1)：是谁的方法看调用时的 this，不看从哪个字符串上取的
       const r = super.get(st, o, k, lit, n), from = r instanceof Ref ? this.h(st, r) : null;
       return from?.from ? this.native(from.nat) : r;
@@ -662,7 +674,8 @@ class Side extends Machine {
     const st = this.st, h = o instanceof Ref ? this.h(st, o) : null;
     if (o instanceof Ref && (this.things.has(o.id) || h!.cls === 'glob')) return NO;
     // 函数、数组、字符串自己一定有的：不会去问 prototype
-    if (k === 'length' && (!h || h.cls === 'arr')) return NO;
+    if (h?.cls === 'arr' && (k === 'length' || (/^\d+$/.test(k) && Number(k) < this.lengthOf(h)))) return NO;
+    if (k === 'length' && !h) return NO;
     if ((k === 'prototype' || k === 'name' || k === 'length') && (h?.cls === 'fn' || h?.cls === 'bound' || h?.cls === 'nat')) return NO;
     for (let x = h; x; x = x.proto instanceof Ref ? this.h(st, x.proto) : null) if (x.props?.has(k) || x.acc?.has(k)) return NO;
     const kinds = !h ? [typeof o === 'string' ? 'String' : typeof o === 'number' ? 'Number' : 'Boolean'] : h.cls === 'arr' ? [h.kind || 'Array'] : h.cls === 'fn' || h.cls === 'bound' || (h.cls === 'nat' && !h.nat.endsWith('.prototype')) ? ['Function'] : h.cls === 'map' ? [h.kind] : h.re ? ['RegExp'] : h.kind ? [h.kind, 'Error'] : [];
@@ -778,7 +791,7 @@ class Side extends Machine {
       case 'Function.prototype.call': return this.call(st, self, a[0], a.slice(1), null);
       case 'Function.prototype.apply': if (a[1] instanceof Ref && this.things.has(a[1].id)) return this.call(st, self, a[0], [], null); return NO;
       case 'Object.prototype.toString': return thing ? (thing.call ? '[object Function]' : '[object Object]') : one?.kind === 'Date' ? '[object Date]' : one?.cls === 'glob' ? '[object Window]' : NO;
-      case 'Object.prototype.hasOwnProperty': case 'Object.prototype.propertyIsEnumerable': case 'Object.hasOwn': {
+      case 'Object.prototype.hasOwnProperty': case 'Array.prototype.hasOwnProperty': case 'Object.prototype.propertyIsEnumerable': case 'Object.hasOwn': {
         const o = name === 'Object.hasOwn' ? a[0] : self, k = this.key(name === 'Object.hasOwn' ? a[1] : a[0]);
         if (o === null || o === undefined) return this.fail(st, 'TypeError', '');
         if (!(o instanceof Ref)) return Object.prototype.hasOwnProperty.call(o, k);
@@ -1218,6 +1231,7 @@ export function verifyVm(original: string, translated: string, opts: VerifyOptio
       } else {
         A = new Side(ua, seed, out.rounds, badges, bare); B = new Side(ub, seed, out.rounds, badges, bare); B.fair = A.asked;
         if (held) A.held = B.held = held; else if (opts.values) A.given = opts.values;
+        A.scopeThis = !!opts.scopeThis; A.zeroThis = !!opts.zeroThis;
         if (births.size) { A.watch = new Set(births.keys()); B.watch = homes; }
         const had = budget, done = step(starts, (s) => s.top(), null), cost = had - budget;
         budget = had; starts -= cost;

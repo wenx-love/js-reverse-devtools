@@ -6,6 +6,7 @@ import type { ViewGain } from '../../../core/view-gain.js';
 import type { VmDecompileResult } from '../../../core/vm-decompile.js';
 import type { VmReadRaw } from '../../../core/vm-read-page.js';
 import type { VmNote } from '../../../core/vm-notes.js';
+import type { PackedSpans } from '../../../core/packed-spans.js';
 import type { PaneFacts } from '../pane-facts.js';
 import { panelBudget, estimateBytes, VIEW_BYTES_PER_CHAR, type BudgetSlot } from '../worker-budget.js';
 import type { Script } from './types.js';
@@ -110,11 +111,11 @@ export function restoreViewInPool(params: unknown, chars: number): Promise<Panel
   if (viewPoolBroken || typeof Worker === 'undefined') return Promise.reject(new Error('还原视图 Worker 不可用'));
   return new Promise<PanelView>((resolve, reject) => { viewJobs.push({ op: 'restore-view', params, chars, resolve, reject }); pumpViewJobs(); });
 }
-/** 把字节码翻成代码。用户点了要的，排在先备着的还原视图前面；draft：代码写好了、还没核对的时候先给一份；cancel：不要了，正在算的连 Worker 一起停掉 */
+/** 把字节码翻成代码。spans：还原视图里的解码值，字符串混淆过的脚本没有它们认不出解释器。用户点了要的，排在先备着的还原视图前面；draft：代码写好了、还没核对的时候先给一份；cancel：不要了，正在算的连 Worker 一起停掉 */
 export type VmTranslated = VmDecompileResult & { facts: PaneFacts; crypto: VmNote[] };
-export function decompileInPool(source: string, items: VmReadRaw['items'] | null, step?: (s: JobStep) => void, draft?: (r: VmTranslated) => void): { done: Promise<VmTranslated>; cancel: () => void } {
+export function decompileInPool(source: string, items: VmReadRaw['items'] | null, spans: PackedSpans | null, step?: (s: JobStep) => void, draft?: (r: VmTranslated) => void): { done: Promise<VmTranslated>; cancel: () => void } {
   let job!: ViewJob;
-  const done = new Promise<VmTranslated>((resolve, reject) => { job = { op: 'decompile-vm', params: { source, items }, chars: source.length, resolve, reject, step, draft }; });
+  const done = new Promise<VmTranslated>((resolve, reject) => { job = { op: 'decompile-vm', params: { source, items, spans }, chars: source.length, resolve, reject, step, draft }; });
   if (viewPoolBroken || typeof Worker === 'undefined') job.reject(new Error('后台线程开不了'));
   else { viewJobs.unshift(job); pumpViewJobs(); }
   return { done, cancel: () => {

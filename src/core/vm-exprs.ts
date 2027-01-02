@@ -17,7 +17,7 @@
  * 类型不清楚的加减乘除可能调用对象的 valueOf，不让它越过调用和写属性；两边都是基本类型的随便挪。
  */
 import * as t from '@babel/types';
-import { calc, Res, Var, type Prim, type V } from './vm-machine.js';
+import { calc, Res, Var, type Finder, type Prim, type V } from './vm-machine.js';
 import type { FlowBlock, FlowGraph, TryRegion } from './vm-structure.js';
 
 export interface Move { to: Var; v: V }
@@ -49,6 +49,8 @@ export interface ExprCtx {
   local?(name: string): boolean;
   /** 把对象变成「for in 走到的键」的清单；不给就在用的地方写一个立刻执行的函数 */
   keys?(o: t.Expression): t.Expression;
+  /** 沿原型找有成员 k 的那一层（vm-machine.ts 的 Finder） */
+  owner?(o: t.Expression, k: t.Expression, how: Finder): t.Expression;
 }
 
 /** 每句话最早的字节码位置 */
@@ -139,7 +141,7 @@ function effOf(o: Op): Eff {
     case 'get': { const r = o.a[0]; return bits(HEAP_R | (o.x === 'lit' || (isOp(r) ? ALLOCATES.has(r.op) : r !== null && r !== undefined) ? 0 : THROW)); }
     case 'in': return bits(HEAP_R | THROW);
     case 'set': case 'delete': return bits(HEAP_W | HEAP_R | THROW);
-    case 'call': case 'new': case 'spread': return bits(CALL | THROW);
+    case 'call': case 'new': case 'spread': case 'ownerof': return bits(CALL | THROW);
     case 'keysin': return bits(HEAP_R);
     case 'bin': return o.x === 'instanceof' ? bits(HEAP_R | WEAK) : o.x === '===' || o.x === '!==' || (isPrimVal(o.a[0]) && isPrimVal(o.a[1])) || ((o.x === '==' || o.x === '!=') && o.a.some((v) => v === null || v === undefined)) ? NONE : bits(WEAK);
     case 'un': return o.x === '!' || o.x === 'typeof' || isPrimVal(o.a[0]) ? NONE : bits(WEAK);
@@ -1199,6 +1201,7 @@ class Lowering {
         const o = this.id('o'), r = this.id('r'), k = this.id('k');
         return t.callExpression(t.functionExpression(null, [o], t.blockStatement([t.variableDeclaration('var', [t.variableDeclarator(r, t.arrayExpression([])), t.variableDeclarator(k)]), t.forInStatement(k, o, t.expressionStatement(t.callExpression(t.memberExpression(r, this.id('push')), [k]))), t.returnStatement(r)])), [g(0)]);
       }
+      case 'ownerof': if (!this.ctx.owner) throw new Error('没有给找成员的函数'); return this.ctx.owner(g(0), g(1), n.x as Finder);
       case 'get': return this.member(g(0), n.kids[1]);
       case 'in': return t.binaryExpression('in', g(0), g(1));
       case 'delete': return t.unaryExpression('delete', this.member(g(0), n.kids[1]));

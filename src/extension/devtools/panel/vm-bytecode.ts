@@ -9,6 +9,7 @@
 import type { VmDecompileResult } from '../../../core/vm-decompile.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import type { VmReadPlan, VmReadRaw, VmReadTarget } from '../../../core/vm-read-page.js';
+import { type PackedSpans, spanCount } from '../../../core/packed-spans.js';
 import { onFoldArrow, paneCodeText, paneLineCount } from '../code-reading.js';
 import type { Script } from './types.js';
 import { btnBytecodeBack, btnBytecodeCopy, btnRecover, bytecodeBox, bytecodeInfo, bytecodeNote, bytecodeSay, codeBytecode, codeOriginal, codeRecovered, inspectedTabId } from './dom.js';
@@ -25,6 +26,7 @@ import { turnToPane } from './locate.js';
 import { flashRow, scriptLi } from './jump.js';
 import { moveSearch } from './mapped-view.js';
 import { liveScriptOf, selectScriptSoon } from './script-flow.js';
+import { decodedSpansOf } from './selection.js';
 import { dropStops, findRunning, hitStop, loseStops, paintStops, readStop, releaseStop, removeStop, setStop, stopLines, stopNote, stoppedAt, stoppedIn } from './vm-stops.js';
 
 /** 测试里的替身可以不给认出的算法 */
@@ -47,6 +49,8 @@ const KEEP = 6;
 interface Work extends Script {
   /** 读到的，还是文字（在 Worker 里才解开） */
   items: VmReadRaw['items'] | null;
+  /** 还原视图里的解码值（取字符串的调用 → 值），翻的时候一起给。没有就是 null */
+  spans: PackedSpans | null;
   result: Result | null;
   /** 翻出来的代码当成一份脚本：字段核对拿它和别的脚本一起看 */
   made: Script | null;
@@ -82,7 +86,7 @@ const send = (msg: object): boolean => { try { session.rtPort!.postMessage({ ...
 
 // ── 留着的 ──
 function workOf(sc: Script): Work {
-  const w = works.get(sc.source) ?? { url: '', source: sc.source, size: sc.size, items: null, result: null, made: null, run: null, read: null, tries: -1, bad: '', top: 0, ears: new Set() };
+  const w = works.get(sc.source) ?? { url: '', source: sc.source, size: sc.size, items: null, spans: null, result: null, made: null, run: null, read: null, tries: -1, bad: '', top: 0, ears: new Set() };
   w.url = sc.url;
   // 最近看的排到最后
   works.delete(sc.source);
@@ -106,6 +110,21 @@ function dropChanged(sc: Script): void {
   }
 }
 
+/** 没有认出来的（不是要从网页里读的那种） */
+const unread = (r: Result | null): boolean => !!r && !r.code && !r.needs;
+/**
+ * 还原视图里的解码值比手里的多：换成新的。上次就因为没有它们认不出来的，那次的结果不算了，给 true。
+ * 字符串混淆过的脚本（jsjiami、obfuscator.io 包着的解释器）分发的判断都藏在取字符串的调用里（见 core/known-calls.ts）；翻出来了的不重翻
+ */
+function revalue(sc: Script, w: Work): boolean {
+  const spans = decodedSpansOf.get(sc);
+  if (!spans || spanCount(spans) <= (w.spans ? spanCount(w.spans) : 0)) return false;
+  w.spans = spans;
+  if (w.run || !unread(w.result)) return false;
+  w.result = null;
+  return true;
+}
+
 // ── 文件列表里的那一项 ──
 function hasVm(sc: Script): boolean {
   const list: unknown[] | undefined = (sc as any)._interpreters;
@@ -124,7 +143,10 @@ function listed(sc: Script): void {
     item.addEventListener('click', () => { asked = (li as any).__obScript ?? sc; });
     li.append(item);
   }
-  const w = works.get(sc.source), note = w ? (w.read ? '等着读' : stopNote(w)) : '';
+  const w = works.get(sc.source);
+  // 正看着的没认出来，现在解出字符串了：接着翻
+  if (w && revalue(sc, w) && shown === w) { run(w); paint(w); return; }
+  const note = w ? (w.read ? '等着读' : stopNote(w)) : '';
   item.textContent = '字节码还原' + (note && '（' + note + '）');
   item.classList.toggle('active', !!shown && shown.source === sc.source && session.activeScript === sc);
 }
@@ -132,7 +154,7 @@ const relist = (w: Work): void => { for (const sc of scripts) if (sc.source === 
 
 // ── 翻 ──
 function run(w: Work): void {
-  const { done, cancel } = decompileInPool(w.source, w.items, (s) => { now.step = s; if (shown === w && performance.now() - said > 250) { said = performance.now(); paintSay(w); } for (const say of w.ears) say(stepText(w)); }, (r) => {
+  const spans = w.spans, { done, cancel } = decompileInPool(w.source, w.items, spans, (s) => { now.step = s; if (shown === w && performance.now() - said > 250) { said = performance.now(); paintSay(w); } for (const say of w.ears) say(stepText(w)); }, (r) => {
     // 代码先看着，核对接着做
     if (w.run !== now || !r.code) return;
     now.drafted = true;
@@ -149,6 +171,16 @@ function run(w: Work): void {
   const mine = (): boolean => { if (w.run !== now) return false; w.run = null; return true; };
   now.done = done.then((r) => {
     if (!mine()) return;
+    // 没认出来，可是翻的这会儿又解出了更多字符串：用新的再翻一遍
+    if (w.spans !== spans && unread(r)) {
+      w.result = null;
+      run(w);
+      const again = w.run!;
+      again.wanted = now.wanted;
+      void again.ready.then(first);
+      paint(w);
+      return again.done;
+    }
     w.result = r;
     // 核对完代码没有变：还是那一份（字段核对、跳转认的是它），停在原处
     if (w.made?.source !== r.code || !r.code) { dropStops(w); w.made = r.code ? { url: w.url, source: r.code, size: r.code.length, vmOf: w } : null; w.top = 0; }
@@ -246,6 +278,7 @@ function open(sc: Script): void {
   bytecodeBox.hidden = false;
   turnToPane(codeRecovered);
   moveSearch(codeBytecode);
+  revalue(sc, w);
   if (!w.result && !w.run && !w.bad) run(w);
   paint(w);
   // 收着的时候断点可能变了（停下、继续、断开）。正停在它里面的看那一行，别的停在上次看的地方
@@ -469,6 +502,7 @@ export function wireBytecode(): void {
     notes: (sc) => [...works.values()].find((x) => x.made === sc)?.result?.crypto ?? [],
     translate: async (sc, say) => {
       const w = workOf(sc);
+      revalue(sc, w);
       if (!w.made && !w.result && !w.run) run(w);
       if (w.run) {
         w.run.wanted = true;
