@@ -23,7 +23,7 @@ import { type WireField } from '../../core/semantic-names.js';
 import { setBudgetLog } from './worker-budget.js';
 import { btnCopyOriginal, btnCopyRecovered, btnRecover, btnRtClear, btnRtConnect, btnRtDisconnect, btnRtResume, codeBytecode, codeMapped, codeOriginal, codeRecovered, contextMenu, ctxBpRemove, ctxBpSet, ctxCopy, ctxCopyFetch, ctxCopyMessage, ctxCopySocket, ctxCopyPython, ctxLocate, ctxToOriginal, ctxToRecovered, exportCode, exportDialog, formatRespBox, inspectedTabId, minConfSel, observedBox, panelOriginal, panelRecovered, readableBox, reportScopeEl, reqBodyEl, reqFilterEl, reqListColEl, reqRailEl, reqSplitEl, resizePanels, resizeSidebar, rtLogEl, rtTabIdEl, scriptListEl, scriptSearchEl, sidebarEl, skipDebuggerBox, tipPosSel, transformListEl } from './panel/dom.js';
 import { shortUrl } from './panel/text.js';
-import { rtLog, setStatus } from './panel/log.js';
+import { rtLog, setStatus, noteUncaught } from './panel/log.js';
 import { session } from './panel/session.js';
 import { FORMAT_RESP_KEY, bodyBlocks } from './panel/body-block.js';
 import { READABLE_KEY, applyScriptFilter, discoveredScripts, navLog, sandboxEl, scriptEmptyEl, scripts, viewLog, listenSandboxReady } from './panel/script-store.js';
@@ -442,6 +442,9 @@ connectPort();
 // 2027-01-01 实测：DevTools 开着，中途打开过浏览器自己的页面（新标签页、扩展管理页……，扩展不能调试），Chrome 就把插件断开；再去下一个网站，
 // 原来一直是「未连接」。到了网站上自己连回来；用户自己断开的不连（autoConnect 里看 connectOff）
 chrome.devtools?.network?.onNavigated?.addListener((url: string) => { if (/^https?:/i.test(url)) autoConnect(); });
+// 2027-01-02：没人接住的错写进日志，不再悄悄没了
+window.addEventListener('unhandledrejection', (e) => noteUncaught('插件里有一步出错', e.reason));
+window.addEventListener('error', (e) => { if (e.error) noteUncaught('插件里有一步出错', e.error); });
 window.addEventListener('focus', checkAfterIdle);
 document.addEventListener('visibilitychange', checkAfterIdle);
 // 面板关闭：终止分析 Worker，拒绝全部在飞行与排队任务

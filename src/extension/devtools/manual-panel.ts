@@ -118,6 +118,8 @@ export interface ManualPanel {
   onPausedElsewhere(where: string): void;
   onResumed(): void;
   onPageReset(): void;
+  /** 2027-01-02：后台一下子没了（崩溃、被浏览器关掉）：正在等的那个请求不会有答复了，马上放掉，不然排在后面的都跟着等到超时 */
+  onPortLost(): void;
   /** 一个 Worker 或跨站 iframe 没了（编号以 tag 开头的脚本都改了名，后面加 mark）：断点取得的值留着，按编号记的分析结果不要了 */
   onTargetGone(tag: string, mark: string): void;
   onRecord(record: ManualCaptureRecord): void;
@@ -339,6 +341,8 @@ interface PendingRequest {
   type: string;
   timer: number;
   resolve: (m: any) => void;
+  /** 后台没了：不会有答复了 */
+  lost: () => void;
 }
 
 function noopPanel(): ManualPanel {
@@ -348,6 +352,7 @@ function noopPanel(): ManualPanel {
     onPausedElsewhere() {},
     onResumed() {},
     onPageReset() {},
+    onPortLost() {},
     onTargetGone() {},
     onRecord() {},
     values: new ValueStore(),
@@ -464,6 +469,10 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
           window.clearTimeout(timer);
           resolve(m);
         },
+        lost: () => {
+          window.clearTimeout(timer);
+          reject(new Error('与 Background 的连接断开了'));
+        },
       };
       try {
         port.postMessage(Object.assign({ tabId: ctx.tabId }, msg));
@@ -478,6 +487,11 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
     return p;
   }
 
+  function onPortLost(): void {
+    const p = pending;
+    pending = null;
+    p?.lost();
+  }
   function handleResponse(msg: any): void {
     if (!pending || pending.type !== msg.type) return;
     const p = pending;
@@ -2630,6 +2644,7 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
 
   return {
     handleResponse,
+    onPortLost,
     onPaused,
     onPausedElsewhere,
     onResumed,

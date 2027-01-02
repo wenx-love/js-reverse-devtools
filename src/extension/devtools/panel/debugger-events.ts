@@ -113,6 +113,9 @@ export function checkAfterIdle(): void {
 function panelPortLost(port: chrome.runtime.Port): void {
   if (session.rtPort !== port) return;
   session.rtPort = null;
+  // 等着后台答复的都不会有了：马上放掉，不让分析停在「正在…」上等超时
+  session.manualPanel?.onPortLost();
+  for (const give of [...bpPending.values()]) give({ ok: false, error: '和后台的连接断了，稍后再试' });
   clearPanelPing();
   session.linkNotice = null;
   connectAcked = false;

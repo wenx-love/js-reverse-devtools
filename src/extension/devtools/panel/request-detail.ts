@@ -6,7 +6,7 @@ import { classifyFields, FIELD_KINDS, SECRET_GROUPS, groupOf, secretTag } from '
 import { isBinaryString } from '../../../core/binary-payload.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 import { reqDetailEl } from './dom.js';
-import { shortUrl } from './text.js';
+import { errText, shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { provLine, reqSection } from './detail-lines.js';
 import { callRec } from './recording-store.js';
@@ -96,6 +96,12 @@ export function renderRequestFields(r: NetworkRequestInfo, keep?: FieldsKept): H
         // 2027-01-01 用户：「在最后放一个复现代码的按钮」：都写完了才放；又点了别的字段的，out 已经是别的字段的了
         if (mine === fieldClicks) out.append(...reproRow(r, f));
         recheckFields();
+      }).catch((e: unknown) => {
+        // 2027-01-02：中途出错没人接的话，一直停在「正在…」那一行，像是卡死了
+        rtLog('warn', '分析 ' + f.path + ' 出错：' + errText(e));
+        if (mine !== fieldClicks) return;
+        for (const el of Array.from(out.children)) if (/^正在/.test(el.textContent ?? '')) el.remove();
+        out.append(provLine('warn', '分析这个字段时出错，没做完：' + errText(e) + '。再点一次它可以重来'));
       });
     });
     return b;

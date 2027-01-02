@@ -470,6 +470,16 @@ function queueForward(tabId: number, job: () => Promise<void>): void {
   void next.finally(() => { if (forwardChain.get(tabId) === next) forwardChain.delete(tabId); });
 }
 
+/** 2027-01-02：后台里没人接住的错，写进开着的面板的日志（同一句一分钟一次）：以前只留在扩展管理页里，没有人看得到 */
+const toldErrors = new Map<string, number>();
+(globalThis as { addEventListener?: (type: string, f: (e: unknown) => void) => void }).addEventListener?.('unhandledrejection', (e) => {
+  const text = String((e as PromiseRejectionEvent).reason?.message ?? (e as PromiseRejectionEvent).reason).slice(0, 200), now = Date.now();
+  if (now - (toldErrors.get(text) ?? -60_000) < 60_000) return;
+  if (toldErrors.size >= 50) toldErrors.clear();
+  toldErrors.set(text, now);
+  for (const tabId of panelPorts.keys()) postPanel(tabId, { type: 'debugger-event', event: { kind: 'log', level: 'warn', message: '后台有一步出错：' + text } });
+});
+
 // ── Panel Port 连接 ──
 chrome.runtime.onConnect.addListener((port) => {
   if (!port.name.startsWith('ob-recover-panel-')) return;

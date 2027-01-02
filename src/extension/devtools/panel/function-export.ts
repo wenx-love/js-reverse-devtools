@@ -84,15 +84,18 @@ async function decryptInSandbox(sc: Script, o: { start: number; end: number }, v
  *   - V8 的只读检查不让调用的：切出这个函数和它依赖的代码，读它用到的页面里的值，在沙箱里解（最多 4 个候选走这一步）。
  * 二进制的 value（每个字符一个字节）按 ArrayBuffer 传：axios 的 responseType: 'arraybuffer' 交给处理函数的就是它
  */
+/** 一共最多试这么久：国家医保局的密钥是请求时现算的，十几个函数一个个按位置去找、去调用，30 多秒还停在「正在…」（2027-01-02 实测） */
+const TRY_ALL_MS = 15_000;
 export async function tryDecryptCands(value: string, cands: CandAt[], owner: LocalOwner, alive: () => boolean, progress: (text: string) => void): Promise<{ hit: CandHit | null; tries: string[] } | null> {
   if (!session.manualPanel) return { hit: null, tries: ['没有连接调试器'] };
   const bin = isBinaryString(value);
   const argCode = bin ? bytesArgCode('ArrayBuffer', JSON.stringify(Array.from(latin1Bytes(value)))) : undefined;
-  const tries: string[] = [];
+  const tries: string[] = [], until = Date.now() + TRY_ALL_MS, late = (): boolean => Date.now() > until;
   let sandboxLeft = 4;
   const byScript = new Map<Script, CandAt[]>();
   for (const x of cands.slice(0, 16)) byScript.set(x.sc, [...(byScript.get(x.sc) ?? []), x]);
   for (const [sc, list] of byScript) {
+    if (late()) { tries.push(...list.map((x) => x.c.label + '：没来得及试')); continue; }
     // 每个候选从函数外面怎么取到（原文里的写法），在 Worker 里一遍算完，按脚本留着
     const rk = codeKey(sc, false, sc.source);
     const need = list.filter((x) => !refsBy.has(rk + ':' + x.o.start + ':' + x.o.end));
@@ -124,6 +127,7 @@ export async function tryDecryptCands(value: string, cands: CandAt[], owner: Loc
     for (let i = 0; i < res.length; i++) {
       const t = res[i];
       const x = list[i];
+      if (late() && t.out === undefined) { tries.push(x.c.label + '：没来得及试'); continue; }
       let source: 'page' | 'sandbox' = 'page';
       let args = decryptArgs(value, bin ? 'ArrayBuffer' : null);
       // 2026-12-05 ccprec：解密函数 k 是 webpack 模块里的局部函数，没有暂停时从外面取不到：按定义位置找到它再调用
