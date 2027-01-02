@@ -3474,7 +3474,7 @@ var lowercase = {};
 var validate$1 = {};
 var definitions = {};
 var core = {};
-var is = {};
+var is$1 = {};
 var isType = {};
 var hasRequiredIsType;
 function requireIsType() {
@@ -3515,17 +3515,17 @@ function requireIsPlaceholderType() {
 }
 var hasRequiredIs;
 function requireIs() {
-  if (hasRequiredIs) return is;
+  if (hasRequiredIs) return is$1;
   hasRequiredIs = 1;
-  Object.defineProperty(is, "__esModule", {
+  Object.defineProperty(is$1, "__esModule", {
     value: true
   });
-  is.default = is$1;
+  is$1.default = is2;
   var _shallowEqual = requireShallowEqual();
   var _isType = requireIsType();
   var _isPlaceholderType = requireIsPlaceholderType();
   var _index = requireDefinitions();
-  function is$1(type, node2, opts) {
+  function is2(type, node2, opts) {
     if (!node2) return false;
     const matches = (0, _isType.default)(node2.type, type);
     if (!matches) {
@@ -3540,7 +3540,7 @@ function requireIs() {
       return (0, _shallowEqual.default)(node2, opts);
     }
   }
-  return is;
+  return is$1;
 }
 var isValidIdentifier = {};
 var lib$6 = {};
@@ -16906,20 +16906,20 @@ function requireSourcemapCodec_umd() {
           if (line.length === 0) continue;
           let genColumn = 0;
           for (let j = 0; j < line.length; j++) {
-            const segment = line[j];
+            const segment2 = line[j];
             if (j > 0) writer.write(comma);
-            encodeInteger(writer, encodeSign(segment[0] - genColumn));
-            genColumn = segment[0];
-            if (segment.length === 1) continue;
-            encodeInteger(writer, encodeSign(segment[1] - sourcesIndex));
-            encodeInteger(writer, encodeSign(segment[2] - sourceLine));
-            encodeInteger(writer, encodeSign(segment[3] - sourceColumn));
-            sourcesIndex = segment[1];
-            sourceLine = segment[2];
-            sourceColumn = segment[3];
-            if (segment.length === 4) continue;
-            encodeInteger(writer, encodeSign(segment[4] - namesIndex));
-            namesIndex = segment[4];
+            encodeInteger(writer, encodeSign(segment2[0] - genColumn));
+            genColumn = segment2[0];
+            if (segment2.length === 1) continue;
+            encodeInteger(writer, encodeSign(segment2[1] - sourcesIndex));
+            encodeInteger(writer, encodeSign(segment2[2] - sourceLine));
+            encodeInteger(writer, encodeSign(segment2[3] - sourceColumn));
+            sourcesIndex = segment2[1];
+            sourceLine = segment2[2];
+            sourceColumn = segment2[3];
+            if (segment2.length === 4) continue;
+            encodeInteger(writer, encodeSign(segment2[4] - namesIndex));
+            namesIndex = segment2[4];
           }
         }
         return writer.flush();
@@ -17502,14 +17502,14 @@ function requireTraceMapping_umd() {
           bias || GREATEST_LOWER_BOUND
         );
         if (index === -1) return OMapping(null, null, null, null);
-        const segment = segments[index];
-        if (segment.length === 1) return OMapping(null, null, null, null);
+        const segment2 = segments[index];
+        if (segment2.length === 1) return OMapping(null, null, null, null);
         const { names: names2, resolvedSources } = map;
         return OMapping(
-          resolvedSources[segment[SOURCES_INDEX]],
-          segment[SOURCE_LINE] + 1,
-          segment[SOURCE_COLUMN],
-          segment.length === 5 ? names2[segment[NAMES_INDEX]] : null
+          resolvedSources[segment2[SOURCES_INDEX]],
+          segment2[SOURCE_LINE] + 1,
+          segment2[SOURCE_COLUMN],
+          segment2.length === 5 ? names2[segment2[NAMES_INDEX]] : null
         );
       }
       function generatedPositionFor(map, needle) {
@@ -17614,8 +17614,8 @@ function requireTraceMapping_umd() {
         const max = upperBound(segments, matchedColumn, min);
         const result = [];
         for (; min <= max; min++) {
-          const segment = segments[min];
-          result.push(GMapping(segment[REV_GENERATED_LINE] + 1, segment[REV_GENERATED_COLUMN]));
+          const segment2 = segments[min];
+          result.push(GMapping(segment2[REV_GENERATED_LINE] + 1, segment2[REV_GENERATED_COLUMN]));
         }
         return result;
       }
@@ -17636,8 +17636,8 @@ function requireTraceMapping_umd() {
         if (all) return sliceGeneratedPositions(segments, memo2, line, column, bias);
         const index = traceSegmentInternal(segments, memo2, line, column, bias);
         if (index === -1) return GMapping(null, null);
-        const segment = segments[index];
-        return GMapping(segment[REV_GENERATED_LINE] + 1, segment[REV_GENERATED_COLUMN]);
+        const segment2 = segments[index];
+        return GMapping(segment2[REV_GENERATED_LINE] + 1, segment2[REV_GENERATED_COLUMN]);
       }
     }));
   })(traceMapping_umd$1);
@@ -47129,11 +47129,11 @@ const EXTERNAL_ROTATION = "读取的字符串数组由外部旋转语句初始�
 function addSelfReplacingOuters(ast, functions, candidates) {
   const inner = candidates.filter((c) => c.kind === "AssignedExpression" && c.name);
   if (inner.length === 0) return;
-  const byStart = new Map(inner.map((c) => [c.location.start, c]));
+  const byStart2 = new Map(inner.map((c) => [c.location.start, c]));
   const rank = (c) => c === "high" ? 2 : c === "medium" ? 1 : 0;
   traverse$7(ast, {
     AssignmentExpression(p) {
-      const c = p.node.start == null ? void 0 : byStart.get(p.node.start);
+      const c = p.node.start == null ? void 0 : byStart2.get(p.node.start);
       if (!c || !$isIdentifier(p.node.left) || p.node.left.name !== c.name) return;
       const outer2 = p.getFunctionParent();
       if (!outer2) return;
@@ -48228,7 +48228,7 @@ function constString$2(n) {
   }
   return null;
 }
-function memberName$4(m) {
+function memberName$5(m) {
   if (!m.computed) return $isIdentifier(m.property) ? m.property.name : null;
   return constString$2(m.property);
 }
@@ -48261,7 +48261,7 @@ function returnsGlobalObject(body, depth = 0) {
     if ($isThisExpression(ret)) ok = true;
     else if ($isCallExpression(ret) && ret.arguments.length === 0 && ($isCallExpression(ret.callee) || $isNewExpression(ret.callee)) && ret.callee.arguments.length === 1) {
       const c = ret.callee.callee;
-      const isFn2 = $isIdentifier(c, { name: "Function" }) || $isMemberExpression(c) && $isFunction(c.object) && memberName$4(c) === "constructor";
+      const isFn2 = $isIdentifier(c, { name: "Function" }) || $isMemberExpression(c) && $isFunction(c.object) && memberName$5(c) === "constructor";
       const inner = constString$2(ret.callee.arguments[0]);
       ok = isFn2 && inner !== null && returnsGlobalObject(inner, depth + 1);
     }
@@ -48349,9 +48349,9 @@ function globalIdiomRefs(special, safeName, readOnly2) {
     return false;
   };
   const fillAt = (m, isSite) => {
-    const k = memberName$4(m.node);
+    const k = memberName$5(m.node);
     if (!readOnly2 || k === null || !readOnly2.fillable(k)) return false;
-    const sameSlot = (q2) => (q2.isMemberExpression() || q2.isOptionalMemberExpression()) && memberName$4(q2.node) === k && isSite(q2.get("object"));
+    const sameSlot = (q2) => (q2.isMemberExpression() || q2.isOptionalMemberExpression()) && memberName$5(q2.node) === k && isSite(q2.get("object"));
     const up = m.parentPath;
     if (up.isAssignmentExpression() && m.key === "left" && (up.node.operator === "||=" || up.node.operator === "??=")) return sameSlot(m) && discarded(up);
     let or = null;
@@ -48365,7 +48365,7 @@ function globalIdiomRefs(special, safeName, readOnly2) {
     const up = p.parentPath;
     if (depth > 8) return false;
     if ((up.isMemberExpression() || up.isOptionalMemberExpression()) && p.key === "object") {
-      const k = memberName$4(up.node);
+      const k = memberName$5(up.node);
       if (k === null || !safeName(k)) return false;
       if (!readOnly2) return true;
       return up.key === "callee" && up.parentPath.isCallExpression() || fillAt(up, isGlobal2);
@@ -48496,7 +48496,7 @@ function globalIdiomRefs(special, safeName, readOnly2) {
       if ($isIdentifier(s.node) && !bindingAt(s, s.node.name)) continue;
       const m = s.parentPath;
       if (!((m.isMemberExpression() || m.isOptionalMemberExpression()) && s.key === "object")) continue;
-      const name = memberName$4(m.node) ?? "（算出来的名字）";
+      const name = memberName$5(m.node) ?? "（算出来的名字）";
       let top = m;
       while ((top.parentPath.isMemberExpression() || top.parentPath.isOptionalMemberExpression()) && top.key === "object") top = top.parentPath;
       const w = writeTargetOf(top);
@@ -48506,7 +48506,7 @@ function globalIdiomRefs(special, safeName, readOnly2) {
         continue;
       }
       if (top !== m && top.key === "callee" && top.parentPath.isCallExpression()) {
-        const last = memberName$4(top.node);
+        const last = memberName$5(top.node);
         if (last !== null && readOnly2.mutating(last)) {
           covered.add(top.parentPath.node);
           report(top.parentPath.node, `调用 .${last}()`, name, true);
@@ -48574,13 +48574,13 @@ function analyzeFunctionFeatures(fnPath) {
       if (pp.isNewExpression() && r.key === "callee") {
         const up = pp.parentPath;
         if (discarded(pp)) continue;
-        if (up.isMemberExpression() && pp.key === "object" && memberName$4(up.node) !== null && up.key === "callee" && up.parentPath.isCallExpression()) continue;
+        if (up.isMemberExpression() && pp.key === "object" && memberName$5(up.node) !== null && up.key === "callee" && up.parentPath.isCallExpression()) continue;
         return null;
       }
       if (pp.isMemberExpression() && r.key === "object" && isPrototypeOf(pp.node)) {
         const q2 = pp.parentPath;
         const a = q2.parentPath;
-        const name = q2.isMemberExpression() && pp.key === "object" ? memberName$4(q2.node) : null;
+        const name = q2.isMemberExpression() && pp.key === "object" ? memberName$5(q2.node) : null;
         if (name !== null && q2.key === "left" && a.isAssignmentExpression({ operator: "=" }) && $isFunctionExpression(a.node.right) && discarded(a)) {
           fns.push(a.get("right"));
           methods2.add(name);
@@ -48604,7 +48604,7 @@ function analyzeFunctionFeatures(fnPath) {
     const reads = [];
     for (const q2 of thisPaths) {
       const m = q2.parentPath;
-      const name = (m.isMemberExpression() || m.isOptionalMemberExpression()) && q2.key === "object" ? memberName$4(m.node) : null;
+      const name = (m.isMemberExpression() || m.isOptionalMemberExpression()) && q2.key === "object" ? memberName$5(m.node) : null;
       if (name === null) return null;
       const w = writeTargetOf(m);
       if (!w) {
@@ -48645,7 +48645,7 @@ function analyzeFunctionFeatures(fnPath) {
     const c = classes2.get(b) ?? null;
     return c && c.fns.has(fn.node) ? c : null;
   };
-  const aliasOf = (b, seen = /* @__PURE__ */ new Set()) => {
+  const aliasOf2 = (b, seen = /* @__PURE__ */ new Set()) => {
     if (seen.has(b) || seen.size > 8 || !["var", "let", "const"].includes(b.kind)) return null;
     seen.add(b);
     const values = [];
@@ -48667,7 +48667,7 @@ function analyzeFunctionFeatures(fnPath) {
       const vb = v.scope.getBinding(name);
       if (call && (!vb || isLocal(vb))) continue;
       if (vb && isLocal(vb)) {
-        const up = aliasOf(vb, seen);
+        const up = aliasOf2(vb, seen);
         if (up && !selfNames.has(up.name)) return up;
         if (up) self2 = up;
         continue;
@@ -48683,7 +48683,7 @@ function analyzeFunctionFeatures(fnPath) {
     if ($isThisExpression(root)) {
       const owner = p.findParent((q2) => q2.isFunction() && !q2.isArrowFunctionExpression());
       const cls = owner ? localClassOf(owner) : null;
-      const field = ($isMemberExpression(obj) || $isOptionalMemberExpression(obj)) && $isThisExpression(obj.object) ? memberName$4(obj) : null;
+      const field = ($isMemberExpression(obj) || $isOptionalMemberExpression(obj)) && $isThisExpression(obj.object) ? memberName$5(obj) : null;
       if (cls && ($isThisExpression(obj) || field !== null && cls.freshFields.has(field))) {
         add(notes, "self-memoization", `${how}：写入函数内 new 出来的对象（局部构造函数的 this），不影响函数外部`, node2);
         return;
@@ -48693,7 +48693,7 @@ function analyzeFunctionFeatures(fnPath) {
     }
     const b = p.scope.getBinding(root.name);
     if (b && isLocal(b)) {
-      const a = viaMember ? aliasOf(b) : null;
+      const a = viaMember ? aliasOf2(b) : null;
       if (!a) return;
       const what = a.name + (a.call ? "() 给的对象" : "");
       const via = `${how}：经局部变量 ${root.name}（装着 ${what}）`;
@@ -49679,19 +49679,21 @@ function resolveCalleeIdentity(callPath2, fn, opts) {
 const MAX_WRAPPER_DEPTH = 8;
 const BINARY_OPS = /* @__PURE__ */ new Set(["+", "-", "*", "/", "%", "|", "&", "^", "<<", ">>", ">>>"]);
 const NOT_STATIC = Symbol("not-static");
-function evalWrapperExpr(n, params) {
+const constReads = /* @__PURE__ */ new WeakMap();
+function evalWrapperExpr(n, params, reads = false) {
   if ($isNumericLiteral(n) || $isStringLiteral(n) || $isBooleanLiteral(n)) return n.value;
   if ($isNullLiteral(n)) return null;
   if ($isIdentifier(n)) return params.has(n.name) ? params.get(n.name) : NOT_STATIC;
+  if ($isMemberExpression(n)) return reads && constReads.has(n) ? constReads.get(n) : NOT_STATIC;
   if ($isUnaryExpression(n) && (n.operator === "-" || n.operator === "+" || n.operator === "~" || n.operator === "!")) {
-    const v = evalWrapperExpr(n.argument, params);
+    const v = evalWrapperExpr(n.argument, params, reads);
     if (v === NOT_STATIC) return NOT_STATIC;
     const x = v;
     return n.operator === "-" ? -x : n.operator === "+" ? +x : n.operator === "~" ? ~x : !x;
   }
   if ($isBinaryExpression(n) && BINARY_OPS.has(n.operator) && !$isPrivateName(n.left)) {
-    const a = evalWrapperExpr(n.left, params);
-    const b = evalWrapperExpr(n.right, params);
+    const a = evalWrapperExpr(n.left, params, reads);
+    const b = evalWrapperExpr(n.right, params, reads);
     if (a === NOT_STATIC || b === NOT_STATIC) return NOT_STATIC;
     switch (n.operator) {
       case "+":
@@ -49723,31 +49725,44 @@ function evalWrapperExpr(n, params) {
 function literalArg(n) {
   return evalWrapperExpr(n, /* @__PURE__ */ new Map());
 }
+function arithmeticOf(p, names2) {
+  const a = p.node;
+  if ($isNumericLiteral(a) || $isStringLiteral(a) || $isBooleanLiteral(a) || $isNullLiteral(a)) return true;
+  if ($isIdentifier(a)) return !!names2?.has(a.name);
+  if ($isUnaryExpression(a)) return ["-", "+", "~", "!"].includes(a.operator) && arithmeticOf(p.get("argument"), names2);
+  if ($isBinaryExpression(a)) return BINARY_OPS.has(a.operator) && !$isPrivateName(a.left) && arithmeticOf(p.get("left"), names2) && arithmeticOf(p.get("right"), names2);
+  if (!$isMemberExpression(a)) return false;
+  const v = memberArg(p);
+  if (v === NOT_STATIC) return false;
+  constReads.set(a, v);
+  return true;
+}
 function wrapperInnerCall(fnPath) {
   const f = fnPath.node;
   if (f.async || f.generator || !f.params.every((p) => $isIdentifier(p))) return null;
-  if (!$isBlockStatement(f.body) || f.body.body.length !== 1) return null;
-  const ret = f.body.body[0];
+  if (!$isBlockStatement(f.body) || !f.body.body.length) return null;
+  const last = f.body.body.length - 1, ret = f.body.body[last];
+  for (const st of f.body.body.slice(0, last)) {
+    if (!$isVariableDeclaration(st)) return null;
+    for (const d of st.declarations) {
+      const b = $isIdentifier(d.id) ? fnPath.scope.getBinding(d.id.name) : null;
+      if (!b || b.path.node !== d || !constObjectOf(b)) return null;
+    }
+  }
   if (!$isReturnStatement(ret) || !$isCallExpression(ret.argument) || !$isIdentifier(ret.argument.callee)) return null;
   const names2 = new Set(f.params.map((p) => p.name));
   for (const name of names2) {
     const b = fnPath.scope.getBinding(name);
     if (!b || b.kind !== "param" || b.constantViolations.length > 0) return null;
   }
-  const okArg = (a) => {
-    if ($isNumericLiteral(a) || $isStringLiteral(a) || $isBooleanLiteral(a) || $isNullLiteral(a)) return true;
-    if ($isIdentifier(a)) return names2.has(a.name);
-    if ($isUnaryExpression(a)) return ["-", "+", "~", "!"].includes(a.operator) && okArg(a.argument);
-    if ($isBinaryExpression(a)) return BINARY_OPS.has(a.operator) && !$isPrivateName(a.left) && okArg(a.left) && okArg(a.right);
-    return false;
-  };
-  if (!ret.argument.arguments.every((a) => okArg(a))) return null;
+  const inner = fnPath.get("body.body." + last + ".argument");
+  if (!inner.get("arguments").every((a) => arithmeticOf(a, names2))) return null;
   let usesParam = false;
   for (const a of ret.argument.arguments) $traverseFast(a, (n) => {
     if ($isIdentifier(n) && names2.has(n.name)) usesParam = true;
   });
   if (!usesParam) return null;
-  return fnPath.get("body.body.0.argument");
+  return inner;
 }
 function wrapperFunctionOf(callPath2) {
   const callee = callPath2.node.callee;
@@ -49779,7 +49794,7 @@ function resolveWrappedCall(callPath2, fn, opts) {
     w.fn.node.params.forEach((p, i) => params.set(p.name, values[i]));
     const next = [];
     for (const a of inner.node.arguments) {
-      const v = evalWrapperExpr(a, params);
+      const v = evalWrapperExpr(a, params, true);
       if (v === NOT_STATIC) return { ok: false, code: "wrapper-shape", message: `${w.name} 的内层实参不能按字面量求值` };
       next.push(v);
     }
@@ -49824,14 +49839,17 @@ function constObjectOf(b) {
   return result;
 }
 function staticArg(argPath) {
-  const n = argPath.node;
-  const lit2 = literalArg(n);
+  const lit2 = literalArg(argPath.node);
   if (lit2 !== NOT_STATIC) return lit2;
-  if ($isMemberExpression(n) && n.computed && !$isStringLiteral(n.property)) {
+  return arithmeticOf(argPath) ? evalWrapperExpr(argPath.node, /* @__PURE__ */ new Map(), true) : NOT_STATIC;
+}
+function memberArg(argPath) {
+  const n = argPath.node;
+  if (n.computed && !$isStringLiteral(n.property)) {
     const r = tableReadAt(argPath);
     return r && r.element.kind === "literal" ? r.element.value : NOT_STATIC;
   }
-  if (!$isMemberExpression(n) || !$isIdentifier(n.object)) return NOT_STATIC;
+  if (!$isIdentifier(n.object)) return NOT_STATIC;
   const key2 = !n.computed && $isIdentifier(n.property) ? n.property.name : n.computed && $isStringLiteral(n.property) ? n.property.value : null;
   if (key2 === null) return NOT_STATIC;
   const b = argPath.scope.getBinding(n.object.name);
@@ -51735,13 +51753,13 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
     let call = expr;
     while (call.isUnaryExpression() || call.isParenthesizedExpression()) call = call.isUnaryExpression() ? call.get("argument") : call.get("expression");
     if (!call.isCallExpression()) return false;
-    const table = rotatedTable(call);
-    if (!table || table.scope !== programPath.scope || !closureNames.has(table.identifier.name)) return false;
+    const table2 = rotatedTable(call);
+    if (!table2 || table2.scope !== programPath.scope || !closureNames.has(table2.identifier.name)) return false;
     if (r.evalOrWith) return { ok: false, code: "eval-or-with", message: "旋转字符串数组的代码里有 eval 或 with" };
     for (const g of r.globals) if (r.bound.has(g) || !SANDBOX_SAFE_GLOBALS.has(g)) {
       return { ok: false, code: "unsafe-global", message: `旋转字符串数组的代码引用了页面环境：${g}` };
     }
-    const add = rotationSiblings(table.identifier.name, r, closureNames, body, owner, refsAt);
+    const add = rotationSiblings(table2.identifier.name, r, closureNames, body, owner, refsAt);
     if (!(add instanceof Set)) return add;
     for (const i of add) included.add(i);
     return true;
@@ -51750,12 +51768,36 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
   const first = Math.min(...closure);
   const lastDecl = Math.max(...closure);
   let rotationsOnly = false;
+  const touchesTable = (i) => {
+    const seen = /* @__PURE__ */ new Set([i]), todo = [];
+    const follow = (r) => r.evalOrWith || [...r.top].some((n) => {
+      const j = owner.get(n);
+      if (j !== void 0 && !seen.has(j)) {
+        seen.add(j);
+        todo.push(j);
+      }
+      return closureNames.has(n);
+    });
+    for (const d of body[i].get("declarations")) {
+      const init = d.node.init;
+      if (!init || $isIdentifier(init) || $isFunctionExpression(init) || $isArrowFunctionExpression(init)) continue;
+      if (follow(refsOf(d, programPath.scope))) return true;
+    }
+    for (const j of todo) if (follow(refsAt(j))) return true;
+    return false;
+  };
   for (let i = 0; i < body.length; i++) {
     if (included.has(i)) continue;
     const st = body[i];
+    if (st.isEmptyStatement()) continue;
+    if (i > lastDecl && st.isVariableDeclaration() && st.node.declarations.every((d) => $isIdentifier(d.init) && closureNames.has(d.init.name))) continue;
     if (!st.isExpressionStatement()) {
       if (i <= lastDecl) continue;
       if (st.isFunctionDeclaration()) {
+        rotationsOnly = true;
+        continue;
+      }
+      if (st.isVariableDeclaration() && !touchesTable(i)) {
         rotationsOnly = true;
         continue;
       }
@@ -51784,6 +51826,19 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
       if (i >= first && count2 < items.length) break;
     } else if (i > lastDecl) break;
   }
+  const stateExpr = arrayStateExpr(body, closure), table = new Set(stateExpr ? [stateExpr.replace(/\(\)$/, "")] : []);
+  const turns = (s, c) => {
+    let hit = false;
+    s.traverse({ CallExpression(p) {
+      if (p.node === c) {
+        const b = rotatedTable(p);
+        hit = !!b && b.scope === programPath.scope && closureNames.has(b.identifier.name);
+        p.stop();
+      }
+    } });
+    return hit;
+  };
+  const missed = body.find((s, i) => !included.has(i) && s.isExpressionStatement() && callsIn(s.node.expression).some((c) => (rotationLike(c, table) || rotationLike(c, closureNames) && turns(s, c)) && !partial.some((x) => c.start >= x.start && c.end <= x.end)));
   const order = [...included].sort((a, b) => a - b);
   const statements2 = [
     ...order.map((i) => ({ start: body[i].node.start, end: body[i].node.end, kind: body[i].node.type, names: declaredNames(body[i].node) })),
@@ -51793,7 +51848,10 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
   const module = programPath0.node.sourceType === "module";
   const strict = container.strict;
   const scopeAnchors = module ? scopeAnchorsOf(programPath0.get("body"), programPath0.scope) : [];
-  return { ok: true, rootName, statements: statements2, program: instrumentLoops(text2), stateExpr: arrayStateExpr(body, closure), strict, module, ...scopeAnchors.length ? { scopeAnchors } : {} };
+  return { ok: true, rootName, statements: statements2, program: instrumentLoops(text2), stateExpr, strict, module, ...scopeAnchors.length ? { scopeAnchors } : {}, ...missed ? { missedRotation: missed.node.loc?.start.line ?? 0 } : {} };
+}
+function callsIn(e) {
+  return $isCallExpression(e) ? [e] : $isSequenceExpression(e) ? e.expressions.flatMap(callsIn) : $isLogicalExpression(e) ? [...callsIn(e.left), ...callsIn(e.right)] : $isUnaryExpression(e) ? callsIn(e.argument) : $isParenthesizedExpression(e) ? callsIn(e.expression) : [];
 }
 function tableInputs(source, programPath0, ranges, params) {
   let tables2;
@@ -53407,6 +53465,325 @@ function neverRuns(p) {
   if ($isIfStatement(up) || $isConditionalExpression(up)) return p.key !== "test" && fixedTest(up.test) === (p.key === "alternate");
   return $isLogicalExpression(up) && p.key === "right" && up.operator !== "??" && fixedTest(up.left) === (up.operator === "||");
 }
+function propKey(p) {
+  if (p.computed) return $isStringLiteral(p.key) ? p.key.value : null;
+  if ($isIdentifier(p.key)) return p.key.name;
+  if ($isStringLiteral(p.key)) return p.key.value;
+  if ($isNumericLiteral(p.key)) return String(p.key.value);
+  return null;
+}
+const memberName$4 = (m) => !m.computed && $isIdentifier(m.property) ? m.property.name : m.computed && $isStringLiteral(m.property) ? m.property.value : null;
+function staticMember(ref) {
+  const m = ref.parentPath;
+  return m && m.isMemberExpression() && m.node.object === ref.node ? memberName$4(m.node) : null;
+}
+function loopHead(decl) {
+  const st = decl.parentPath, loop = st?.parentPath;
+  return !!loop && (loop.node.type === "ForInStatement" || loop.node.type === "ForOfStatement" || loop.node.type === "ForStatement" && loop.node.init === st.node);
+}
+const EACH$1 = /^(?:forEach|map|filter|some|every|reduce|reduceRight|find|findIndex|flatMap|sort|replace|replaceAll|from|each)$/;
+function atOnce(f) {
+  if (!(f.isFunctionExpression() || f.isArrowFunctionExpression()) || f.node.async || f.node.generator) return false;
+  const p = f.parentPath;
+  if (p?.isCallExpression() && f.listKey === "arguments") return $isMemberExpression(p.node.callee) && EACH$1.test(memberName$4(p.node.callee) ?? "");
+  if (p?.isCallExpression() || p?.isNewExpression()) return f.key === "callee";
+  return !!p?.isMemberExpression() && p.key === "callee" && p.parentPath.isCallExpression() && /^(?:call|apply)$/.test(staticMember(f) ?? "");
+}
+function atLoad(ref, root) {
+  for (let q2 = ref; q2; q2 = q2.parentPath) {
+    if (q2.isFunction() && !atOnce(q2)) return false;
+    if (q2 === root) break;
+  }
+  return true;
+}
+const is = (p, ...types2) => !!p && types2.includes(p.node.type);
+const byStart = (a, b) => (a.node.start ?? 0) - (b.node.start ?? 0);
+function freshIn(b, root) {
+  const has = (p) => inside$2(p.node, root.node), gives = (p) => !p.isVariableDeclarator() || !!p.node.init || loopHead(p);
+  const first = [b.path, ...b.constantViolations].filter((p) => has(p) && gives(p)).sort(byStart)[0];
+  if (!first) return false;
+  const loop = first.isForXStatement() ? first : first.isVariableDeclarator() && !first.node.init ? first.parentPath.parentPath : null;
+  const from = loop ? loop.node.right : first.isVariableDeclarator() ? first.node.init : first.isAssignmentExpression({ operator: "=" }) && $isIdentifier(first.node.left) ? first.node.right : null;
+  if (!from || b.referencePaths.some((r) => has(r) && (r.node.start ?? 0) < (from.end ?? 0))) return false;
+  for (let q2 = first; q2 !== root; q2 = q2.parentPath) {
+    const p = q2.parentPath;
+    if (!p) return false;
+    const key2 = q2.key, runs = is(p, "Program", "BlockStatement", "VariableDeclaration", "ExpressionStatement", "SequenceExpression", "UnaryExpression", "LabeledStatement", "ForInStatement", "ForOfStatement") || is(p, "AssignmentExpression") && key2 === "right" || is(p, "ForStatement") && (key2 === "init" || key2 === "body") || is(p, "WhileStatement", "DoWhileStatement") && key2 === "body" || is(p, "TryStatement") && key2 === "block" || $isFunction(p.node) && (p === root || atOnce(p)) || $isFunction(q2.node) && is(p, "CallExpression", "MemberExpression") || is(q2, "MemberExpression") && is(p, "CallExpression");
+    if (!runs) return false;
+  }
+  return true;
+}
+function stuck(p) {
+  let bad = false;
+  const own2 = (q2, arrow) => {
+    const f = q2.findParent((x) => x === p || $isFunction(x.node) && !(arrow && is(x, "ArrowFunctionExpression")));
+    return !f || f === p && !($isFunction(p.node) && !(arrow && is(p, "ArrowFunctionExpression")));
+  };
+  const no = (arrow) => (q2) => {
+    if (own2(q2, arrow)) {
+      bad = true;
+      q2.stop();
+    }
+  };
+  const jump = (q2) => {
+    const label = q2.node.label?.name, to = q2.findParent((x) => label ? $isLabeledStatement(x.node) && x.node.label.name === label : $isLoop(x.node) || $isBreakStatement(q2.node) && is(x, "SwitchStatement"));
+    if (!to || !inside$2(to.node, p.node)) {
+      bad = true;
+      q2.stop();
+    }
+  };
+  p.traverse({
+    ReturnStatement: no(false),
+    AwaitExpression: no(false),
+    YieldExpression: no(false),
+    ThisExpression: no(true),
+    Super: no(true),
+    MetaProperty: no(true),
+    BreakStatement: jump,
+    ContinueStatement: jump,
+    Identifier(q2) {
+      if (q2.node.name === "arguments" && q2.isReferencedIdentifier() && own2(q2, true)) {
+        bad = true;
+        q2.stop();
+      }
+    }
+  });
+  return bad;
+}
+function plainData$1(p) {
+  let ok = true;
+  $traverseFast(p.node, (x) => {
+    if ($isCallExpression(x) || $isNewExpression(x) || $isFunction(x) || $isClass(x) || $isTaggedTemplateExpression(x) || $isAwaitExpression(x) || $isYieldExpression(x) || $isOptionalCallExpression(x) || $isThisExpression(x)) ok = false;
+  });
+  const known2 = (q2) => {
+    const name = q2.node.name;
+    return !!q2.scope.getBinding(name) || EXPORT_BUILTINS.has(name);
+  };
+  if (ok && p.isIdentifier()) return known2(p);
+  if (ok) p.traverse({ ReferencedIdentifier(q2) {
+    if (!known2(q2)) {
+      ok = false;
+      q2.stop();
+    }
+  } });
+  return ok;
+}
+function functionOf$1(p) {
+  if (p.isFunction()) return p;
+  const b = p.isIdentifier() ? p.scope.getBinding(p.node.name) : null;
+  if (!b) return null;
+  if (b.path.isFunctionDeclaration()) return b.path;
+  const init = b.path.isVariableDeclarator() && !b.constantViolations.length ? b.path.get("init") : null;
+  return init?.isFunction() ? init : null;
+}
+function isEmpty$1(n) {
+  if ($isArrayExpression(n)) return !n.elements.length;
+  if ($isObjectExpression(n)) return !n.properties.length;
+  if ($isCallExpression(n) && $isMemberExpression(n.callee) && $isIdentifier(n.callee.object, { name: "Object" })) return memberName$4(n.callee) === "create" && $isNullLiteral(n.arguments[0]);
+  return ($isNewExpression(n) || $isCallExpression(n)) && $isIdentifier(n.callee) && /^(?:Array|Object|Map|Set|WeakMap|WeakSet|\w+Array|ArrayBuffer)$/.test(n.callee.name) && n.arguments.every((a) => !$isArrayExpression(a) && !$isStringLiteral(a));
+}
+function aliasOf(e) {
+  for (let q2 = e; ; ) {
+    const p = q2.parentPath;
+    if (p?.isVariableDeclarator()) return q2.key === "init" && $isIdentifier(p.node.id) ? p.scope.getBinding(p.node.id.name) ?? null : null;
+    if (!p || !(is(p, "AssignmentExpression") && q2.key === "right" || is(p, "LogicalExpression") || is(p, "ConditionalExpression") && q2.key !== "test" || $isSequenceExpression(p.node) && q2.key === p.node.expressions.length - 1)) return null;
+    q2 = p;
+  }
+}
+function patternSet(m) {
+  let q2 = m;
+  for (let p = q2.parentPath; p && (is(p, "ArrayPattern", "ObjectPattern", "RestElement") || is(p, "AssignmentPattern") && q2.key === "left" || is(p, "ObjectProperty") && q2.key === "value" && is(p.parentPath, "ObjectPattern")); p = q2.parentPath) q2 = p;
+  return q2 !== m && q2.key === "left" && is(q2.parentPath, "AssignmentExpression", "ForInStatement", "ForOfStatement") ? q2.parentPath : null;
+}
+const MUTATORS = /* @__PURE__ */ new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin", "set", "add", "delete", "clear", "append"]);
+const READS$1 = /* @__PURE__ */ new Set(["forEach", "map", "filter", "reduce", "reduceRight", "some", "every", "find", "findIndex", "indexOf", "lastIndexOf", "includes", "join", "slice", "concat", "keys", "values", "entries", "get", "has", "toString", "valueOf", "charAt", "charCodeAt", "split", "replace", "match", "test", "exec", "then", "catch", "finally", "hasOwnProperty", "call", "apply", "bind", "log", "warn", "error", "info", "debug"]);
+function segment(at2, st) {
+  if (!is(st, "ExpressionStatement", "ReturnStatement", "VariableDeclaration")) return st;
+  for (let e = at2; ; e = e.parentPath) {
+    const p = e.parentPath;
+    if (p === st || is(e, "VariableDeclarator")) return e;
+    if (!$isSequenceExpression(p.node)) continue;
+    let q2 = p;
+    while (is(q2.parentPath, "SequenceExpression", "UnaryExpression")) q2 = q2.parentPath;
+    if (q2.parentPath === st || is(q2.parentPath, "VariableDeclarator") && e.key !== p.node.expressions.length - 1) return e;
+  }
+}
+function plainly(at2, st) {
+  for (let q2 = at2.parentPath; q2 !== st; q2 = q2.parentPath) if (!is(q2, "SequenceExpression", "UnaryExpression", "AssignmentExpression")) return false;
+  return is(st, "ExpressionStatement", "ReturnStatement");
+}
+function nameOfFunction(f) {
+  const n = f.node, p = f.parent;
+  return n.id?.name ?? ($isIdentifier(n.key) ? n.key.name : $isVariableDeclarator(p) && $isIdentifier(p.id) ? p.id.name : $isObjectProperty(p) ? propKey(p) : $isAssignmentExpression(p) ? $isIdentifier(p.left) ? p.left.name : $isMemberExpression(p.left) ? memberName$4(p.left) : null : null) ?? "";
+}
+class LaterFinder {
+  /** target：要导出的函数 */
+  constructor(target) {
+    this.target = target;
+  }
+  done = /* @__PURE__ */ new Map();
+  /** 函数会不会改传给它的这个参数里的东西 */
+  params = /* @__PURE__ */ new Map();
+  /**
+   * 这个式子在哪一句里：往外走到要导出的函数所在的那几层，中间只隔着马上执行的函数。隔着别的函数的给那个函数（fn）；
+   * 走不到的死代码、要导出的函数自己里面的，给 null
+   */
+  place(e) {
+    for (let q2 = e; q2.parentPath; q2 = q2.parentPath) {
+      const p = q2.parentPath;
+      if (q2.node === this.target || neverRuns(q2)) return null;
+      if ($isFunction(q2.node) && !atOnce(q2)) return { fn: q2 };
+      if ($isStatement(q2.node) && (is(p, "Program") || is(p, "BlockStatement", "SwitchCase") && inside$2(this.target, p.node))) return is(q2, "ClassDeclaration", "ExportNamedDeclaration", "ExportDefaultDeclaration") ? null : { st: q2 };
+    }
+    return null;
+  }
+  /** 会被改写的变量：改它的每一段。有一处说不准执行没执行的给 null */
+  writes(b) {
+    const out = [];
+    for (const v of loopHead(b.path) ? [b.path, ...b.constantViolations] : b.constantViolations) {
+      if (v.isVariableDeclarator() && !v.node.init && !loopHead(v)) continue;
+      if (inside$2(v.node, this.target)) return null;
+      const w = this.place(v);
+      if (!w) continue;
+      if ("fn" in w) return null;
+      const s = segment(v, w.st);
+      if (inside$2(this.target, s.node)) return null;
+      if (!out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+  /** b 声明以后改它的各处 */
+  of(b) {
+    const old = this.done.get(b);
+    if (old) return old;
+    const res = { list: [], unsure: [] }, by = /* @__PURE__ */ new Map();
+    this.done.set(b, res);
+    const all = this.changes(b, b.identifier.name, null, /* @__PURE__ */ new Set()), init = b.path.isVariableDeclarator() ? b.path.node.init : null;
+    const empty2 = new Set(all.filter((c) => c.to && isEmpty$1(c.to.node)).flatMap((c) => c.keys)), blank = isEmpty$1(init);
+    if ($isObjectExpression(init)) {
+      for (const p of init.properties) if ($isObjectProperty(p) && isEmpty$1(p.value)) empty2.add(propKey(p) ?? "");
+    }
+    for (const c of all) {
+      const w = this.place(c.at);
+      if (!w) continue;
+      const line = c.at.node.loc?.start.line ?? 0, bare2 = !c.keys.length;
+      if ("fn" in w) {
+        if (!c.call) res.unsure.push({ keys: new Set(c.keys), bare: bare2, what: c.what, line, at: c.at, who: nameOfFunction(w.fn) });
+        continue;
+      }
+      const seg = segment(c.at, w.st), set2 = (!!c.to || !!c.turn || !!c.step) && plainly(c.at, w.st), gives = !!c.to && !!functionOf$1(c.to);
+      if (c.call && (seg !== c.at || !w.st.isExpressionStatement())) continue;
+      const path2 = set2 ? c.at : seg, kind = set2 ? "set" : seg.isVariableDeclarator() ? "decl" : "part";
+      let x = by.get(path2.node);
+      if (!x) {
+        x = { kind, keys: /* @__PURE__ */ new Set(), bare: false, always: false, need: false, fn: true, path: path2, what: c.what, line };
+        by.set(path2.node, x);
+        res.list.push(x);
+      }
+      const proto = c.to && c.keys[0] === "prototype", subs2 = proto && $isObjectExpression(c.to.node) ? c.to.node.properties.map((p) => $isSpreadElement(p) ? null : propKey(p)) : null;
+      for (const k of subs2 ?? c.keys) if (k !== null) x.keys.add(k);
+      if (!gives) x.fn = false;
+      if (kind === "part") {
+        if (bare2) x.bare = true;
+        if (gives || c.open && !c.call && (bare2 ? blank : c.keys.some((k) => empty2.has(k)))) x.need = true;
+      } else if (c.turn || bare2 || c.to && plainData$1(c.to) || c.step && plainData$1(c.at) || subs2?.includes(null) || proto && !subs2) x.always = true;
+    }
+    return res;
+  }
+  /** what、base：b 是别人的别名时，那个人的写法（C.lib）、最里面那一层的名字 */
+  changes(b, what, base2, seen) {
+    const out = [];
+    if (seen.has(b)) return out;
+    seen.add(b);
+    const follow = (d, w, k) => {
+      if (d && !d.constantViolations.length) for (const c of this.changes(d, w, k, seen)) out.push(c);
+    };
+    for (const ref of b.referencePaths) {
+      let m = ref, key2 = base2, open = false, name = what, own2 = { key: key2, name };
+      while (m.parentPath?.isMemberExpression() && m.parentPath.node.object === m.node) {
+        const k = staticMember(m);
+        own2 = { key: key2, name };
+        if (k === null) open = true;
+        else {
+          key2 = k;
+          open = false;
+          name += "." + k;
+        }
+        m = m.parentPath;
+      }
+      const p = m.parentPath, keys = key2 === null ? [] : [key2];
+      if (!p) continue;
+      if (p.isCallExpression() && m.listKey === "arguments") {
+        this.passed(p, m, ref, b, { keys, name, key: key2 }, out, follow);
+        continue;
+      }
+      if (m !== ref) {
+        if (p.isAssignmentExpression() && m.key === "left") {
+          out.push({ at: p, keys, open, what: name, to: p.get("right") });
+          follow(aliasOf(p), name, key2);
+          continue;
+        }
+        if (is(p, "UpdateExpression") || $isUnaryExpression(p.node, { operator: "delete" }) || is(p, "ForInStatement", "ForOfStatement") && m.key === "left") {
+          out.push({ at: p, keys, open, what: name, step: true });
+          continue;
+        }
+        const set2 = patternSet(m);
+        if (set2) {
+          out.push({ at: set2, keys, open, what: name });
+          continue;
+        }
+        if (p.isCallExpression() && m.key === "callee") {
+          const how = memberName$4(m.node), on = own2.key === null ? [] : [own2.key];
+          if (how && MUTATORS.has(how)) out.push({ at: p, keys: on, open: true, what: own2.name });
+          else if (how && !READS$1.has(how)) out.push({ at: p, keys: on, open: true, what: name + "()", call: true });
+          continue;
+        }
+      }
+      follow(aliasOf(m), name, key2);
+    }
+    return out;
+  }
+  /** 传给别的函数的：Object.assign(C, …)、[].push.apply(L, …)、(function (o) { o.k = 1; })(C)、extend(C, {…}) */
+  passed(p, m, ref, b, x, out, follow) {
+    const c = p.node.callee, i = m.key;
+    if ($isMemberExpression(c)) {
+      const how = memberName$4(c) ?? "", on = $isIdentifier(c.object) ? c.object.name : "";
+      if (i !== 0) return;
+      if (on === "Object" && /^(?:assign|defineProperty|defineProperties|setPrototypeOf)$/.test(how) || on === "Reflect" && /^(?:set|defineProperty|deleteProperty|setPrototypeOf)$/.test(how)) {
+        const a = p.node.arguments.slice(1), lists = a.map((v) => how === "assign" || how === "defineProperties" ? $isObjectExpression(v) ? v.properties.map((q2) => $isSpreadElement(q2) ? null : propKey(q2)) : [null] : v === a[0] ? [$isStringLiteral(v) ? v.value : null] : []);
+        const named = lists.flat(), sure = named.length > 0 && how !== "setPrototypeOf" && !named.includes(null);
+        out.push({ at: p, keys: sure ? named : x.keys, open: true, what: x.name });
+      } else if (/^(?:call|apply)$/.test(how) && $isMemberExpression(c.object) && MUTATORS.has(memberName$4(c.object) ?? "")) out.push({ at: p, keys: x.keys, open: true, what: x.name });
+      return;
+    }
+    if (m === ref && rotatedTable(p) === b) {
+      out.push({ at: p, keys: [], open: true, what: x.name, turn: true });
+      return;
+    }
+    const callee = p.get("callee"), f = functionOf$1(callee), id2 = f?.node.params[i], param = f && $isIdentifier(id2) ? f.scope.getBinding(id2.name) : null;
+    if (!param || !f) return;
+    if (callee.isFunction()) {
+      follow(param, x.name, x.key);
+      return;
+    }
+    if (param.constantViolations.length) return;
+    let r = this.params.get(param);
+    if (r === void 0) {
+      this.params.set(param, null);
+      const l = this.changes(param, "", null, /* @__PURE__ */ new Set()).filter((q2) => !q2.call);
+      r = l.length ? { keys: [...new Set(l.flatMap((q2) => q2.keys))], open: l.some((q2) => !q2.keys.length) } : null;
+      this.params.set(param, r);
+    }
+    if (r) out.push({ at: p, keys: r.open || !r.keys.length ? x.keys : r.keys, open: true, what: x.name });
+  }
+}
+function listed(ref) {
+  const p = ref.parentPath;
+  if (is(p, "SpreadElement") || is(p, "ForInStatement", "ForOfStatement") && ref.key === "right") return "all";
+  if (!p?.isCallExpression() || ref.listKey !== "arguments" || !$isMemberExpression(p.node.callee) || !$isIdentifier(p.node.callee.object)) return null;
+  const on = p.node.callee.object.name, how = memberName$4(p.node.callee) ?? "";
+  return on === "JSON" && how === "stringify" ? "data" : (on === "Object" || on === "Reflect") && /^(?:keys|values|entries|ownKeys|getOwnPropertyNames|assign)$/.test(how) ? "all" : null;
+}
 function ownThis(fn) {
   const out = [];
   fn.traverse({
@@ -53421,20 +53798,6 @@ function ownThis(fn) {
     }
   });
   return out;
-}
-function propKey(p) {
-  if (p.computed) return $isStringLiteral(p.key) ? p.key.value : null;
-  if ($isIdentifier(p.key)) return p.key.name;
-  if ($isStringLiteral(p.key)) return p.key.value;
-  if ($isNumericLiteral(p.key)) return String(p.key.value);
-  return null;
-}
-function staticMember(ref) {
-  const m = ref.parentPath;
-  if (!m || !m.isMemberExpression() || m.node.object !== ref.node) return null;
-  if (!m.node.computed && $isIdentifier(m.node.property)) return m.node.property.name;
-  if (m.node.computed && $isStringLiteral(m.node.property)) return m.node.property.value;
-  return null;
 }
 function findTarget(ast, at2, as) {
   const hits2 = [];
@@ -53481,6 +53844,18 @@ function isStrictAt(p, ast) {
   return !!p.findParent((q2) => q2.isFunction() && $isBlockStatement(q2.node.body) && (q2.node.body.directives ?? []).some((d) => d.value.value === "use strict"));
 }
 const MAX_PIECES = 400;
+const PART_PIECES = 60, SOFT_PIECES = 250;
+const PART_CHARS = 3e4;
+const TIMERS$1 = /* @__PURE__ */ new Set(["setTimeout", "setInterval", "queueMicrotask"]);
+function orderOf(p) {
+  const out = [p.node.start ?? 0];
+  for (let q2 = p.parentPath; q2; q2 = q2.parentPath) if (q2.isFunction()) out.unshift(atOnce(q2) ? q2.node.start ?? 0 : Infinity);
+  return out;
+}
+function laterFirst(a, b) {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return a.length - b.length;
+}
 function planFunctionExport(code, at2, as) {
   let ast;
   try {
@@ -53497,8 +53872,27 @@ function planFunctionExport(code, at2, as) {
   const externals = /* @__PURE__ */ new Map();
   const queue = [];
   const objectOf = /* @__PURE__ */ new Map();
+  const said = /* @__PURE__ */ new Set();
+  let waiting = [];
+  const finder = new LaterFinder(fn.node), later = (b) => finder.of(b).list;
+  const whole = /* @__PURE__ */ new Map();
+  const wanted2 = (b, x) => x.bare || [...x.keys].some((k) => said.has(k)) || "always" in x && x.always || whole.get(b) === "all" || whole.get(b) === "data" && !("fn" in x && x.fn);
+  const changing = [];
+  const loose = /* @__PURE__ */ new Set();
+  const left = [];
+  let trial = null;
+  const fail = (why) => {
+    if (trial && !trial.why) trial.why = why;
+  };
+  let root = fn;
   const addExternal = (key2, name, kind, declStart, ref) => {
     let ex = externals.get(key2);
+    if (!ex && trial) {
+      if (kind === "global") {
+        if (!trial.need) fail("要用到页面的 " + name);
+      } else if (key2.constantViolations.length || loopHead(key2.path)) fail("要用到会变的变量 " + name);
+      else if (!trial.need) fail("要用到外面传进来的 " + name);
+    }
     if (!ex) {
       ex = { name, kind, declStart, uses: [] };
       externals.set(key2, ex);
@@ -53525,6 +53919,10 @@ function planFunctionExport(code, at2, as) {
     }
     if (o.whole || o.keys.has(key2)) return;
     const idx2 = props.findIndex((p) => !$isSpreadElement(p) && propKey(p) === key2);
+    if (idx2 < 0 && later(o.binding).some((x) => x.keys.has(key2))) {
+      o.keys.add(key2);
+      return;
+    }
     if (idx2 < 0) {
       addObjectKey(o, null);
       return;
@@ -53533,8 +53931,13 @@ function planFunctionExport(code, at2, as) {
     queue.push(o.path.get("init").get("properties")[idx2]);
   };
   const useBinding = (b, ref) => {
+    const bp = b.path, had = pieces2.has(bp.node);
+    takeBinding(b, ref);
+    if (!had && pieces2.has(bp.node)) for (const x of later(b)) waiting.push({ b, x });
+  };
+  const takeBinding = (b, ref) => {
     const bp = b.path;
-    if (pieces2.has(bp.node)) {
+    if (pieces2.has(bp.node) && !loose.has(b)) {
       const o = objectOf.get(b);
       if (o) addObjectKey(o, staticMember(ref));
       return;
@@ -53550,8 +53953,7 @@ function planFunctionExport(code, at2, as) {
       return;
     }
     const decl = bp.isVariableDeclarator() ? bp : null;
-    const loopHead = decl && decl.parentPath?.parentPath && (decl.parentPath.parentPath.isForInStatement() || decl.parentPath.parentPath.isForOfStatement() || decl.parentPath.parentPath.isForStatement() && decl.parentPath.parentPath.node.init === decl.parentPath.node);
-    if (decl && $isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead) {
+    if (decl && $isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead(decl)) {
       if ($isObjectExpression(decl.node.init)) {
         const o = { kind: "object", binding: b, path: decl, keys: /* @__PURE__ */ new Set(), whole: false };
         pieces2.set(bp.node, o);
@@ -53559,39 +53961,107 @@ function planFunctionExport(code, at2, as) {
         addObjectKey(o, staticMember(ref));
         return;
       }
-      const init = decl.get("init");
-      const value = init.isSequenceExpression() ? init.get("expressions").slice(-1)[0] : init;
+      const value = valueOf2(decl);
       pieces2.set(bp.node, { kind: "var", binding: b, path: decl, value });
       queue.push(value);
       return;
     }
+    if (decl && $isIdentifier(decl.node.id) && (b.constantViolations.length || loopHead(decl)) && atLoad(ref, root)) {
+      takeChanging(b, decl, ref);
+      return;
+    }
     addExternal(b, b.identifier.name, "closure", b.identifier.start ?? -1, ref);
   };
-  const scan = (root) => {
+  const valueOf2 = (d) => {
+    const init = d.get("init");
+    return init.isSequenceExpression() ? init.get("expressions").slice(-1)[0] : init;
+  };
+  const addPart = (b, path2) => {
+    if (pieces2.has(path2.node)) return;
+    if (inside$2(fn.node, path2.node)) {
+      fail("和要导出的函数写在同一句里");
+      return;
+    }
+    if ((path2.node.end ?? 0) - (path2.node.start ?? 0) > PART_CHARS) {
+      fail("那一段太长");
+      return;
+    }
+    if (stuck(path2)) {
+      fail("离不开它外面的那个函数");
+      return;
+    }
+    pieces2.set(path2.node, { kind: "then", binding: b, path: path2 });
+    queue.push(path2.isVariableDeclarator() && path2.node.init ? path2.get("init") : path2);
+  };
+  const takeChanging = (b, d, ref) => {
+    if (freshIn(b, root)) {
+      if (!pieces2.has(d.node) && !externals.has(b)) {
+        pieces2.set(d.node, { kind: "bare", binding: b, path: d });
+        loose.add(b);
+      }
+      return;
+    }
+    if (trial) addChanging(b, d);
+    else if (externals.has(b)) addExternal(b, b.identifier.name, "closure", b.identifier.start ?? -1, ref);
+    else changing.push({ b, ref });
+  };
+  const addChanging = (b, d) => {
+    const all = finder.writes(b);
+    if (!all) {
+      fail("要用到会变的变量 " + b.identifier.name);
+      return;
+    }
+    loose.delete(b);
+    externals.delete(b);
+    if (d.node.init && !loopHead(d)) {
+      const value = valueOf2(d);
+      pieces2.set(d.node, { kind: "var", binding: b, path: d, value });
+      queue.push(value);
+    } else pieces2.set(d.node, { kind: "bare", binding: b, path: d });
+    for (const p of all) addPart(b, p);
+    for (const x of later(b)) waiting.push({ b, x });
+  };
+  const scan = (r) => {
+    root = r;
     const visit2 = (p, name) => {
       if (name === "arguments" && p.getFunctionParent() && !p.getFunctionParent().isArrowFunctionExpression()) return;
       if (name === "undefined" && !p.scope.getBinding(name)) return;
       const b = p.scope.getBinding(name);
       if (!b) {
-        if (EXPORT_BUILTINS.has(name)) return;
+        if (EXPORT_BUILTINS.has(name)) {
+          if (TIMERS$1.has(name)) fail("里面用了定时器");
+          return;
+        }
         if (name === found.name && form === "assignment") return;
         addExternal(name, name, "global", -1, p);
         return;
       }
       if (inside$2(b.path.node, root.node) || b.path.node === root.node) return;
       if (b === targetBinding || b.path.node === fn.node || b.path.isVariableDeclarator() && b.path.node.init === fn.node) return;
+      const how = listed(p);
+      if (how && whole.get(b) !== "all") whole.set(b, how);
       useBinding(b, p);
     };
     if (root.isIdentifier()) {
       visit2(root, root.node.name);
       return;
     }
+    if (root.isMemberExpression() && !root.node.computed && $isIdentifier(root.node.property)) said.add(root.node.property.name);
     root.traverse({
       enter(p) {
         if (neverRuns(p)) p.skip();
       },
       ReferencedIdentifier(p) {
         if (p.isIdentifier()) visit2(p, p.node.name);
+      },
+      MemberExpression(p) {
+        if (!p.node.computed && $isIdentifier(p.node.property)) said.add(p.node.property.name);
+      },
+      ObjectProperty(p) {
+        if (p.parentPath.isObjectPattern() && $isIdentifier(p.node.key)) said.add(p.node.key.name);
+      },
+      StringLiteral(p) {
+        said.add(p.node.value);
       },
       AssignmentExpression(p) {
         if ($isIdentifier(p.node.left)) visit2(p.get("left"), p.node.left.name);
@@ -53619,16 +54089,84 @@ function planFunctionExport(code, at2, as) {
     pieces2.set(owner.node, o);
     objectOf.set(b, o);
     addObjectKey(o, found.key);
+    for (const x of later(b)) waiting.push({ b, x });
     thisArg = b.identifier.name;
     callee = thisArg + "." + found.key;
   } else {
     pieces2.set(fn.node, { kind: "target", path: fn });
     queue.push(fn);
   }
-  while (queue.length > 0) {
-    if (pieces2.size > MAX_PIECES) return { ok: false, message: "依赖的代码超过 " + MAX_PIECES + " 段，太大了，不适合单独导出（可以选更小的函数）" };
-    scan(queue.shift());
+  if (targetBinding) for (const x of later(targetBinding)) waiting.push({ b: targetBinding, x });
+  const TOO_MANY = "依赖的代码超过 " + MAX_PIECES + " 段，太大了，不适合单独导出（可以选更小的函数）";
+  const drain = (most) => {
+    for (; ; ) {
+      if (!queue.length) {
+        const i = waiting.findIndex(({ b: b2, x: x2 }) => x2.kind !== "part" && wanted2(b2, x2));
+        if (i < 0) return true;
+        const [{ b, x }] = waiting.splice(i, 1);
+        if (x.kind === "decl") {
+          const d = x.path, o = $isIdentifier(d.node.id) ? d.scope.getBinding(d.node.id.name) : null;
+          root = d;
+          if (o) useBinding(o, d);
+          continue;
+        }
+        if (pieces2.has(x.path.node)) continue;
+        pieces2.set(x.path.node, { kind: "then", binding: b, path: x.path });
+        queue.push(x.path);
+      }
+      if (pieces2.size > most) return false;
+      scan(queue.shift());
+      if (trial?.why) return true;
+    }
+  };
+  const attempt = (add, need) => {
+    const old = { pieces: [...pieces2], externals: [...externals].map(([k, x]) => [k, { ...x, uses: [...x.uses] }]), objects: [...objectOf].map(([b, o]) => ({ b, o, keys: new Set(o.keys), whole: o.whole })), said: [...said], waiting: [...waiting], loose: [...loose], whole: [...whole] };
+    const now = trial = { why: "", need };
+    add();
+    if (!now.why && !drain(Math.min(MAX_PIECES, pieces2.size + PART_PIECES))) now.why = "牵连的代码太多";
+    trial = null;
+    if (!now.why) return "";
+    const back2 = (m, list) => {
+      m.clear();
+      for (const [k, v] of list) m.set(k, v);
+    }, refill = (s, list) => {
+      s.clear();
+      for (const x of list) s.add(x);
+    };
+    queue.length = 0;
+    back2(pieces2, old.pieces);
+    back2(externals, old.externals);
+    back2(whole, old.whole);
+    objectOf.clear();
+    for (const { b, o, keys, whole: whole2 } of old.objects) {
+      o.keys = keys;
+      o.whole = whole2;
+      objectOf.set(b, o);
+    }
+    refill(said, old.said);
+    refill(loose, old.loose);
+    waiting = old.waiting;
+    return now.why;
+  };
+  for (; ; ) {
+    if (!drain(MAX_PIECES)) return { ok: false, message: TOO_MANY };
+    const c = changing.shift();
+    if (c) {
+      if (externals.has(c.b) || pieces2.has(c.b.path.node) && !loose.has(c.b)) continue;
+      if (attempt(() => addChanging(c.b, c.b.path), false)) addExternal(c.b, c.b.identifier.name, "closure", c.b.identifier.start ?? -1, c.ref);
+      continue;
+    }
+    const i = waiting.findIndex(({ b: b2, x: x2 }) => wanted2(b2, x2));
+    if (i < 0) break;
+    const [{ b, x }] = waiting.splice(i, 1), why = pieces2.has(x.path.node) ? "" : !x.need && pieces2.size > SOFT_PIECES ? "已经切了很多段" : attempt(() => addPart(b, x.path), x.need);
+    if (why) left.push({ what: x.what, line: x.line, why });
   }
+  const bound = new Set([...pieces2.values()].flatMap((p) => p.kind === "target" ? [] : [p.binding]).concat(targetBinding ?? []));
+  for (const b of bound) for (const x of finder.of(b).unsure) if (wanted2(b, x) && ![...pieces2.values()].some((p) => inside$2(x.at.node, p.path.node))) left.push({ what: x.what, line: x.line, why: "写在" + (x.who ? "函数 " + x.who + " " : "回调函数") + "里，执行没执行、什么时候执行说不准" });
+  const seen = /* @__PURE__ */ new Set(), leftOver = left.filter((x) => {
+    const k = x.line + " " + x.what;
+    return !seen.has(k) && !!seen.add(k);
+  }).sort((a, b) => a.line - b.line).slice(0, 50);
   const used = /* @__PURE__ */ new Set();
   traverse$2(ast, { Identifier(p) {
     used.add(p.node.name);
@@ -53644,7 +54182,18 @@ function planFunctionExport(code, at2, as) {
     return base2 + i;
   };
   const owned = [];
-  for (const pc of pieces2.values()) if (pc.kind !== "target") owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  for (const pc of pieces2.values()) if (pc.kind !== "target" && pc.binding !== targetBinding) owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  for (const pc of pieces2.values()) if (pc.kind === "then") pc.path.traverse({
+    Function(p) {
+      p.skip();
+    },
+    VariableDeclaration(p) {
+      if (p.node.kind === "var") for (const name of Object.keys($getBindingIdentifiers(p.node))) {
+        const b = p.scope.getBinding(name);
+        if (b && b !== targetBinding) owned.push({ binding: b, start: b.identifier.start ?? 0 });
+      }
+    }
+  });
   for (const [key2, ex] of externals) if (ex.kind === "closure") owned.push({ binding: key2, start: ex.declStart });
   owned.sort((a, b) => a.start - b.start);
   for (const o of owned) {
@@ -53667,7 +54216,7 @@ function planFunctionExport(code, at2, as) {
   }
   const gen = (n) => generate(n, { comments: true, jsescOption: { minimal: true } }).code;
   const out = [];
-  for (const pc of pieces2.values()) {
+  for (const pc of [...pieces2.values()].map((p) => ({ p, at: orderOf(p.path) })).sort((a, b) => laterFirst(a.at, b.at)).map((x) => x.p)) {
     if (pc.kind === "decl") out.push({ name: pc.path.node.id.name, code: gen(pc.path.node), start: pc.path.node.start ?? 0 });
     else if (pc.kind === "var") {
       const kind = pc.path.parentPath.node.kind;
@@ -53678,6 +54227,11 @@ function planFunctionExport(code, at2, as) {
       const props = pc.whole ? init.properties : init.properties.filter((p) => !$isSpreadElement(p) && pc.keys.has(propKey(p) ?? "\0"));
       const kind = pc.path.parentPath.node.kind;
       out.push({ name: pc.path.node.id.name, code: gen($variableDeclaration(kind, [$variableDeclarator(pc.path.node.id, $objectExpression(props))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === "bare") {
+      out.push({ name: pc.binding.identifier.name, code: gen($variableDeclaration("var", [$variableDeclarator($identifier(pc.binding.identifier.name))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === "then") {
+      const n = pc.path.node, st = $isVariableDeclarator(n) ? $expressionStatement($assignmentExpression("=", n.id, n.init)) : $isExpression(n) ? $expressionStatement(n) : n;
+      out.push({ name: pc.binding.identifier.name, code: gen(st), start: n.start ?? 0 });
     } else {
       const n = pc.path.node;
       if ($isFunctionDeclaration(n)) out.push({ name: found.name, code: gen(n), start: n.start ?? 0 });
@@ -53687,14 +54241,14 @@ function planFunctionExport(code, at2, as) {
       }
     }
   }
-  out.sort((a, b) => a.start - b.start);
   return {
     ok: true,
     target: { label: form === "method" && thisArg ? callee : found.name, callee, thisArg, form, ...found.key ? { methodKey: found.key } : {}, start: fn.node.start ?? 0, end: fn.node.end ?? 0, ...fn.node.async ? { async: true } : {} },
     pieces: out,
     externals: [...externals.values()].sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "closure" ? -1 : 1),
     strict: isStrictAt(fn, ast),
-    renamed
+    renamed,
+    ...leftOver.length ? { left: leftOver } : {}
   };
 }
 const BYTES_KEY = "\0ob-bytes";
@@ -58685,8 +59239,8 @@ function digestPass(value, shape2, atoms, kinds, opts) {
       const hit = tryParts(sep ? [a, { sep }, b, { sep }, a] : [a, b, a]);
       if (hit) return hit;
     }
-    const body = fields.find((a) => a.label === "请求体原文"), salt = uniq([...hot, ...keyLike(allSalts), ...told2.slice(0, 60), ...small2.filter((a) => a.text.length <= 64)], 300), all = [...fields, ...rare].filter((a) => a.kind === "canon"), listed = all.filter((a) => a.how?.k === "list" && a.how.only), canon = [...listed, ...all.filter((a) => !listed.includes(a))].slice(0, 48);
-    const head = uniq([...listed.slice(0, 2), ...all.filter((a) => a.how?.k === "list" && a.how.join === "k=v&" && a.how.order === "sorted" && !a.how.only && !a.how.enc).slice(0, 4)], 5), wide = Math.min(Date.now() + 400, opts.until);
+    const body = fields.find((a) => a.label === "请求体原文"), salt = uniq([...hot, ...keyLike(allSalts), ...told2.slice(0, 60), ...small2.filter((a) => a.text.length <= 64)], 300), all = [...fields, ...rare].filter((a) => a.kind === "canon"), listed2 = all.filter((a) => a.how?.k === "list" && a.how.only), canon = [...listed2, ...all.filter((a) => !listed2.includes(a))].slice(0, 48);
+    const head = uniq([...listed2.slice(0, 2), ...all.filter((a) => a.how?.k === "list" && a.how.join === "k=v&" && a.how.order === "sorted" && !a.how.only && !a.how.enc).slice(0, 4)], 5), wide = Math.min(Date.now() + 400, opts.until);
     if (far.length || told2.length) for (const c of head) for (const s of [...told2, ...far]) {
       const hit = tryParts([c, { sep: "&key=" }, s]) ?? tryParts([c, s]) ?? tryParts([s, c]) ?? (body ? null : tryParts([c, { sep: "&" }, s]));
       if (hit) return hit;
@@ -65912,7 +66466,7 @@ function nameStability(ast, globals2, names2, targets, collect) {
   const setProperties = /* @__PURE__ */ new Set();
   const initializers = /* @__PURE__ */ new Set();
   const orders = /* @__PURE__ */ new Map();
-  function orderOf(body) {
+  function orderOf2(body) {
     if (!orders.has(body)) orders.set(body, executionOrder(body, initializers));
     return orders.get(body);
   }
@@ -65923,7 +66477,7 @@ function nameStability(ast, globals2, names2, targets, collect) {
     if (!d.node.init) return true;
     const parent = d.parentPath.parentPath;
     if (!(parent?.isProgram() || parent?.isBlockStatement())) return false;
-    const order = orderOf(parent.node);
+    const order = orderOf2(parent.node);
     const start = order.index.get(d.node);
     if (start === void 0) return false;
     return c.body === parent.node ? start < at2 : after$1(c.path, order, start, mayRunEarly) === true;
@@ -66045,7 +66599,7 @@ function nameStability(ast, globals2, names2, targets, collect) {
   }
   const ready = (read2, order, at2, rotation2 = -1) => after$1(read2, order, at2, mayRunEarly, rotation2);
   const setOnHost = (s) => global$1(s) && setProperties.has(typeof s === "string" ? s : s.identifier.name);
-  return { refs, unsafeReceivers, orderOf, initialized, rewritten, outside, setOnHost, risk, ready };
+  return { refs, unsafeReceivers, orderOf: orderOf2, initialized, rewritten, outside, setOnHost, risk, ready };
 }
 const empty = (n) => $isObjectExpression(n) && !n.properties.length;
 const elsewhere = (read2, init) => {
@@ -66075,7 +66629,7 @@ function inlineNamespaceAlias(ast, globals2, holds = () => false) {
   for (const source of names2) for (const id2 of aliasedBy.get(source) ?? []) names2.add(id2);
   const candidates = [];
   const aliases = [];
-  const { refs, unsafeReceivers, orderOf, initialized, risk, ready } = nameStability(ast, globals2, names2, targets, ({ path: path2, scope: scope2, afterRotation, ...m }, value) => {
+  const { refs, unsafeReceivers, orderOf: orderOf2, initialized, risk, ready } = nameStability(ast, globals2, names2, targets, ({ path: path2, scope: scope2, afterRotation, ...m }, value) => {
     if ($isIdentifier(value) && names2.has(value.name)) aliases.push({ ...m, sourceRef: value, sourceSymbol: identity(scope2, value.name) });
     else if (namespace(value)) candidates.push({ ...m, path: path2, scope: scope2, afterRotation, value });
   });
@@ -66111,7 +66665,7 @@ function inlineNamespaceAlias(ast, globals2, holds = () => false) {
     }
     const uses = refs.get(c.symbol) ?? [];
     if (!uses.length && group.length === 1) continue;
-    const order = orderOf(c.body);
+    const order = orderOf2(c.body);
     const at2 = order.index.get(c.init);
     if (at2 === void 0) continue;
     const { id: id2, value, init } = c;
@@ -66636,7 +67190,7 @@ function readsOnly(ref) {
   const m = ref.parent, p = ref.parentPath?.parent;
   if (!$isMemberExpression(m) || m.object !== ref.node || !p) return false;
   if (($isCallExpression(p) || $isNewExpression(p) || $isOptionalCallExpression(p)) && p.callee === m) {
-    const k = memberName$4(m);
+    const k = memberName$5(m);
     return k !== null && k !== "map" && $isCallExpression(p) && ARRAY_READS.has(k);
   }
   return !writesMember(ref.parentPath);
@@ -66941,7 +67495,7 @@ let Machine$1 = class Machine {
   member(p, n, env) {
     const o = this.eval(sub(p, "object"), env);
     if (typeof o !== "string" && !Array.isArray(o)) return bail();
-    const k = n.computed ? prim(this.eval(sub(p, "property"), env)) : memberName$4(n);
+    const k = n.computed ? prim(this.eval(sub(p, "property"), env)) : memberName$5(n);
     if (k === "length") return o.length;
     const i = typeof k === "string" && /^(?:0|[1-9]\d{0,9})$/.test(k) ? Number(k) : k;
     if (typeof i !== "number" || !Number.isInteger(i) || i < 0) return bail();
@@ -66964,7 +67518,7 @@ let Machine$1 = class Machine {
       return bail();
     }
     if ($isMemberExpression(c)) {
-      const k = memberName$4(c), whole = builtinPath(callee);
+      const k = memberName$5(c), whole = builtinPath(callee);
       if (k === null) return bail();
       if (whole === "String.fromCharCode" || whole === "String.fromCharCode.apply") {
         const v = args(), codes = whole.endsWith("apply") ? v[1] : v;
@@ -67012,13 +67566,13 @@ function builtinPath(p) {
   const n = p.node;
   if ($isIdentifier(n)) return p.scope.getBinding(n.name) ? null : n.name;
   if (!$isMemberExpression(n)) return null;
-  const k = memberName$4(n), o = builtinPath(sub(p, "object"));
+  const k = memberName$5(n), o = builtinPath(sub(p, "object"));
   return k && o ? o + "." + k : null;
 }
 function arrayMethod(p) {
   const n = p.node;
   if (!$isMemberExpression(n)) return null;
-  return builtinPath(sub(p, "object")) === "Array.prototype" || $isArrayExpression(n.object) && !n.object.elements.length ? memberName$4(n) : null;
+  return builtinPath(sub(p, "object")) === "Array.prototype" || $isArrayExpression(n.object) && !n.object.elements.length ? memberName$5(n) : null;
 }
 const quiet = (f) => {
   try {
@@ -67516,7 +68070,7 @@ class Definitions {
       return from ? this.resolve(from, depth + 1) : null;
     }
     if ($isMemberExpression(n)) {
-      const k = memberName$4(n), v = k === null ? void 0 : this.members(sub(p, "object"), depth + 1)?.get(k);
+      const k = memberName$5(n), v = k === null ? void 0 : this.members(sub(p, "object"), depth + 1)?.get(k);
       return !v ? null : $isObjectMethod(v.node) ? v : this.resolve(v, depth + 1);
     }
     return null;
@@ -67568,7 +68122,7 @@ class Definitions {
       if (!call || !$isCallExpression(call.node) || call.node.arguments[0] !== r.node) return null;
       const c = strip$1(sub(call, "callee"));
       if (!$isMemberExpression(c.node) || !$isIdentifier(c.node.object) || c.scope.getBinding(c.node.object.name) !== req) return null;
-      const how = memberName$4(c.node), args = subs(call, "arguments"), what = args[1]?.node;
+      const how = memberName$5(c.node), args = subs(call, "arguments"), what = args[1]?.node;
       if (how === "r" && args.length === 1) continue;
       if (how !== "d") return null;
       if (args.length === 3 && $isStringLiteral(what)) {
@@ -67597,7 +68151,7 @@ class Definitions {
     for (const r of b.referencePaths) {
       const m = r.parentPath;
       if (!m || !$isMemberExpression(m.node) || m.node.object !== r.node || writesMember(m)) return null;
-      const k = memberName$4(m.node), p = m.parent;
+      const k = memberName$5(m.node), p = m.parent;
       if (k === null) return null;
       if (($isCallExpression(p) || $isOptionalCallExpression(p)) && p.callee === m.node) {
         const f = out.get(k)?.node;
@@ -67640,7 +68194,7 @@ function isModuleTable(box) {
   const p = box.parent;
   if ($isArrayExpression(p) && box.key === 1 && $isArrayExpression(p.elements[0]) && p.elements[0].elements.every((x) => $isNumericLiteral(x) || $isStringLiteral(x))) {
     const call = box.parentPath.parent;
-    return $isCallExpression(call) && call.arguments[0] === p && $isMemberExpression(call.callee) && memberName$4(call.callee) === "push";
+    return $isCallExpression(call) && call.arguments[0] === p && $isMemberExpression(call.callee) && memberName$5(call.callee) === "push";
   }
   if ($isCallExpression(p)) return p.arguments[0] === box.node && $isFunctionExpression(strip$1(sub(box.parentPath, "callee")).node);
   return $isVariableDeclarator(p) && p.init === box.node;
@@ -69364,6 +69918,8 @@ let Var$1 = class Var {
   shared = false;
   /** 里面放的是虚拟机的小盒子（给闭包共用的变量）；试过不是的为 false */
   box = null;
+  /** 作用域造出来时就放着对象（this 存进作用域的那一格）、后来放进去的也都是对象：当条件用一定为真。放过别的、造的时候还没有值的为 false */
+  solid = null;
   /** 造闭包时带进去的值：外面那个函数里的哪个运算 */
   of = null;
   /** 在哪个函数（第几个 Lifter）的作用域里 */
@@ -69398,6 +69954,7 @@ class Fail extends Error {
     this.node = node2;
   }
 }
+const MADE$1 = /* @__PURE__ */ new Set(["array", "object", "closure", "new", "builtin", "globalThis"]);
 const isPrim = (v) => v === null || typeof v !== "object";
 class VarTable extends Map {
   misses = null;
@@ -69768,6 +70325,38 @@ const PROTO_METHODS = {
   "TextEncoder.prototype": ["encode"]
 };
 const PURE_CALLS = /* @__PURE__ */ new Set([...Object.keys(PURE), "String", "Number", "Boolean"]);
+function callsItself(c) {
+  const go = (n) => !!n && typeof n.type === "string" && (n.type === "Identifier" && n.name === c.name || ($VISITOR_KEYS[n.type] ?? []).some((k) => Array.isArray(n[k]) ? n[k].some(go) : go(n[k])));
+  return !!c.name && $isFunction(c.node) && go(c.node.body);
+}
+function finderOf(paths, o, k, fn) {
+  const call = (v, name) => v instanceof Res && v.op === "call" && v.a[0] instanceof Res && v.a[0].op === "builtin" && name.test(v.a[0].x) ? v.a.slice(1) : null;
+  let stop = null, own2 = null;
+  const seen = /* @__PURE__ */ new Set();
+  for (const { conds, v, ops } of paths) {
+    let empty2 = false, stopped = false, has = null;
+    for (const [c, yes] of conds) {
+      const f = c.op === "call" ? c.a[0] : null, asked2 = call(c, /^Object\.prototype\.hasOwnProperty$/);
+      if (c === o) empty2 ||= !yes;
+      else if (c.op === "bin" && ["==", "===", "!=", "!=="].includes(c.x) && c.a.includes(k) && typeof c.a.find((x) => x !== k) === "string") {
+        const s = c.a.find((x) => x !== k);
+        if (stop !== null && stop !== s) return null;
+        stop = s;
+        stopped ||= yes === (c.x[0] === "=");
+      } else if (asked2 ? asked2[0] === o && asked2[1] === k : f instanceof Res && f.op === "get" && f.a[0] === o && f.a[1] === "hasOwnProperty" && c.a[1] === o && c.a[2] === k) {
+        const how = asked2 ? "proto" : "method";
+        if (own2 !== null && own2 !== how) return null;
+        own2 = how;
+        has = yes;
+      } else return null;
+    }
+    const again = v instanceof Res && v.op === "again" && v.a[0] instanceof Ref && v.a[0].id === fn.id && v.a[2] === k ? call(v.a[1], /^(?:Object|Reflect)\.getPrototypeOf$/) : null;
+    const kind = empty2 || stopped ? v === null ? "none" : "" : has === true ? v === o ? "own" : "" : has === false && again && again[again.length - 1] === o ? "up" : "";
+    if (!kind || !ops.every((r) => r.op === "bin" || r.op === "un" || r.op === "builtin" || r.op === "get" && r.a[0] === o && r.a[1] === "hasOwnProperty" || r.op === "call" && (conds.some(([c]) => c === r) || kind === "up" && v.a[1] === r))) return null;
+    seen.add(kind);
+  }
+  return own2 && seen.size === 3 ? { stop, own: own2 } : null;
+}
 const idx = (k) => typeof k === "number" ? k >= 0 && Number.isInteger(k) ? k : -1 : typeof k === "string" && /^(?:0|[1-9]\d{0,8})$/.test(k) ? Number(k) : -1;
 class Machine2 {
   constructor(unit, opts = {}) {
@@ -70170,12 +70759,17 @@ class Machine2 {
     if (!(fn instanceof Ref) && this.stopThrows) return this.emit(st, "call", [fn, this.toRes(st, self2), ...args.map((x) => this.item(st, x))], void 0, n);
     if (!(fn instanceof Ref)) return this.fail(st, "TypeError", (fn === null || fn === void 0 ? String(fn) : typeof fn) + " is not a function");
     const h = this.h(st, fn);
+    if (this.trying && h.cls === "fn" && args[0] instanceof Res && this.trying === h.code.id + ":" + h.env) return this.res("again", [fn, ...args]);
     if (h.cls === "fn" && this.again && h.code.node === this.again) {
       this.index = { k: "loop", code: h.code, ip: -1 };
       return void 0;
     }
     if (h.cls === "fn" && this.opaque?.has(h.code.node)) return this.emit(st, "vmcall", [self2, ...args], h.code.name, n);
-    if (this.sym && h.cls === "fn" && args.some((x) => x instanceof Res) && st.frames.some((x) => x.code === h.code && x !== st.frames[0])) return this.emit(st, "vmcall", [self2, ...args], h.code.name, n);
+    if (this.sym && h.cls === "fn" && args.some((x) => x instanceof Res) && st.frames.some((x) => x !== st.frames[0] && (x.code === h.code || !!x.gone?.includes(h.code)))) return this.emit(st, "vmcall", [self2, ...args], h.code.name, n);
+    if (h.cls === "fn" && !this.sym && !this.oracle && args.length === 2 && args[0] instanceof Res && !(args[1] instanceof Ref)) {
+      const w = this.finder(st, fn, h);
+      if (w) return args[1] === w.stop && w.stop !== null ? null : this.emit(st, "ownerof", args, w, n);
+    }
     if (h.cls === "fn" && !this.sym && !this.onEnter) {
       const p = this.proxyOf(h.code);
       if (p) {
@@ -70201,7 +70795,10 @@ class Machine2 {
         this.memoObjs = /* @__PURE__ */ new Map();
       }
       const k = st.frames.length - 2;
-      if (k > 0 && f.tries.length === 0 && f.code.ins[f.ip]?.o === "ret" && f.made === void 0 && !f.give) st.frames.splice(k, 1);
+      if (k > 0 && f.tries.length === 0 && f.code.ins[f.ip]?.o === "ret" && f.made === void 0 && !f.give) {
+        st.frames.splice(k, 1);
+        if (this.sym) st.top.gone = [...f.gone ?? [], f.code];
+      }
       return PUSHED;
     }
     if (h.cls === "nat") return this.callNative(st, h, self2, args, n, false);
@@ -70275,6 +70872,57 @@ class Machine2 {
     }
     this.proxies.set(c, r);
     return r;
+  }
+  /** 函数（带着哪一层变量）→ 是不是「沿原型找有这个成员的那一层」；trying：正在试哪一个 */
+  finders = /* @__PURE__ */ new Map();
+  trying = "";
+  /**
+   * function f(o, k) { if (!o || k == "__proto__") return null; if (o.hasOwnProperty(k)) return o; return f(Object.getPrototypeOf(o), k); }
+   * 不看写法，拿两个不知道的参数执行一遍：空的、名字是 stop 的给 null，自己有的给自己，别的一定是拿原型再问一次。
+   * 多一条路、结果对不上、顺手做了别的事（记个数、写个变量）都不算
+   */
+  finder(st, fn, h) {
+    const code = h.code, key2 = code.id + ":" + h.env, known2 = this.finders.get(key2);
+    if (known2 !== void 0) return known2;
+    if (code.params !== 2 || code.ins.length > 120 || this.trying || this.memoing || !callsItself(code)) return null;
+    const o = this.res("probe", [], "o"), k = this.res("probe", [], "k"), was = { onEffect: this.onEffect, trail: this.trail, place: this.place }, out = [];
+    this.onEffect = null;
+    this.trail = null;
+    this.trying = key2;
+    const walk2 = (s, conds) => {
+      const x = this.run(s);
+      if (x.k === "ret") return out.push({ conds, v: x.v, ops: s.ops() }) <= 4 && ![...s.heap].some(([id2, q2]) => st.heap.has(id2) ? st.heap.get(id2) !== q2 : this.base.has(id2) && q2.touched);
+      if (x.k !== "fork" || conds.length > 3) return false;
+      let c = x.cond, flip = false;
+      while (c.op === "un" && c.x === "!" && c.a[0] instanceof Res) {
+        c = c.a[0];
+        flip = !flip;
+      }
+      return [true, false].every((yes) => {
+        const b = s.clone();
+        this.assume(b, x.cond, yes);
+        b.top.ip = yes ? x.yes : x.no;
+        return walk2(b, [...conds, [c, yes !== flip]]);
+      });
+    };
+    let got = null;
+    try {
+      const s = st.clone(), a = this.array(s, [o, k]);
+      s.frames = [];
+      s.out = null;
+      this.w(s, a).isArgs = true;
+      this.enter(s, fn, h, void 0, a);
+      if (walk2(s, [])) got = finderOf(out, o, k, fn);
+    } catch (e) {
+      if (!(e instanceof Fail)) throw e;
+    } finally {
+      Object.assign(this, was);
+      this.trying = "";
+      this.index = null;
+      this.thrown = null;
+    }
+    this.finders.set(key2, got);
+    return got;
   }
   enter(st, fn, h, self2, args) {
     const code = h.code;
@@ -70357,6 +71005,25 @@ class Machine2 {
     this.thrown = { v };
   }
   thrown = null;
+  /** 一定是对象：新造出来的、不是严格模式的函数里的 this、一直只放着对象的变量 */
+  solid(v) {
+    return v instanceof Ref || v instanceof Res && (MADE$1.has(v.op) || v.op === "this" && v.x === "object" || v.op === "getv" && (v.x.solid === true || !!v.x.of && this.solid(v.x.of)));
+  }
+  /** 这个值还留在哪几处：各层的栈上、变量里、对象里、后面的运算里 */
+  holders(st, v) {
+    let n = 0;
+    const see = (x) => {
+      if (x === v) n++;
+    };
+    for (const f of st.frames) f.st.forEach(see);
+    for (const h of st.heap.values()) {
+      h.list?.forEach(see);
+      h.props?.forEach(see);
+      h.map?.forEach((p) => p.forEach(see));
+    }
+    for (let o = st.out; o && o.r !== v; o = o.prev) o.r.a.forEach(see);
+    return n;
+  }
   /** 条件是真是假；不知道的返回 null */
   known(st, c) {
     if (!(c instanceof Res)) return c instanceof Ref ? true : !!c;
@@ -70370,7 +71037,7 @@ class Machine2 {
       const q2 = this.value(st, c);
       if (q2) return !!q2.v;
     }
-    if (c.op === "array" || c.op === "object" || c.op === "closure" || c.op === "new" || c.op === "builtin" || c.op === "globalThis" || c.op === "this" && c.x === "object") return true;
+    if (this.solid(c)) return true;
     const d = st.doms.get(c.id);
     if (d) {
       if (d.is) return !!d.is.v;
@@ -71194,7 +71861,7 @@ class Machine2 {
         const q2 = this.h(st, r2);
         if (!q2.res && !q2.name && q2.cls !== "glob" && q2.cls !== "nat") return !eq;
       }
-      const made = (v) => v instanceof Res && (["array", "object", "closure", "new", "builtin", "globalThis"].includes(v.op) || v.op === "this" && v.x === "object");
+      const made = (v) => v instanceof Res && this.solid(v);
       if ((x === null || x === void 0) && made(y)) return !eq;
       if ((y === null || y === void 0) && made(x)) return !eq;
     }
@@ -71368,6 +72035,13 @@ class Machine2 {
   }
   grew = false;
   varIds = 0;
+  /** 变量里放进了 v。first：作用域刚造出来时就放着的。以为一直是对象的，后来放了别的：重来 */
+  fill(to, v, first) {
+    if (to.solid === false) return;
+    const was = to.solid;
+    to.solid = (first || was === true) && this.solid(v);
+    if (was && !to.solid) throw Object.assign(new Again("不一直是对象"), { by: to.by });
+  }
   getOwn(st, o, h, k, n, lit2 = false) {
     const name = String(k);
     if (h.vars) {
@@ -71402,6 +72076,7 @@ class Machine2 {
         break;
       }
       case "glob": {
+        if (name === "hasOwnProperty" && !this.opts.global?.(name)) return this.native("Object.prototype.hasOwnProperty");
         if (this.sym || this.opts.global?.(name) || GLOBALS$1.has(name) || GLOBAL_FUNCS.has(name) || NAMESPACES.has(name) || ["NaN", "Infinity", "undefined"].includes(name) || st.sure.includes(name)) return this.globalVar(st, name, n);
         const r = this.emit(st, "get", [this.toRes(st, o), name], void 0, n);
         if (r instanceof Res) r.global = true;
@@ -71461,6 +72136,8 @@ class Machine2 {
     return void 0;
   }
   defaultProto(h) {
+    if (h.nat === "Object.prototype") return null;
+    if (h.cls === "nat" && h.nat.endsWith(".prototype")) return this.native("Object.prototype");
     return this.native(h.cls === "arr" ? "Array.prototype" : h.cls === "fn" || h.cls === "nat" || h.cls === "bound" ? "Function.prototype" : "Object.prototype");
   }
   /** 知道内容的对象，下标算不出来 */
@@ -71802,6 +72479,7 @@ class Machine2 {
       if (w.cls === "arr") {
         if (w.list && w.list[idx(k)] !== void 0) w.list[idx(k)] = void 0;
       } else w.props?.delete(name);
+      this.fill(to, v, false);
       this.emit(st, "setv", [this.toRes(st, v)], to, n);
       return void 0;
     }
@@ -72040,7 +72718,7 @@ class Machine2 {
       case "Reflect.getPrototypeOf": {
         if (!(a[0] instanceof Ref)) return NO$2;
         const q2 = this.h(st, a[0]);
-        return q2.res ? NO$2 : q2.proto === "default" ? this.defaultProto(q2) : q2.proto;
+        return q2.res || q2.cls === "glob" && !this.oracle ? NO$2 : q2.proto === "default" ? this.defaultProto(q2) : q2.proto;
       }
       case "Object.setPrototypeOf":
         if (a[0] instanceof Ref && !this.h(st, a[0]).res && !(a[1] instanceof Res)) {
@@ -82126,7 +82804,7 @@ async function buildView(script, dry, opts, plain2) {
       l.push(f);
       byDecl.set(f.declStart, l);
     }
-    const MUTATORS = /* @__PURE__ */ new Set(["assign", "defineProperty", "defineProperties", "deleteProperty", "set", "extend", "merge", "mergeWith", "mixin", "setPrototypeOf", "defaults", "defaultsDeep"]);
+    const MUTATORS2 = /* @__PURE__ */ new Set(["assign", "defineProperty", "defineProperties", "deleteProperty", "set", "extend", "merge", "mergeWith", "mixin", "setPrototypeOf", "defaults", "defaultsDeep"]);
     const dynamicCache = /* @__PURE__ */ new WeakMap();
     const hasDynamicCode = (block) => {
       let r = dynamicCache.get(block);
@@ -82197,7 +82875,7 @@ async function buildView(script, dry, opts, plain2) {
         if ((up?.isCallExpression() || up?.isNewExpression()) && up.node.arguments.includes(r.node)) {
           const c = up.node.callee;
           const name = $isIdentifier(c) ? c.name : $isMemberExpression(c) && !c.computed && $isIdentifier(c.property) ? c.property.name : $isMemberExpression(c) && $isStringLiteral(c.property) ? c.property.value : "";
-          if (MUTATORS.has(name)) anyField ||= "交给了 " + name + "()，可能被改写";
+          if (MUTATORS2.has(name)) anyField ||= "交给了 " + name + "()，可能被改写";
           continue;
         }
         if (up?.isAssignmentExpression() && up.node.right === r.node && !$isIdentifier(up.node.left) || up?.isObjectProperty() && up.node.value === r.node && up.parentPath?.isObjectExpression() || up?.isArrayExpression()) {
@@ -83449,6 +84127,41 @@ function foldsOf(code, starts, byOpen) {
     out.push(from, end, closer ? 1 : 0);
   }
   return Int32Array.from(out);
+}
+function fillCalls(ast, known2) {
+  const left = new Map([...known2].map((k) => [k[0], k]));
+  if (!left.size) return;
+  const spots = [], todo = [ast.program];
+  while (todo.length) {
+    const at2 = todo.pop();
+    for (const key2 of $VISITOR_KEYS[at2.type] ?? []) {
+      const c = at2[key2], many = Array.isArray(c);
+      (many ? c : [c]).forEach((n, i) => {
+        if (!n || typeof n.type !== "string") return;
+        if (n.type === "CallExpression" && left.has(n.start)) spots.push({ at: at2, key: key2, i: many ? i : -1, n });
+        todo.push(n);
+      });
+    }
+  }
+  for (const { at: at2, key: key2, i, n } of spots.reverse()) {
+    const k = left.get(n.start);
+    if (!k || k[2] !== void 0 && k[2] !== n.end) continue;
+    left.delete(n.start);
+    const v = k[1], { start, end, loc } = n, lit2 = Object.assign(typeof v === "string" ? $stringLiteral(v) : v < 0 ? $unaryExpression("-", $numericLiteral(-v)) : $numericLiteral(v), { start, end, loc });
+    if (i >= 0) at2[key2][i] = lit2;
+    else at2[key2] = lit2;
+  }
+}
+function knownFrom(spans) {
+  return unpackSpans(spans).flatMap(({ start, end, text: text2 }) => {
+    let v;
+    try {
+      v = JSON.parse(text2);
+    } catch {
+      return [];
+    }
+    return typeof v === "string" || typeof v === "number" ? [[start, v, end]] : [];
+  });
 }
 const TIME_INIT = [
   /^new Date\(\)\.getTime\(\)$/,
@@ -91861,6 +92574,9 @@ class Side extends Machine2 {
   held = null;
   /** 在这些地方造的函数记下来 */
   watch = null;
+  /** 见 VerifyOptions.scopeThis、zeroThis */
+  scopeThis = false;
+  zeroThis = false;
   /** 脚本往自己的函数上放过的属性名（见 badges） */
   put = /* @__PURE__ */ new Set();
   /** 执行中比较过的字符串：写在字节码里的也在内，之后拿来当参数 */
@@ -92209,8 +92925,13 @@ class Side extends Machine2 {
     return Array.from({ length: 1 + d.int(14) }, () => d.pick("abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMN0123456789-_=&/%".split(""))).join("");
   }
   /** 调用网页的函数 */
+  /** 原型一层层连到 window 的：解释器的作用域，程序自己的对象不会这样 */
+  scopeLike(o) {
+    for (let x = this.h(this.st, o); x.proto instanceof Ref; x = this.h(this.st, x.proto)) if (x.proto.id === this.globalRef.id) return true;
+    return false;
+  }
   ask(e, self2, a, isNew) {
-    const owner = self2 instanceof Ref ? this.things.get(self2.id)?.path ?? (self2.id === this.globalRef.id ? "" : null) : self2 === void 0 || self2 === null ? "" : null;
+    const owner = self2 instanceof Ref ? this.things.get(self2.id)?.path ?? (self2.id === this.globalRef.id || this.scopeThis && this.scopeLike(self2) ? "" : null) : self2 === void 0 || self2 === null ? "" : null;
     if (e.use) e.use.fn++;
     this.does((isNew ? "new " : "") + e.path + "(" + a.map((x) => this.text(x)).join(", ") + ")" + (isNew || owner === "" || owner === e.of ? "" : "，this 是 " + this.text(self2)));
     const path2 = e.path + "()@" + this.log.length, r = this.chance(path2), name = e.name;
@@ -92277,6 +92998,7 @@ class Side extends Machine2 {
   }
   page(name) {
     const soft = this.soft;
+    if (name === "hasOwnProperty") return this.native("Object.prototype.hasOwnProperty");
     this.asked.add(name);
     if (this.fair && !this.fair.has(name)) throw new Differ(this.where(), "翻出来的用了全局变量 " + name + "，原来的没有用过");
     if (Object.hasOwn(KNOWN, name)) return KNOWN[name];
@@ -92444,6 +93166,7 @@ class Side extends Machine2 {
       if (v !== NO$1) return v;
     }
     if (!(o instanceof Ref)) {
+      if (this.zeroThis && typeof o === "string" && (k === "apply" || k === "call")) throw new Fail("解释器把数字 0 当成没有对象");
       const r = super.get(st, o, k, lit2, n), from = r instanceof Ref ? this.h(st, r) : null;
       return from?.from ? this.native(from.nat) : r;
     }
@@ -92468,7 +93191,8 @@ class Side extends Machine2 {
   patch(o, k) {
     const st = this.st, h = o instanceof Ref ? this.h(st, o) : null;
     if (o instanceof Ref && (this.things.has(o.id) || h.cls === "glob")) return NO$1;
-    if (k === "length" && (!h || h.cls === "arr")) return NO$1;
+    if (h?.cls === "arr" && (k === "length" || /^\d+$/.test(k) && Number(k) < this.lengthOf(h))) return NO$1;
+    if (k === "length" && !h) return NO$1;
     if ((k === "prototype" || k === "name" || k === "length") && (h?.cls === "fn" || h?.cls === "bound" || h?.cls === "nat")) return NO$1;
     for (let x = h; x; x = x.proto instanceof Ref ? this.h(st, x.proto) : null) if (x.props?.has(k) || x.acc?.has(k)) return NO$1;
     const kinds = !h ? [typeof o === "string" ? "String" : typeof o === "number" ? "Number" : "Boolean"] : h.cls === "arr" ? [h.kind || "Array"] : h.cls === "fn" || h.cls === "bound" || h.cls === "nat" && !h.nat.endsWith(".prototype") ? ["Function"] : h.cls === "map" ? [h.kind] : h.re ? ["RegExp"] : h.kind ? [h.kind, "Error"] : [];
@@ -92623,6 +93347,7 @@ class Side extends Machine2 {
       case "Object.prototype.toString":
         return thing ? thing.call ? "[object Function]" : "[object Object]" : one?.kind === "Date" ? "[object Date]" : one?.cls === "glob" ? "[object Window]" : NO$1;
       case "Object.prototype.hasOwnProperty":
+      case "Array.prototype.hasOwnProperty":
       case "Object.prototype.propertyIsEnumerable":
       case "Object.hasOwn": {
         const o = name === "Object.hasOwn" ? a[0] : self2, k = this.key(name === "Object.hasOwn" ? a[1] : a[0]);
@@ -93288,6 +94013,8 @@ function verifyVm(original, translated, opts = {}) {
         B.fair = A.asked;
         if (held) A.held = B.held = held;
         else if (opts.values) A.given = opts.values;
+        A.scopeThis = !!opts.scopeThis;
+        A.zeroThis = !!opts.zeroThis;
         if (births.size) {
           A.watch = new Set(births.keys());
           B.watch = homes;
@@ -97194,6 +97921,12 @@ function astOf(code) {
 function astOnce(code) {
   return asts.get(astKey(code))?.ast ?? parseCode(code);
 }
+function knownAst(code, spans) {
+  if (!spans) return astOnce(code);
+  const ast = parseCode(code);
+  fillCalls(ast, knownFrom(spans));
+  return ast;
+}
 function allEntries(ast) {
   return [...cryptoEntries(ast), ...modPowEntries(ast).map((e) => ({ ...e, kind: "helper" }))].sort((a, b) => a.start - b.start);
 }
@@ -97495,7 +98228,7 @@ function runJob(j) {
     case "value-outside":
       return outsideCalls(astOf(j.code), j.code, j.spots, j.field);
     case "vm-interpreters":
-      return detectInterpreters(astOnce(j.code)).slice(0, 200).map(vmSpot);
+      return detectInterpreters(knownAst(j.code, j.spans)).slice(0, 200).map(vmSpot);
     case "vm-return-chain": {
       const c = vmReturnChain(astOnce(j.code), j.fnStart);
       return c ? { steps: c.steps, spot: { ...vmSpot(c.vm), evidence: c.vm.evidence } } : null;
@@ -97573,7 +98306,8 @@ const short = (s) => {
 };
 const fixed = (v) => v instanceof Res ? v.op === "getv" && v.x.of ? "%带进来的" + v.x.id : FREE$1.has(v.op) ? "%" + v.op + ":" + String(v.x ?? "") : null : v instanceof Ref || v instanceof Slot ? null : typeof v + ":" + (Object.is(v, -0) ? "-0" : short(String(v)));
 const same = (a, b) => a === b || fixed(a) !== null && fixed(a) === fixed(b);
-const THROWS = /* @__PURE__ */ new Set(["call", "new", "get", "set", "delete", "glob", "setglob", "in", "keysin", "spread"]);
+const THROWS = /* @__PURE__ */ new Set(["call", "ownerof", "new", "get", "set", "delete", "glob", "setglob", "in", "keysin", "spread"]);
+const noReceiver = (c, yes) => c.op === "bin" && (c.x === (yes ? "===" : "!==") || c.x === (yes ? "==" : "!=")) && c.a.some((x) => x === 0) && c.a.some((x) => x instanceof Res);
 const ACTING = /* @__PURE__ */ new Set(["call", "new", "set", "setglob", "delete", "vmcall", "spread", "setv"]);
 const acted = (st) => {
   for (let o = st.out; o; o = o.prev) if (ACTING.has(o.r.op)) return true;
@@ -97663,6 +98397,8 @@ class World {
   lifted = 0;
   /** 走到过的解释器函数 */
   ran = /* @__PURE__ */ new Set();
+  /** 对数字 0 调用方法时原来的会抛错，翻出来的不会（见 noReceiver）：核对时这种不比 */
+  zeroThis = false;
   /** 这样读到的对象，原型是外面一层作用域 */
   chained = /* @__PURE__ */ new Set();
   /** 能停的各处 → 在那里怎么认出是哪条指令；怎么也认不出的是 null */
@@ -98560,6 +99296,7 @@ class Lifter {
       }
       for (const [k, x] of moved) {
         const v = m.varAt(w, k, true);
+        m.fill(v, x, true);
         if (entering && x instanceof Res && x.op === "arg" && (!this.params.has(x.x) || this.params.get(x.x) === v)) {
           this.params.set(x.x, v);
           continue;
@@ -99435,6 +100172,14 @@ class Lifter {
           st.top.ip = sure ? s.yes : s.no;
           continue;
         }
+        if (s.cond.op === "ownerof" && $isLogicalExpression(s.n, { operator: "||" }) && m.holders(st, s.cond) === 1) {
+          const b2 = st.clone();
+          if (m.upTo(b2, s.yes) && b2.out === st.out && b2.top.st[b2.top.st.length - 1] === s.cond.a[0]) {
+            s.cond.x = { ...s.cond.x, self: true };
+            st.top.ip = s.yes;
+            continue;
+          }
+        }
         if (depth > 24) throw new Fail("一条指令里的岔路太多");
         const loops = this.loopsAround(s.n);
         if (loops.length) {
@@ -99464,7 +100209,10 @@ class Lifter {
         };
         const yes = side2(st, true), no = side2(b, false);
         if (!yes && !no) throw new Fail(failed);
-        if (!yes || !no) this.notes.add("有一处条件的一边走不下去（" + failed + "），按不会走到处理");
+        if ((!yes || !no) && noReceiver(s.cond, !yes) && /作用域/.test(failed)) {
+          this.w.zeroThis = true;
+          this.notes.add("解释器用 0 表示「没有对象」：对数字 0 调用方法时（(0).toString(16)）原来的会抛 TypeError，翻出来的照常执行");
+        } else if (!yes || !no) this.notes.add("有一处条件的一边走不下去（" + failed + "），按不会走到处理");
         const one = !yes || !no ? yes ?? no : this.twins(yes, no) ? yes : null;
         if (one) return { ops: [...before.ops, ...one.ops], tail: one.tail, exc: before.exc !== void 0 ? before.exc : one.exc, pc };
         return { ops: before.ops, tail: { k: "if", cond: m.toRes(st, s.cond), yes, no }, exc: before.exc, pc };
@@ -99568,6 +100316,7 @@ class Lifter {
     if (c.op === "bin" && ["===", "==", "!==", "!="].includes(c.x) && c.a.some(marked) && c.a.some((x) => x instanceof Res && x.op === "getv" && this.w.isHelper(x.x))) return yes(c.x[0] === "!");
     if (c.op === "call" && c.a[0] instanceof Res && c.a[0].op === "builtin" && /hasOwn(?:Property)?$/.test(c.a[0].x) && typeof c.a[c.a.length - 1] === "string" && c.a.some((x) => x instanceof Res && x.op === "globalThis")) {
       st.sure = [...st.sure, c.a[c.a.length - 1]];
+      if (st.out?.r === c && !this.m.holders(st, c)) st.out = st.out.prev;
       return yes(true);
     }
     const test = s.n && ($isIfStatement(s.n) || $isConditionalExpression(s.n)) ? s.n.test : $isLogicalExpression(s.n) ? s.n.left : null;
@@ -100715,6 +101464,7 @@ function effOf(o) {
     case "call":
     case "new":
     case "spread":
+    case "ownerof":
       return bits2(CALL | THROW);
     case "keysin":
       return bits2(HEAP_R);
@@ -102176,6 +102926,9 @@ class Lowering {
         const o = this.id("o"), r = this.id("r"), k = this.id("k");
         return $callExpression($functionExpression(null, [o], $blockStatement([$variableDeclaration("var", [$variableDeclarator(r, $arrayExpression([])), $variableDeclarator(k)]), $forInStatement(k, o, $expressionStatement($callExpression($memberExpression(r, this.id("push")), [k]))), $returnStatement(r)])), [g(0)]);
       }
+      case "ownerof":
+        if (!this.ctx.owner) throw new Error("没有给找成员的函数");
+        return this.ctx.owner(g(0), g(1), n.x);
       case "get":
         return this.member(g(0), n.kids[1]);
       case "in":
@@ -104222,7 +104975,7 @@ const drop = (list, s) => {
   if (i >= 0) list.splice(i, 1);
 };
 const prune = { defs: (unit, ast, w) => new Defs(unit, ast, w) };
-const ACTS = /* @__PURE__ */ new Set(["call", "new", "set", "setglob", "delete", "vmcall", "spread", "setv", "get", "glob", "in", "keysin"]);
+const ACTS = /* @__PURE__ */ new Set(["call", "new", "set", "setglob", "delete", "vmcall", "spread", "setv", "get", "glob", "in", "keysin", "ownerof"]);
 function headOf(n) {
   const e = $isIfStatement(n) || $isWhileStatement(n) || $isConditionalExpression(n) ? n.test : $isSwitchStatement(n) ? n.discriminant : $isForStatement(n) ? n.init ?? n.test : $isForInStatement(n) || $isForOfStatement(n) ? n.right : $isDoWhileStatement(n) || $isTryStatement(n) || $isLabeledStatement(n) ? null : n;
   return [n.start ?? -1, e?.end ?? -1];
@@ -104569,7 +105322,7 @@ function debugOf(w, ast, theirs, placed2, named) {
 }
 const FN = (n) => $isFunction(n);
 const VAGUE = /^(?:按算不出来的值分发|没有走到字节码|走了很久没有走到字节码)$/;
-function decompileVms(source, values, { ms: ms2 = 6e4, checkMs = 3e4, onStep = () => void 0, onCode } = {}) {
+function decompileVms(source, values, { ms: ms2 = 6e4, checkMs = 3e4, onStep = () => void 0, onCode, strings } = {}) {
   const none = (reason) => ({ code: "", functions: [], needs: null, notes: [], reason });
   let ast;
   try {
@@ -104577,6 +105330,7 @@ function decompileVms(source, values, { ms: ms2 = 6e4, checkMs = 3e4, onStep = (
   } catch (e) {
     return none("源码解析不了：" + String(e.message ?? e).slice(0, 120));
   }
+  if (strings) fillCalls(ast, strings);
   const held = values ? plant$1(ast, values) : null;
   onStep("认解释器", 0, 0);
   const { found, session } = scanVms(ast);
@@ -105099,27 +105853,31 @@ class Work {
     return ok;
   }
   // ---- 写回去 ----
-  keysName = "";
-  keysAt = /* @__PURE__ */ new Set();
-  /** 「for in 走到的键」的清单：在这一段所在的最外层函数里（没有就在脚本开头）加一个小函数，一处只加一次 */
-  keysIn(at2) {
-    let home = this.ast.program;
+  /** 翻出来的代码要用的小函数：在这一段所在的最外层函数里（没有就在脚本开头）加一份，一处只加一次 */
+  helpers = /* @__PURE__ */ new Map();
+  helper(at2, base2, key2, note, text2) {
+    let home = this.ast.program, x = this.helpers.get(key2);
     for (let p = FN(at2) ? this.unit.parentOf(at2) : at2; p; p = this.unit.parentOf(p)) if (FN(p) && $isBlockStatement(p.body)) home = p.body;
-    this.keysName ||= this.names.plain("keysOf");
-    if (!this.keysAt.has(home)) {
-      this.keysAt.add(home);
-      const id2 = (n) => $identifier(n);
-      home.body.unshift($functionDeclaration(id2(this.keysName), [id2("o")], $blockStatement([
-        $variableDeclaration("var", [$variableDeclarator(id2("keys"), $arrayExpression([]))]),
-        $forInStatement($variableDeclaration("var", [$variableDeclarator(id2("k"))]), id2("o"), $expressionStatement($callExpression($memberExpression(id2("keys"), id2("push")), [id2("k")]))),
-        $returnStatement(id2("keys"))
-      ])));
+    if (!x) this.helpers.set(key2, x = { name: this.names.plain(base2), at: /* @__PURE__ */ new Set() });
+    if (!x.at.has(home)) {
+      x.at.add(home);
+      const f = parseCode(text2(x.name)).program.body[0];
+      home.body.unshift(note ? $addComment(f, "leading", " " + note, true) : f);
     }
-    return this.keysName;
+    return x.name;
+  }
+  /** 沿原型找有这个成员的那一层：解释器赋值以前都先问一遍，原型上有同名的就写在原型上 */
+  ownerIn(at2, how) {
+    const has = how.own === "method" ? "o.hasOwnProperty(k)" : "Object.prototype.hasOwnProperty.call(o, k)", go = how.stop === null ? "o" : "o && k != " + JSON.stringify(how.stop);
+    return this.helper(at2, "ownerOf", "owner " + JSON.stringify(how), "解释器给成员赋值以前，先沿原型找已经有这个成员的那一层，没有才写在自己上", (name) => how.self ? `function ${name}(o, k) { var from = o; for (; ${go}; o = Object.getPrototypeOf(o)) if (${has}) return o; return from; }` : `function ${name}(o, k) { for (; ${go}; o = Object.getPrototypeOf(o)) if (${has}) return o; return null; }`);
+  }
+  /** 把对象变成「for in 走到的键」的清单 */
+  keysIn(at2) {
+    return this.helper(at2, "keysOf", "keys", "", (name) => `function ${name}(o) { var keys = []; for (var k in o) keys.push(k); return keys; }`);
   }
   replace({ at: at2, got }) {
     share(got);
-    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at2)), had = this.made.length;
+    const g = new Gen(this.w, this.names, this.made, this.notes, () => this.keysIn(at2), (how) => this.ownerIn(at2, how)), had = this.made.length;
     try {
       this.put(at2, got, g);
     } finally {
@@ -105168,7 +105926,7 @@ class Work {
     if (!all) return;
     this.onStep("核对", 0, all);
     const inner = born.flatMap((b, i) => b && starts[i] !== null ? [{ ...b, fn: starts[i] }] : []);
-    const v = verifyVm(source, code, { ms: ms2, values, focus: mine, inner, onStep: (n) => this.onStep("核对", n, all) });
+    const v = verifyVm(source, code, { ms: ms2, values, focus: mine, inner, scopeThis: this.w.m.scopeAsThis, zeroThis: this.w.zeroThis, onStep: (n) => this.onStep("核对", n, all) });
     const call = v.diff?.call ? "（" + v.diff.call.slice(0, 160) + "）" : "", where = v.diff ? functions[starts.indexOf(v.diff.fn)] ?? null : null;
     if (v.diff) this.notes.add("核对出不一样的地方，翻出来的代码不能全信：" + (where ? "函数 " + where.name + "：" : "") + v.diff.why + call);
     for (const [i, f] of functions.entries()) {
@@ -105296,12 +106054,13 @@ class Names {
 }
 class Gen {
   /** keys：把对象变成「for in 走到的键」的清单的那个函数叫什么（第一次用到时才写进脚本） */
-  constructor(w, names2, made, notes, keys) {
+  constructor(w, names2, made, notes, keys, owner) {
     this.w = w;
     this.names = names2;
     this.made = made;
     this.notes = notes;
     this.keys = keys;
+    this.owner = owner;
     this.varNames = /* @__PURE__ */ new Map();
   }
   varNames;
@@ -105406,7 +106165,8 @@ class Gen {
         return $identifier(name);
       },
       local: (name) => this.names.local.has(name),
-      keys: (o) => $callExpression($identifier(this.keys()), [o])
+      keys: (o) => $callExpression($identifier(this.keys()), [o]),
+      owner: (o, k, how) => $callExpression($identifier(this.owner(how)), [o, k])
     };
     const { graph, declare, named: called, dropped } = toFlow(l.func, ctx);
     const s = structure(graph);
@@ -105835,7 +106595,7 @@ self.onmessage = (ev) => {
       return;
     }
     if (req.op === "decompile-vm") {
-      const { source, items } = req.params;
+      const { source, items, spans } = req.params;
       const read2 = Object.entries(items ? decodeVmRead({ ok: true, pausedMs: 0, items }).values : {});
       let told2 = 0;
       const onStep = (text2, done, all) => {
@@ -105845,7 +106605,7 @@ self.onmessage = (ev) => {
         self.postMessage({ id: id2, step: { text: text2, done, all } });
       };
       let noted2 = null;
-      const opts = { onStep, onCode: (x) => {
+      const opts = { onStep, ...spans ? { strings: knownFrom(spans) } : {}, onCode: (x) => {
         noted2 = noteCrypto(x.code);
         self.postMessage({ id: id2, draft: { ...x, code: noted2.code, crypto: noted2.notes, facts: paneFacts(noted2.code) } });
       } };

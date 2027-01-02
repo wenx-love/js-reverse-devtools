@@ -19,6 +19,24 @@ body { overflow: hidden; }
 #sidebar { width: 220px; min-width: 160px; max-width: min(45%, 480px); }
 .sidebar-header { height: var(--bar-h); padding: 0 6px 0 12px; gap: 6px; }
 .sidebar-header h3 { font-size: 11px; flex: none; }
+
+/* ========== 字旁边的数字 ==========
+   2027-01-02 用户：「这几个数字改进一下，我感觉和文字不在正中间，包括其它的数字」。原来页签是按钮自带的 Arial，行高跟着中文字体变：中文偏下，英文和数字偏上；
+   数字的底色块按行高居中，里面的字也不在正中。现在字体和别处一样，字、数字都裁到「大写字母的高度」再居中（text-box），换字体、换缩放比例也对得齐。
+   浏览器不认 text-box 时照原来的行高排 */
+.dock-badge, .count-pill, .req-count, .req-list-rail .req-rail-count { --pill-h: 16px; min-width: 16px; padding: 0 5px; border-radius: 8px; font-size: 11px; font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+.dock-badge, .count-pill, .req-list-rail .req-rail-count { background: #d8dade; color: #3a3f47; }
+.req-list-rail .req-rail-count { padding-inline: 3px; }
+#script-count, .tb-count, .req-badge { --pill-h: 18px; flex: none; font-variant-numeric: tabular-nums; }
+#script-count { padding-inline: 8px; border-radius: 9px; }
+.req-field-tag { --pill-h: 16px; }
+.rt-pill .rt-badge { --pill-h: 16px; }
+.dock-badge, .count-pill, .req-count, .req-list-rail .req-rail-count, #script-count, .tb-count, .req-badge, .req-field-tag, .rt-pill .rt-badge { box-sizing: border-box; height: var(--pill-h); line-height: var(--pill-h); white-space: nowrap; }
+@supports (text-box: trim-both cap alphabetic) {
+  .tab-word, .req-section-word, .sidebar-header h3 { text-box: trim-both cap alphabetic; }
+  .req-section-word, .sidebar-header h3 { padding-top: 0.07em; }
+  .dock-badge, .count-pill, .req-count, .req-list-rail .req-rail-count, #script-count, .tb-count, .req-badge, .req-field-tag, .rt-pill .rt-badge { text-box: trim-both cap alphabetic; line-height: 1; padding-block: calc((var(--pill-h) - 1cap) / 2); }
+}
 /* 2026-12-02 用户：文件可以搜索，搜索框放在「文件」右边 */
 #script-search { flex: 1; min-width: 0; height: 22px; padding: 0 6px; background: #ffffff; border: 1px solid #d0d0d0; border-radius: 3px; color: #333333; font-size: 12px; font-family: inherit; outline: none; }
 #script-search:focus { border-color: var(--accent); }
@@ -54,12 +72,11 @@ body { overflow: hidden; }
 .req-list-rail { flex: none; width: 24px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 6px 0; border: 0; border-right: 1px solid #dbdbdd; background: #e6e6e8; color: #474747; font: inherit; font-size: 12px; cursor: pointer; }
 .req-list-rail:hover { background: #dddddf; color: #000000; }
 .req-list-rail .req-rail-label { writing-mode: vertical-rl; letter-spacing: 2px; font-weight: 600; color: #7272a1; }
-.req-list-rail .req-rail-count { min-width: 16px; padding: 0 3px; border-radius: 8px; background: #dcdcde; color: #303030; font-size: 10px; line-height: 16px; text-align: center; }
 .req-list-rail .req-rail-count:empty { display: none; }
 .req-split { flex: none; width: 5px; margin: 0 -2px; z-index: 1; cursor: col-resize; background: linear-gradient(to right, transparent 2px, #dbdbdd 2px, #dbdbdd 3px, transparent 3px); }
 .req-split:hover, .req-split.dragging { background: linear-gradient(to right, transparent 1px, #7aa7e6 1px, #7aa7e6 4px, transparent 4px); }
 .req-detail { flex: 1; min-width: 0; overflow: auto; padding: 8px 12px 16px; font-size: 12px; background: #fbfbfc; }
-.req-row { display: flex; gap: 8px; padding: 3px 8px; cursor: pointer; white-space: nowrap; font-size: 12px; border-bottom: 1px solid #ececec; }
+.req-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 8px; cursor: pointer; white-space: nowrap; font-size: 12px; border-bottom: 1px solid #ececec; }
 .req-row:hover { background: rgba(127, 127, 127, 0.1); }
 .req-row.active { background: #dbe8f7; box-shadow: inset 3px 0 0 var(--accent); }
 .req-row .req-method { width: 44px; flex: none; font-weight: 600; color: #555555; }
@@ -76,7 +93,7 @@ body { overflow: hidden; }
 /* 2026-12-04 用户：「界面美化」。详情：头部一行（方法、类型、地址、状态），下面按节分卡片 */
 .req-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .req-head-url { flex: 1; min-width: 0; font-family: var(--mono, Menlo, Consolas, monospace); font-size: 12px; color: #1f2328; word-break: break-all; }
-.req-badge { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: 4px; background: #eef0f3; color: #57606a; }
+.req-badge { font-size: 11px; font-weight: 600; padding-inline: 7px; border-radius: 4px; background: #eef0f3; color: #57606a; }
 .req-badge.method { font-family: var(--mono, Menlo, Consolas, monospace); }
 .req-badge.method.m-get { background: #e3f2e8; color: #1a7f37; }
 .req-badge.method.m-post { background: #fff1db; color: #9a5b00; }
@@ -89,8 +106,8 @@ body { overflow: hidden; }
 /* 2026-12-05 用户：「加密字段、返回内容、调用栈，这几个字或者背景能不能显眼一点让人一眼就看到的那种，但是也不要太显眼了」。
    节标题：字大一号、加粗、深色，淡蓝底，左边一条蓝色竖线；不用大色块 */
 .req-section { margin: 0 0 12px; background: #ffffff; border: 1px solid #d5dde6; border-radius: 6px; overflow: hidden; box-shadow: 0 1px 2px rgba(31, 35, 40, 0.04); }
-.req-section-title { display: flex; align-items: center; gap: 7px; padding: 6px 10px 6px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #17324d; background: #e7eff8; border-bottom: 1px solid #cfdcea; box-shadow: inset 3px 0 0 var(--accent); }
-.req-count { font-size: 11px; font-weight: 600; letter-spacing: 0; min-width: 16px; padding: 0 5px; line-height: 16px; text-align: center; border-radius: 8px; background: #ffffff; color: #2a5d8f; box-shadow: inset 0 0 0 1px #bfd0e2; }
+.req-section-title { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 6px 10px 6px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.5px; color: #17324d; background: #e7eff8; border-bottom: 1px solid #cfdcea; box-shadow: inset 3px 0 0 var(--accent); }
+.req-count { letter-spacing: 0; background: #ffffff; color: #2a5d8f; box-shadow: inset 0 0 0 1px #bfd0e2; }
 .req-section-body { padding: 8px 10px; }
 .req-group { display: flex; align-items: flex-start; gap: 10px; padding: 4px 0; }
 .req-group + .req-group { border-top: 1px dashed #eceef1; }
@@ -134,7 +151,7 @@ body { overflow: hidden; }
 .req-field.active { background: #dbe8f7; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .req-field.plain { background: #ffffff; border-color: #e1e4e8; color: #57606a; }
 .req-field-name { font-family: var(--mono, Menlo, Consolas, monospace); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-.req-field-tag { flex: none; font-size: 10px; padding: 0 5px; line-height: 15px; border-radius: 7px; background: #fff1db; color: #9a5b00; }
+.req-field-tag { flex: none; font-size: 10px; padding-inline: 5px; border-radius: 8px; background: #fff1db; color: #9a5b00; }
 .req-prov { margin-top: 8px; }
 /* 字段的结论与上面的字段列表之间隔一条细线 */
 .req-section-body > .req-prov:not(:first-child) { margin-top: 10px; padding-top: 8px; border-top: 1px solid #e6eaef; }
@@ -355,7 +372,7 @@ body { overflow: hidden; }
 .tb-sep { width: 1px; height: 16px; background: #d4d4d6; flex-shrink: 0; }
 .tb-file { max-width: 28%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #333333; font-size: 12px; font-weight: 500; }
 #status { margin-left: 0; flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.tb-count { flex-shrink: 0; height: 18px; line-height: 18px; padding: 0 8px; border-radius: 9px; background: #0e639c40; color: #0f7bc4; font-size: 11px; white-space: nowrap; }
+.tb-count { padding-inline: 8px; border-radius: 9px; background: #0e639c40; color: #0f7bc4; font-size: 11px; white-space: nowrap; }
 .tb-tools { display: flex; gap: 2px; flex-shrink: 0; }
 
 /* ========== 调试器状态（并入工具栏） ========== */
@@ -418,14 +435,15 @@ body { overflow: hidden; }
   border: 0;
   background: transparent;
   color: #5f5f5f;
+  font-family: inherit;
   font-size: 12px;
+  line-height: 1.5;
   cursor: pointer;
   white-space: nowrap;
 }
 .dock-tab:hover { color: #000000; background: #e1e1e3; }
 .dock-tab.active { color: #000000; background: #eaeaeb; box-shadow: inset 0 2px 0 var(--accent); }
 .dock-tab.live::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #e5534b; }
-.dock-badge { min-width: 16px; padding: 0 5px; border-radius: 8px; background: #dcdcde; color: #303030; font-size: 10px; line-height: 16px; text-align: center; }
 .dock-badge:empty { display: none; }
 .dock-spacer { flex: 1; }
 .dock-tabs .icon-btn { align-self: center; margin-right: 4px; }
@@ -474,7 +492,7 @@ body { overflow: hidden; }
 
 .pane-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; min-height: 30px; padding: 3px 10px; background: #e6e6e8; border-bottom: 1px solid #dfdfe2; flex-shrink: 0; }
 .pane-bar .btn { height: 22px; padding: 0 10px; font-size: 11px; }
-.pane-title { font-size: 12px; font-weight: 600; color: #7272a1; }
+.pane-title { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #7272a1; }
 .pane-actions { display: flex; gap: 6px; }
 .muted { color: var(--muted); font-weight: 400; }
 
@@ -662,19 +680,60 @@ button.bytecode-state:hover, button.bytecode-state[aria-pressed='true'] { box-sh
 .toolbar-peek { position: absolute; left: 50%; top: 0; transform: translate(-50%, -12px); width: 44px; height: 18px; padding: 0; border: 1px solid #c9ccd3; border-top: 0; border-radius: 0 0 8px 8px; background: #f3f4f6; color: #374151; font-size: 11px; line-height: 14px; cursor: pointer; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); transition: transform 0.15s ease; }
 .toolbar-peek-zone:hover .toolbar-peek, .toolbar-peek:focus-visible { transform: translate(-50%, 0); }
 .icon-gear { font-size: 15px; width: 30px; }
-.settings { position: absolute; inset: 0; z-index: 100; display: flex; flex-direction: column; background: #ffffff; color: #1f2937; }
+/* ========== 设置页 ==========
+   2027-01-02 用户：「能不能美化一下设置界面」。分组卡片：左边名字和一句说明，右边开关、下拉、按钮；布局用小图选；宽的时候排两列 */
+.settings { position: absolute; inset: 0; z-index: 100; display: flex; flex-direction: column; background: #f3f5f8; color: #1f2328; }
 .settings[hidden] { display: none; }
-.settings-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 16px; border-bottom: 1px solid #e5e7eb; flex-shrink: 0; }
+.settings-head { display: flex; align-items: center; justify-content: space-between; height: 44px; padding: 0 12px 0 20px; background: #ffffff; border-bottom: 1px solid #dfe4ea; flex-shrink: 0; }
 .settings-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.settings-body { flex: 1; overflow: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 18px; }
-.settings-group h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: #374151; }
-.settings-opt { display: flex; align-items: center; gap: 8px; padding: 5px 0; font-size: 13px; cursor: pointer; }
-.settings-group .btn + .btn { margin-left: 8px; }
-/* 2026-12-06 列出哪些类型的请求：十几个勾选框排成几行，不一行一个 */
-.settings-req-types { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; padding: 2px 0 6px; }
-.settings-req-types .settings-opt { padding: 3px 0; }
-.settings-req-types-label { flex-basis: 100%; font-size: 13px; color: #374151; padding: 4px 0 2px; }
-.settings-note { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #4b5563; }
+.settings-body { flex: 1; min-height: 0; overflow: auto; padding: 18px 20px 28px; }
+.settings-cols { display: grid; gap: 20px; max-width: 1100px; margin: 0 auto; }
+@media (min-width: 860px) { .settings-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.settings-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.settings-group h3 { margin: 0 0 7px 2px; font-size: 12px; font-weight: 600; color: #57606a; }
+.settings-card { background: #ffffff; border: 1px solid #dfe4ea; border-radius: 8px; overflow: hidden; }
+.settings-row { display: flex; align-items: center; gap: 8px 16px; padding: 11px 14px; }
+.settings-row-tall, .settings-row:has(> select) { flex-wrap: wrap; }
+.settings-row + .settings-row { border-top: 1px solid #ebeef2; }
+label.settings-row { cursor: pointer; }
+label.settings-row:hover { background: #f8fafc; }
+.settings-text { flex: 1 1 0; min-width: 0; }
+.settings-row:has(> select) .settings-text { flex-basis: 200px; }
+.settings-text b { display: block; font-size: 13px; font-weight: 500; line-height: 1.45; }
+.settings-text small { display: block; margin-top: 1px; font-size: 12px; line-height: 1.5; color: #656d76; }
+/* 开关：就是勾选框，换了个样子 */
+.settings-switch { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: #8c96a3; cursor: pointer; transition: background 0.15s; }
+.settings-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.settings-switch:checked { background: var(--accent); }
+.settings-switch:checked::before { transform: translateX(14px); }
+.cap-select.settings-select { flex: none; max-width: 100%; height: 28px; padding: 0 8px; background: #ffffff; border: 1px solid #c9d1da; border-radius: 6px; font-family: inherit; font-size: 12px; cursor: pointer; }
+.cap-select.settings-select:hover { border-color: #9aa6b4; }
+.settings-btn { flex: none; min-width: 64px; height: 28px; padding: 0 14px; background: #ffffff; border: 1px solid #c9d1da; border-radius: 6px; font-family: inherit; }
+.settings-btn:hover:not(:disabled) { background: #f0f4f8; border-color: #9aa6b4; }
+/* 布局：一种一块，小图画出两栏怎么排。选中靠里面盖满整块的单选框，键盘、点哪里都行 */
+.settings-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
+.settings-tile { position: relative; display: flex; flex-direction: column; align-items: center; padding: 11px 6px 9px; background: #ffffff; border: 1px solid #dfe4ea; border-radius: 8px; color: #7d8896; text-align: center; }
+.settings-tile input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 7px; cursor: pointer; }
+.settings-tile svg { width: 56px; height: 36px; margin-bottom: 7px; }
+.settings-tile .win { fill: #ffffff; stroke: currentColor; stroke-width: 1.5; }
+.settings-tile .pane { fill: currentColor; opacity: 0.3; }
+.settings-tile .pane.on { opacity: 0.85; }
+.settings-tile .dash, .settings-tile .code { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 3 2.6; }
+.settings-tile .code { stroke-width: 2.4; stroke-linecap: round; stroke-dasharray: none; opacity: 0.55; }
+.settings-tile b { font-size: 13px; font-weight: 500; line-height: 1.4; color: #1f2328; }
+.settings-tile small { font-size: 11px; line-height: 1.4; color: #656d76; }
+.settings-tile:hover { border-color: #a9b6c4; }
+.settings-tile:has(input:checked) { background: #eef5fb; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
+.settings-tile:has(input:checked) b { color: #0b4a75; font-weight: 600; }
+/* 请求类型：十几个勾选框，一个一个小块，排成几行 */
+.settings-chips { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; background: #ffffff; border: 1px solid #d3dae2; border-radius: 6px; font-size: 12px; color: #424a53; cursor: pointer; }
+.settings-chip input { width: 13px; height: 13px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.settings-chip:hover { border-color: #a9b6c4; }
+.settings-chip:has(input:checked) { background: #eef5fb; border-color: #8db7d6; color: #0b4a75; }
+.settings-note { margin: 0 14px 12px; padding: 8px 10px; border-radius: 6px; background: #f3f5f8; font-size: 12px; line-height: 1.5; color: #424a53; }
+.settings :is(input, select, button):focus-visible { outline: 2px solid #4a90c4; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .settings-switch, .settings-switch::before { transition: none; } }
 /* 2026-11-29：断点时两栏行尾显示变量此刻的值（生成内容，不进复制、搜索、光标） */
 /* 2026-12-01 用户：黄色写在行尾 // 注释前面、点开看完整的值。.inl 是插在注释前的空元素，文字由 ::before 画（不进复制、搜索、光标） */
 .line-code .inl { margin: 0 1ch 0 2ch; cursor: pointer; user-select: none; }

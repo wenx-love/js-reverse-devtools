@@ -1,4 +1,4 @@
-import { bP as lineStarts, bN as paneFacts, bQ as CODE_CHUNK_ROWS, bR as rowsHeight, bS as scriptTree, d as $isFunctionDeclaration, P as $traverseFast, b as $isArrayExpression, $ as $isVariableDeclaration, a as $isIdentifier, f as $isExpressionStatement, V as $isSequenceExpression, c as $isStringLiteral, i as $isNumericLiteral, ad as $isBooleanLiteral, ae as $isNullLiteral, j as $isUnaryExpression, a0 as $isParenthesizedExpression, g as $isCallExpression, h as $isFunctionExpression, a4 as $isArrowFunctionExpression, as as $isLoop, u as $isMemberExpression, B as traverse$2, D as $isBlockStatement, W as $isAssignmentExpression, G as $isFunction, K as $isImport, bT as globalIdiomRefs, bU as arrayTables, aL as arrayTableReads, bV as tableElementText, bW as rotatedTable, R as parseCode, bX as GLOBAL_IDIOM_NAMES, aS as $isAssignmentPattern, aJ as $isRestElement, bM as $variableDeclarator, bL as $variableDeclaration, p as $isSpreadElement, bY as $objectExpression, aG as $isObjectMethod, bZ as $functionExpression, w as $identifier, aH as $isValidIdentifier, E as generate, a6 as $isIfStatement, Y as $isConditionalExpression, y as $isLogicalExpression, x as $isBinaryExpression, t as $isObjectExpression, b_ as libExports, J as $isOptionalCallExpression, H as $isExpression, aF as $isLiteral, T as $isOptionalMemberExpression, _ as _traverse$1, b$ as manualKey, ax as getScriptAst, c0 as findFunctionPathsByEntry, c1 as resolveFunctionName, ay as findCallPathsAt, c2 as resolveCalleeIdentity, c3 as argsCallee, c4 as resolveWrappedCall, c5 as hasConstMemberArgs, c6 as callArgValues, A as $VISITOR_KEYS, a2 as $isVariableDeclarator, c7 as wrapperInnerCallOf, c8 as lineStartOffsets, c9 as isSelfReplacementOf, ca as cacheShapeRecipe, cb as applyPrivateCache, cc as analyzeFunctionFeatures, an as $isSwitchStatement, al as $isBreakStatement, ao as $isUpdateExpression, af as $isBigIntLiteral, M as $isTemplateLiteral, S as $getBindingIdentifiers, cd as runtimeValue, L as $isSuper, e as $isReturnStatement, z as $isThisExpression, U as $isObjectProperty, o as $stringLiteral, ce as $file, cf as $program, ap as $expressionStatement, aQ as $isObjectPattern, ag as $isPrivateName, bc as $isStatement, cg as $isArrayPattern, a3 as $isForXStatement, bg as $isCatchClause, au as $isClassDeclaration, a5 as $isThrowStatement, at as $isContinueStatement, F as traverseWhere, Q as $isWithStatement, ch as walkUp, bk as Env, ba as Interp, ci as orderText, cj as guessByShape, ck as publishedNames, a9 as walk$1, Z as $isNewExpression, b9 as $isClassMethod, b8 as $isClassProperty, cl as $isClassExpression, cm as unpackSpans, cn as freeGlobalReads, co as listEvalDecoderCalls, cp as structuralNamesAt, cq as resolvePauseBindings, cr as pausedFunctionRange, cs as indexInBatch, ct as captureAt, cu as BatchWriter, cv as batchSize, cw as literalAt, cx as standardVectorMatch, cy as packSpans, cz as aliasPairsExpression, cA as informative, cB as globalValuesExpression, cC as parseGlobalValues, cD as VM_KIND_TEXT, cE as $isReferenced, cF as traverseLight, cG as fnName$3, cH as lightPathsTo, cI as NeedScope, X as $isAwaitExpression, O as detectCryptoConstants, cJ as LightPath, cK as boundInside, cL as stringStarts, cM as $isArgumentPlaceholder, cN as $isLVal, aV as $isForInStatement, cO as $isForOfStatement, cP as $thisExpression, cQ as $isClassPrivateMethod, be as $isImportDeclaration, bf as $isExportDeclaration, cR as $isExportSpecifier, ah as $isClass, aY as $isTSAsExpression, b6 as $isNodesEquivalent, b2 as $isRegExpLiteral, a7 as $isForStatement, cS as extractWireFields, cT as $isClassPrivateProperty, cU as vmReturnChain, bt as detectInterpreters, bC as hashCandidates, cV as aesBoxes, cW as packChanges, cX as changeCount, cY as unpackChanges, cZ as planSemanticNames, c_ as observedConstantFields, c$ as changeAt, d0 as highlightLines, d1 as HIGHLIGHT_MAX_LINES, d2 as highlightLinesFrom, d3 as unpackState, d4 as HIGHLIGHT_START, d5 as packState, d6 as spanCount, d7 as countRule, d8 as plainJson$1, d9 as dryRunScript, da as requestLabel, db as matchPauseValues, bK as aliasPairKey, dc as recordFieldObservations, bv as fieldValueText, dd as __vitePreload, bx as findingNote, I as isAltered } from "./chunks/observed-fields-DzK7Qoph.js";
+import { bP as lineStarts, bN as paneFacts, bQ as CODE_CHUNK_ROWS, bR as rowsHeight, bS as scriptTree, d as $isFunctionDeclaration, P as $traverseFast, b as $isArrayExpression, $ as $isVariableDeclaration, a as $isIdentifier, f as $isExpressionStatement, V as $isSequenceExpression, c as $isStringLiteral, i as $isNumericLiteral, ad as $isBooleanLiteral, ae as $isNullLiteral, j as $isUnaryExpression, a0 as $isParenthesizedExpression, g as $isCallExpression, h as $isFunctionExpression, a4 as $isArrowFunctionExpression, as as $isLoop, u as $isMemberExpression, B as traverse$2, D as $isBlockStatement, W as $isAssignmentExpression, G as $isFunction, K as $isImport, bT as globalIdiomRefs, bU as arrayTables, aL as arrayTableReads, bV as tableElementText, bW as rotatedTable, y as $isLogicalExpression, R as parseCode, bX as GLOBAL_IDIOM_NAMES, aS as $isAssignmentPattern, aJ as $isRestElement, bc as $isStatement, t as $isObjectExpression, U as $isObjectProperty, p as $isSpreadElement, a6 as $isIfStatement, Y as $isConditionalExpression, Z as $isNewExpression, a2 as $isVariableDeclarator, ah as $isClass, aO as $isTaggedTemplateExpression, X as $isAwaitExpression, aU as $isYieldExpression, J as $isOptionalCallExpression, z as $isThisExpression, x as $isBinaryExpression, bY as $isLabeledStatement, al as $isBreakStatement, S as $getBindingIdentifiers, bM as $variableDeclarator, bL as $variableDeclaration, bZ as $objectExpression, w as $identifier, ap as $expressionStatement, b_ as $assignmentExpression, H as $isExpression, aG as $isObjectMethod, b$ as $functionExpression, aH as $isValidIdentifier, E as generate, c0 as libExports, aF as $isLiteral, T as $isOptionalMemberExpression, _ as _traverse$1, c1 as manualKey, ax as getScriptAst, c2 as findFunctionPathsByEntry, c3 as resolveFunctionName, ay as findCallPathsAt, c4 as resolveCalleeIdentity, c5 as argsCallee, c6 as resolveWrappedCall, c7 as hasConstMemberArgs, c8 as callArgValues, A as $VISITOR_KEYS, c9 as wrapperInnerCallOf, ca as lineStartOffsets, cb as isSelfReplacementOf, cc as cacheShapeRecipe, cd as applyPrivateCache, ce as analyzeFunctionFeatures, an as $isSwitchStatement, ao as $isUpdateExpression, af as $isBigIntLiteral, M as $isTemplateLiteral, cf as runtimeValue, L as $isSuper, e as $isReturnStatement, o as $stringLiteral, cg as $file, ch as $program, aQ as $isObjectPattern, ag as $isPrivateName, ci as $isArrayPattern, a3 as $isForXStatement, bg as $isCatchClause, au as $isClassDeclaration, a5 as $isThrowStatement, at as $isContinueStatement, F as traverseWhere, Q as $isWithStatement, cj as walkUp, bk as Env, ba as Interp, ck as orderText, cl as guessByShape, cm as publishedNames, a9 as walk$1, b9 as $isClassMethod, b8 as $isClassProperty, cn as $isClassExpression, co as unpackSpans, cp as freeGlobalReads, cq as listEvalDecoderCalls, cr as structuralNamesAt, cs as resolvePauseBindings, ct as pausedFunctionRange, cu as indexInBatch, cv as captureAt, cw as BatchWriter, cx as batchSize, cy as literalAt, cz as standardVectorMatch, cA as packSpans, cB as aliasPairsExpression, cC as informative, cD as globalValuesExpression, cE as parseGlobalValues, cF as VM_KIND_TEXT, s as $unaryExpression, n as $numericLiteral, cG as $isReferenced, cH as traverseLight, cI as fnName$3, cJ as lightPathsTo, cK as NeedScope, O as detectCryptoConstants, cL as LightPath, cM as boundInside, cN as stringStarts, cO as $isArgumentPlaceholder, cP as $isLVal, aV as $isForInStatement, cQ as $isForOfStatement, cR as $thisExpression, cS as $isClassPrivateMethod, be as $isImportDeclaration, bf as $isExportDeclaration, cT as $isExportSpecifier, aY as $isTSAsExpression, b6 as $isNodesEquivalent, b2 as $isRegExpLiteral, a7 as $isForStatement, cU as extractWireFields, cV as $isClassPrivateProperty, cW as vmReturnChain, bt as detectInterpreters, bC as hashCandidates, cX as aesBoxes, cY as packChanges, cZ as changeCount, c_ as unpackChanges, c$ as planSemanticNames, d0 as observedConstantFields, d1 as changeAt, d2 as highlightLines, d3 as HIGHLIGHT_MAX_LINES, d4 as highlightLinesFrom, d5 as unpackState, d6 as HIGHLIGHT_START, d7 as packState, d8 as spanCount, d9 as countRule, da as plainJson$1, db as dryRunScript, dc as requestLabel, dd as matchPauseValues, bK as aliasPairKey, de as recordFieldObservations, bv as fieldValueText, df as __vitePreload, bx as findingNote, I as isAltered } from "./chunks/observed-fields-BUH2hgWY.js";
 import { a as utf8Text, h as hexBytes, b as base64Bytes, j as hexOf$1, n as sha1, s as sha256, o as base64Of$2, p as base64Canonical, u as utf8Bytes$3, D as DIGESTS$1, S as SWAPPABLE, q as initOf, M as MD5_SHIFTS, t as swappedDigest, v as hmac, w as sm3, f as concatBytes, K as KEY_SIZES$1, x as isSbox, l as aesSbox, d as decryptMode, k as unpad, y as utf16leBytes, c as blockCipher, A as encryptMode, B as addPad, C as SM4_FK, E as SM4_SBOX, F as DES_TABLES, G as isMd5Shifts, e as evpBytesToKey, g as aesGcmDecrypt, r as rc4 } from "./chunks/__vite-browser-external-M86nX74u.js";
 import { Y as msTimestampNear, Z as isBinaryString, R as nativeName, Q as callersOf, K as readerExpression, _ as dispatchExpression, $ as rangeCondition, a0 as scanModule, a1 as readModule, a2 as R, a3 as skipBlockType, a4 as decodeOnly, a5 as knownBinaryFormat, a6 as latin1Bytes$1, a7 as binaryFacts, a8 as reachedImports, a9 as heldPulled, aa as searchCipher, ab as keyMaterial, ac as cipherName, b as wasmFrameUrl, q as targetNo, ad as responseIsJson, ae as copyHeaders, H as FN_SOURCE_MAX, af as bytesArgCode, ag as bytesString, ah as describeHit, x as noHash, ai as plainId, aj as wasmStringTokens, ak as MessageStore, al as messageShape, am as messageParts, an as cipherStart, ao as expiryText, ap as valueLifecycle, aq as sharedBlock, ar as neverChanged, as as dataHasText, at as wasmCallGraph, N as NO_RESULT, au as hexOfBytes, A as base64ToBytes, av as socketPython, aw as pythonCode, ax as fetchCode, ay as rmScriptSrcs, az as htmlTags, aA as secretHeaders, aB as pickSamples, aC as notWhole, aD as defaultPath, aE as setCookieAttrs, aF as isDeletion, z as parseSetCookie, aG as SAMPLE_MAX, v as observedRequest, aH as msTimestampParam, aI as utf8Text$1, u as sampleOf, aJ as sourcesFromPage, aK as encodingFacts, l as longText, s as sameLong, aL as PAGE_SECRETS_FN, aM as utf8TextOf, aN as legacyTextOf, aO as hexDump, V as exportedFunctions, aP as functionExpr, aQ as evalExpr, aR as exprText$1, aS as functionJs, aT as messagePreview, t as tagOf } from "./chunks/wasm-code-zs9332-0.js";
 import { i as STAGE2_WINDOW_MS, g as STAGE2_CAP_COUNT, d as STAGE2_CAP_BYTES, h as PAGE_CAP_COUNT, P as PAGE_CAP_BYTES, R as ROUND_FILE, s as scriptFileName, f as STAGE2_MAX_SCRIPTS, a as STAGE2_MAX_BYTES, O as ONE_PAGE } from "./chunks/round-target-BSHv1wsf.js";
@@ -1803,13 +1803,13 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
     let call = expr;
     while (call.isUnaryExpression() || call.isParenthesizedExpression()) call = call.isUnaryExpression() ? call.get("argument") : call.get("expression");
     if (!call.isCallExpression()) return false;
-    const table = rotatedTable(call);
-    if (!table || table.scope !== programPath.scope || !closureNames.has(table.identifier.name)) return false;
+    const table2 = rotatedTable(call);
+    if (!table2 || table2.scope !== programPath.scope || !closureNames.has(table2.identifier.name)) return false;
     if (r.evalOrWith) return { ok: false, code: "eval-or-with", message: "旋转字符串数组的代码里有 eval 或 with" };
     for (const g2 of r.globals) if (r.bound.has(g2) || !SANDBOX_SAFE_GLOBALS.has(g2)) {
       return { ok: false, code: "unsafe-global", message: `旋转字符串数组的代码引用了页面环境：${g2}` };
     }
-    const add = rotationSiblings(table.identifier.name, r, closureNames, body, owner, refsAt);
+    const add = rotationSiblings(table2.identifier.name, r, closureNames, body, owner, refsAt);
     if (!(add instanceof Set)) return add;
     for (const i of add) included.add(i);
     return true;
@@ -1818,12 +1818,36 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
   const first = Math.min(...closure);
   const lastDecl = Math.max(...closure);
   let rotationsOnly = false;
+  const touchesTable = (i) => {
+    const seen2 = /* @__PURE__ */ new Set([i]), todo = [];
+    const follow = (r) => r.evalOrWith || [...r.top].some((n) => {
+      const j = owner.get(n);
+      if (j !== void 0 && !seen2.has(j)) {
+        seen2.add(j);
+        todo.push(j);
+      }
+      return closureNames.has(n);
+    });
+    for (const d of body[i].get("declarations")) {
+      const init2 = d.node.init;
+      if (!init2 || $isIdentifier(init2) || $isFunctionExpression(init2) || $isArrowFunctionExpression(init2)) continue;
+      if (follow(refsOf(d, programPath.scope))) return true;
+    }
+    for (const j of todo) if (follow(refsAt(j))) return true;
+    return false;
+  };
   for (let i = 0; i < body.length; i++) {
     if (included.has(i)) continue;
     const st = body[i];
+    if (st.isEmptyStatement()) continue;
+    if (i > lastDecl && st.isVariableDeclaration() && st.node.declarations.every((d) => $isIdentifier(d.init) && closureNames.has(d.init.name))) continue;
     if (!st.isExpressionStatement()) {
       if (i <= lastDecl) continue;
       if (st.isFunctionDeclaration()) {
+        rotationsOnly = true;
+        continue;
+      }
+      if (st.isVariableDeclaration() && !touchesTable(i)) {
         rotationsOnly = true;
         continue;
       }
@@ -1852,6 +1876,19 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
       if (i >= first && count < items.length) break;
     } else if (i > lastDecl) break;
   }
+  const stateExpr = arrayStateExpr(body, closure), table = new Set(stateExpr ? [stateExpr.replace(/\(\)$/, "")] : []);
+  const turns = (s, c) => {
+    let hit = false;
+    s.traverse({ CallExpression(p) {
+      if (p.node === c) {
+        const b = rotatedTable(p);
+        hit = !!b && b.scope === programPath.scope && closureNames.has(b.identifier.name);
+        p.stop();
+      }
+    } });
+    return hit;
+  };
+  const missed = body.find((s, i) => !included.has(i) && s.isExpressionStatement() && callsIn(s.node.expression).some((c) => (rotationLike(c, table) || rotationLike(c, closureNames) && turns(s, c)) && !partial.some((x) => c.start >= x.start && c.end <= x.end)));
   const order = [...included].sort((a, b) => a - b);
   const statements = [
     ...order.map((i) => ({ start: body[i].node.start, end: body[i].node.end, kind: body[i].node.type, names: declaredNames(body[i].node) })),
@@ -1861,7 +1898,10 @@ function planFromContainer(source, rootName, programPath0, body, owner, rootIdx,
   const module = programPath0.node.sourceType === "module";
   const strict = container.strict;
   const scopeAnchors = module ? scopeAnchorsOf(programPath0.get("body"), programPath0.scope) : [];
-  return { ok: true, rootName, statements, program: instrumentLoops(text2), stateExpr: arrayStateExpr(body, closure), strict, module, ...scopeAnchors.length ? { scopeAnchors } : {} };
+  return { ok: true, rootName, statements, program: instrumentLoops(text2), stateExpr, strict, module, ...scopeAnchors.length ? { scopeAnchors } : {}, ...missed ? { missedRotation: missed.node.loc?.start.line ?? 0 } : {} };
+}
+function callsIn(e) {
+  return $isCallExpression(e) ? [e] : $isSequenceExpression(e) ? e.expressions.flatMap(callsIn) : $isLogicalExpression(e) ? [...callsIn(e.left), ...callsIn(e.right)] : $isUnaryExpression(e) ? callsIn(e.argument) : $isParenthesizedExpression(e) ? callsIn(e.expression) : [];
 }
 function tableInputs(source, programPath0, ranges, params) {
   let tables2;
@@ -2206,6 +2246,329 @@ function neverRuns(p) {
   if ($isIfStatement(up) || $isConditionalExpression(up)) return p.key !== "test" && fixedTest(up.test) === (p.key === "alternate");
   return $isLogicalExpression(up) && p.key === "right" && up.operator !== "??" && fixedTest(up.left) === (up.operator === "||");
 }
+function propKey(p) {
+  if (p.computed) return $isStringLiteral(p.key) ? p.key.value : null;
+  if ($isIdentifier(p.key)) return p.key.name;
+  if ($isStringLiteral(p.key)) return p.key.value;
+  if ($isNumericLiteral(p.key)) return String(p.key.value);
+  return null;
+}
+const memberName$3 = (m) => !m.computed && $isIdentifier(m.property) ? m.property.name : m.computed && $isStringLiteral(m.property) ? m.property.value : null;
+function staticMember(ref) {
+  const m = ref.parentPath;
+  return m && m.isMemberExpression() && m.node.object === ref.node ? memberName$3(m.node) : null;
+}
+function loopHead(decl) {
+  const st = decl.parentPath, loop = st?.parentPath;
+  return !!loop && (loop.node.type === "ForInStatement" || loop.node.type === "ForOfStatement" || loop.node.type === "ForStatement" && loop.node.init === st.node);
+}
+const EACH = /^(?:forEach|map|filter|some|every|reduce|reduceRight|find|findIndex|flatMap|sort|replace|replaceAll|from|each)$/;
+function atOnce(f) {
+  if (!(f.isFunctionExpression() || f.isArrowFunctionExpression()) || f.node.async || f.node.generator) return false;
+  const p = f.parentPath;
+  if (p?.isCallExpression() && f.listKey === "arguments") return $isMemberExpression(p.node.callee) && EACH.test(memberName$3(p.node.callee) ?? "");
+  if (p?.isCallExpression() || p?.isNewExpression()) return f.key === "callee";
+  return !!p?.isMemberExpression() && p.key === "callee" && p.parentPath.isCallExpression() && /^(?:call|apply)$/.test(staticMember(f) ?? "");
+}
+function atLoad(ref, root) {
+  for (let q2 = ref; q2; q2 = q2.parentPath) {
+    if (q2.isFunction() && !atOnce(q2)) return false;
+    if (q2 === root) break;
+  }
+  return true;
+}
+const is = (p, ...types) => !!p && types.includes(p.node.type);
+const byStart = (a, b) => (a.node.start ?? 0) - (b.node.start ?? 0);
+function freshIn(b, root) {
+  const has2 = (p) => inside$1(p.node, root.node), gives = (p) => !p.isVariableDeclarator() || !!p.node.init || loopHead(p);
+  const first = [b.path, ...b.constantViolations].filter((p) => has2(p) && gives(p)).sort(byStart)[0];
+  if (!first) return false;
+  const loop = first.isForXStatement() ? first : first.isVariableDeclarator() && !first.node.init ? first.parentPath.parentPath : null;
+  const from = loop ? loop.node.right : first.isVariableDeclarator() ? first.node.init : first.isAssignmentExpression({ operator: "=" }) && $isIdentifier(first.node.left) ? first.node.right : null;
+  if (!from || b.referencePaths.some((r) => has2(r) && (r.node.start ?? 0) < (from.end ?? 0))) return false;
+  for (let q2 = first; q2 !== root; q2 = q2.parentPath) {
+    const p = q2.parentPath;
+    if (!p) return false;
+    const key2 = q2.key, runs = is(p, "Program", "BlockStatement", "VariableDeclaration", "ExpressionStatement", "SequenceExpression", "UnaryExpression", "LabeledStatement", "ForInStatement", "ForOfStatement") || is(p, "AssignmentExpression") && key2 === "right" || is(p, "ForStatement") && (key2 === "init" || key2 === "body") || is(p, "WhileStatement", "DoWhileStatement") && key2 === "body" || is(p, "TryStatement") && key2 === "block" || $isFunction(p.node) && (p === root || atOnce(p)) || $isFunction(q2.node) && is(p, "CallExpression", "MemberExpression") || is(q2, "MemberExpression") && is(p, "CallExpression");
+    if (!runs) return false;
+  }
+  return true;
+}
+function stuck(p) {
+  let bad = false;
+  const own2 = (q2, arrow) => {
+    const f = q2.findParent((x) => x === p || $isFunction(x.node) && !(arrow && is(x, "ArrowFunctionExpression")));
+    return !f || f === p && !($isFunction(p.node) && !(arrow && is(p, "ArrowFunctionExpression")));
+  };
+  const no = (arrow) => (q2) => {
+    if (own2(q2, arrow)) {
+      bad = true;
+      q2.stop();
+    }
+  };
+  const jump = (q2) => {
+    const label = q2.node.label?.name, to = q2.findParent((x) => label ? $isLabeledStatement(x.node) && x.node.label.name === label : $isLoop(x.node) || $isBreakStatement(q2.node) && is(x, "SwitchStatement"));
+    if (!to || !inside$1(to.node, p.node)) {
+      bad = true;
+      q2.stop();
+    }
+  };
+  p.traverse({
+    ReturnStatement: no(false),
+    AwaitExpression: no(false),
+    YieldExpression: no(false),
+    ThisExpression: no(true),
+    Super: no(true),
+    MetaProperty: no(true),
+    BreakStatement: jump,
+    ContinueStatement: jump,
+    Identifier(q2) {
+      if (q2.node.name === "arguments" && q2.isReferencedIdentifier() && own2(q2, true)) {
+        bad = true;
+        q2.stop();
+      }
+    }
+  });
+  return bad;
+}
+function plainData$1(p) {
+  let ok = true;
+  $traverseFast(p.node, (x) => {
+    if ($isCallExpression(x) || $isNewExpression(x) || $isFunction(x) || $isClass(x) || $isTaggedTemplateExpression(x) || $isAwaitExpression(x) || $isYieldExpression(x) || $isOptionalCallExpression(x) || $isThisExpression(x)) ok = false;
+  });
+  const known2 = (q2) => {
+    const name = q2.node.name;
+    return !!q2.scope.getBinding(name) || EXPORT_BUILTINS.has(name);
+  };
+  if (ok && p.isIdentifier()) return known2(p);
+  if (ok) p.traverse({ ReferencedIdentifier(q2) {
+    if (!known2(q2)) {
+      ok = false;
+      q2.stop();
+    }
+  } });
+  return ok;
+}
+function functionOf(p) {
+  if (p.isFunction()) return p;
+  const b = p.isIdentifier() ? p.scope.getBinding(p.node.name) : null;
+  if (!b) return null;
+  if (b.path.isFunctionDeclaration()) return b.path;
+  const init2 = b.path.isVariableDeclarator() && !b.constantViolations.length ? b.path.get("init") : null;
+  return init2?.isFunction() ? init2 : null;
+}
+function isEmpty$1(n) {
+  if ($isArrayExpression(n)) return !n.elements.length;
+  if ($isObjectExpression(n)) return !n.properties.length;
+  if ($isCallExpression(n) && $isMemberExpression(n.callee) && $isIdentifier(n.callee.object, { name: "Object" })) return memberName$3(n.callee) === "create" && $isNullLiteral(n.arguments[0]);
+  return ($isNewExpression(n) || $isCallExpression(n)) && $isIdentifier(n.callee) && /^(?:Array|Object|Map|Set|WeakMap|WeakSet|\w+Array|ArrayBuffer)$/.test(n.callee.name) && n.arguments.every((a) => !$isArrayExpression(a) && !$isStringLiteral(a));
+}
+function aliasOf(e) {
+  for (let q2 = e; ; ) {
+    const p = q2.parentPath;
+    if (p?.isVariableDeclarator()) return q2.key === "init" && $isIdentifier(p.node.id) ? p.scope.getBinding(p.node.id.name) ?? null : null;
+    if (!p || !(is(p, "AssignmentExpression") && q2.key === "right" || is(p, "LogicalExpression") || is(p, "ConditionalExpression") && q2.key !== "test" || $isSequenceExpression(p.node) && q2.key === p.node.expressions.length - 1)) return null;
+    q2 = p;
+  }
+}
+function patternSet(m) {
+  let q2 = m;
+  for (let p = q2.parentPath; p && (is(p, "ArrayPattern", "ObjectPattern", "RestElement") || is(p, "AssignmentPattern") && q2.key === "left" || is(p, "ObjectProperty") && q2.key === "value" && is(p.parentPath, "ObjectPattern")); p = q2.parentPath) q2 = p;
+  return q2 !== m && q2.key === "left" && is(q2.parentPath, "AssignmentExpression", "ForInStatement", "ForOfStatement") ? q2.parentPath : null;
+}
+const MUTATORS = /* @__PURE__ */ new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin", "set", "add", "delete", "clear", "append"]);
+const READS = /* @__PURE__ */ new Set(["forEach", "map", "filter", "reduce", "reduceRight", "some", "every", "find", "findIndex", "indexOf", "lastIndexOf", "includes", "join", "slice", "concat", "keys", "values", "entries", "get", "has", "toString", "valueOf", "charAt", "charCodeAt", "split", "replace", "match", "test", "exec", "then", "catch", "finally", "hasOwnProperty", "call", "apply", "bind", "log", "warn", "error", "info", "debug"]);
+function segment(at, st) {
+  if (!is(st, "ExpressionStatement", "ReturnStatement", "VariableDeclaration")) return st;
+  for (let e = at; ; e = e.parentPath) {
+    const p = e.parentPath;
+    if (p === st || is(e, "VariableDeclarator")) return e;
+    if (!$isSequenceExpression(p.node)) continue;
+    let q2 = p;
+    while (is(q2.parentPath, "SequenceExpression", "UnaryExpression")) q2 = q2.parentPath;
+    if (q2.parentPath === st || is(q2.parentPath, "VariableDeclarator") && e.key !== p.node.expressions.length - 1) return e;
+  }
+}
+function plainly(at, st) {
+  for (let q2 = at.parentPath; q2 !== st; q2 = q2.parentPath) if (!is(q2, "SequenceExpression", "UnaryExpression", "AssignmentExpression")) return false;
+  return is(st, "ExpressionStatement", "ReturnStatement");
+}
+function nameOfFunction(f) {
+  const n = f.node, p = f.parent;
+  return n.id?.name ?? ($isIdentifier(n.key) ? n.key.name : $isVariableDeclarator(p) && $isIdentifier(p.id) ? p.id.name : $isObjectProperty(p) ? propKey(p) : $isAssignmentExpression(p) ? $isIdentifier(p.left) ? p.left.name : $isMemberExpression(p.left) ? memberName$3(p.left) : null : null) ?? "";
+}
+class LaterFinder {
+  /** target：要导出的函数 */
+  constructor(target) {
+    this.target = target;
+  }
+  done = /* @__PURE__ */ new Map();
+  /** 函数会不会改传给它的这个参数里的东西 */
+  params = /* @__PURE__ */ new Map();
+  /**
+   * 这个式子在哪一句里：往外走到要导出的函数所在的那几层，中间只隔着马上执行的函数。隔着别的函数的给那个函数（fn）；
+   * 走不到的死代码、要导出的函数自己里面的，给 null
+   */
+  place(e) {
+    for (let q2 = e; q2.parentPath; q2 = q2.parentPath) {
+      const p = q2.parentPath;
+      if (q2.node === this.target || neverRuns(q2)) return null;
+      if ($isFunction(q2.node) && !atOnce(q2)) return { fn: q2 };
+      if ($isStatement(q2.node) && (is(p, "Program") || is(p, "BlockStatement", "SwitchCase") && inside$1(this.target, p.node))) return is(q2, "ClassDeclaration", "ExportNamedDeclaration", "ExportDefaultDeclaration") ? null : { st: q2 };
+    }
+    return null;
+  }
+  /** 会被改写的变量：改它的每一段。有一处说不准执行没执行的给 null */
+  writes(b) {
+    const out = [];
+    for (const v of loopHead(b.path) ? [b.path, ...b.constantViolations] : b.constantViolations) {
+      if (v.isVariableDeclarator() && !v.node.init && !loopHead(v)) continue;
+      if (inside$1(v.node, this.target)) return null;
+      const w = this.place(v);
+      if (!w) continue;
+      if ("fn" in w) return null;
+      const s = segment(v, w.st);
+      if (inside$1(this.target, s.node)) return null;
+      if (!out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+  /** b 声明以后改它的各处 */
+  of(b) {
+    const old = this.done.get(b);
+    if (old) return old;
+    const res = { list: [], unsure: [] }, by = /* @__PURE__ */ new Map();
+    this.done.set(b, res);
+    const all2 = this.changes(b, b.identifier.name, null, /* @__PURE__ */ new Set()), init2 = b.path.isVariableDeclarator() ? b.path.node.init : null;
+    const empty = new Set(all2.filter((c) => c.to && isEmpty$1(c.to.node)).flatMap((c) => c.keys)), blank = isEmpty$1(init2);
+    if ($isObjectExpression(init2)) {
+      for (const p of init2.properties) if ($isObjectProperty(p) && isEmpty$1(p.value)) empty.add(propKey(p) ?? "");
+    }
+    for (const c of all2) {
+      const w = this.place(c.at);
+      if (!w) continue;
+      const line = c.at.node.loc?.start.line ?? 0, bare2 = !c.keys.length;
+      if ("fn" in w) {
+        if (!c.call) res.unsure.push({ keys: new Set(c.keys), bare: bare2, what: c.what, line, at: c.at, who: nameOfFunction(w.fn) });
+        continue;
+      }
+      const seg = segment(c.at, w.st), set2 = (!!c.to || !!c.turn || !!c.step) && plainly(c.at, w.st), gives = !!c.to && !!functionOf(c.to);
+      if (c.call && (seg !== c.at || !w.st.isExpressionStatement())) continue;
+      const path = set2 ? c.at : seg, kind = set2 ? "set" : seg.isVariableDeclarator() ? "decl" : "part";
+      let x = by.get(path.node);
+      if (!x) {
+        x = { kind, keys: /* @__PURE__ */ new Set(), bare: false, always: false, need: false, fn: true, path, what: c.what, line };
+        by.set(path.node, x);
+        res.list.push(x);
+      }
+      const proto = c.to && c.keys[0] === "prototype", subs = proto && $isObjectExpression(c.to.node) ? c.to.node.properties.map((p) => $isSpreadElement(p) ? null : propKey(p)) : null;
+      for (const k of subs ?? c.keys) if (k !== null) x.keys.add(k);
+      if (!gives) x.fn = false;
+      if (kind === "part") {
+        if (bare2) x.bare = true;
+        if (gives || c.open && !c.call && (bare2 ? blank : c.keys.some((k) => empty.has(k)))) x.need = true;
+      } else if (c.turn || bare2 || c.to && plainData$1(c.to) || c.step && plainData$1(c.at) || subs?.includes(null) || proto && !subs) x.always = true;
+    }
+    return res;
+  }
+  /** what、base：b 是别人的别名时，那个人的写法（C.lib）、最里面那一层的名字 */
+  changes(b, what, base, seen2) {
+    const out = [];
+    if (seen2.has(b)) return out;
+    seen2.add(b);
+    const follow = (d, w, k) => {
+      if (d && !d.constantViolations.length) for (const c of this.changes(d, w, k, seen2)) out.push(c);
+    };
+    for (const ref of b.referencePaths) {
+      let m = ref, key2 = base, open2 = false, name = what, own2 = { key: key2, name };
+      while (m.parentPath?.isMemberExpression() && m.parentPath.node.object === m.node) {
+        const k = staticMember(m);
+        own2 = { key: key2, name };
+        if (k === null) open2 = true;
+        else {
+          key2 = k;
+          open2 = false;
+          name += "." + k;
+        }
+        m = m.parentPath;
+      }
+      const p = m.parentPath, keys = key2 === null ? [] : [key2];
+      if (!p) continue;
+      if (p.isCallExpression() && m.listKey === "arguments") {
+        this.passed(p, m, ref, b, { keys, name, key: key2 }, out, follow);
+        continue;
+      }
+      if (m !== ref) {
+        if (p.isAssignmentExpression() && m.key === "left") {
+          out.push({ at: p, keys, open: open2, what: name, to: p.get("right") });
+          follow(aliasOf(p), name, key2);
+          continue;
+        }
+        if (is(p, "UpdateExpression") || $isUnaryExpression(p.node, { operator: "delete" }) || is(p, "ForInStatement", "ForOfStatement") && m.key === "left") {
+          out.push({ at: p, keys, open: open2, what: name, step: true });
+          continue;
+        }
+        const set2 = patternSet(m);
+        if (set2) {
+          out.push({ at: set2, keys, open: open2, what: name });
+          continue;
+        }
+        if (p.isCallExpression() && m.key === "callee") {
+          const how = memberName$3(m.node), on = own2.key === null ? [] : [own2.key];
+          if (how && MUTATORS.has(how)) out.push({ at: p, keys: on, open: true, what: own2.name });
+          else if (how && !READS.has(how)) out.push({ at: p, keys: on, open: true, what: name + "()", call: true });
+          continue;
+        }
+      }
+      follow(aliasOf(m), name, key2);
+    }
+    return out;
+  }
+  /** 传给别的函数的：Object.assign(C, …)、[].push.apply(L, …)、(function (o) { o.k = 1; })(C)、extend(C, {…}) */
+  passed(p, m, ref, b, x, out, follow) {
+    const c = p.node.callee, i = m.key;
+    if ($isMemberExpression(c)) {
+      const how = memberName$3(c) ?? "", on = $isIdentifier(c.object) ? c.object.name : "";
+      if (i !== 0) return;
+      if (on === "Object" && /^(?:assign|defineProperty|defineProperties|setPrototypeOf)$/.test(how) || on === "Reflect" && /^(?:set|defineProperty|deleteProperty|setPrototypeOf)$/.test(how)) {
+        const a = p.node.arguments.slice(1), lists = a.map((v) => how === "assign" || how === "defineProperties" ? $isObjectExpression(v) ? v.properties.map((q2) => $isSpreadElement(q2) ? null : propKey(q2)) : [null] : v === a[0] ? [$isStringLiteral(v) ? v.value : null] : []);
+        const named = lists.flat(), sure = named.length > 0 && how !== "setPrototypeOf" && !named.includes(null);
+        out.push({ at: p, keys: sure ? named : x.keys, open: true, what: x.name });
+      } else if (/^(?:call|apply)$/.test(how) && $isMemberExpression(c.object) && MUTATORS.has(memberName$3(c.object) ?? "")) out.push({ at: p, keys: x.keys, open: true, what: x.name });
+      return;
+    }
+    if (m === ref && rotatedTable(p) === b) {
+      out.push({ at: p, keys: [], open: true, what: x.name, turn: true });
+      return;
+    }
+    const callee = p.get("callee"), f = functionOf(callee), id = f?.node.params[i], param = f && $isIdentifier(id) ? f.scope.getBinding(id.name) : null;
+    if (!param || !f) return;
+    if (callee.isFunction()) {
+      follow(param, x.name, x.key);
+      return;
+    }
+    if (param.constantViolations.length) return;
+    let r = this.params.get(param);
+    if (r === void 0) {
+      this.params.set(param, null);
+      const l = this.changes(param, "", null, /* @__PURE__ */ new Set()).filter((q2) => !q2.call);
+      r = l.length ? { keys: [...new Set(l.flatMap((q2) => q2.keys))], open: l.some((q2) => !q2.keys.length) } : null;
+      this.params.set(param, r);
+    }
+    if (r) out.push({ at: p, keys: r.open || !r.keys.length ? x.keys : r.keys, open: true, what: x.name });
+  }
+}
+function listed$1(ref) {
+  const p = ref.parentPath;
+  if (is(p, "SpreadElement") || is(p, "ForInStatement", "ForOfStatement") && ref.key === "right") return "all";
+  if (!p?.isCallExpression() || ref.listKey !== "arguments" || !$isMemberExpression(p.node.callee) || !$isIdentifier(p.node.callee.object)) return null;
+  const on = p.node.callee.object.name, how = memberName$3(p.node.callee) ?? "";
+  return on === "JSON" && how === "stringify" ? "data" : (on === "Object" || on === "Reflect") && /^(?:keys|values|entries|ownKeys|getOwnPropertyNames|assign)$/.test(how) ? "all" : null;
+}
+function leftLines(left, most = 5) {
+  if (!left?.length) return [];
+  return [...left.slice(0, most).map((x) => "第 " + x.line + " 行改了 " + x.what + "：" + x.why), ...left.length > most ? ["另外还有 " + (left.length - most) + " 处"] : []];
+}
 function ownThis(fn) {
   const out = [];
   fn.traverse({
@@ -2220,20 +2583,6 @@ function ownThis(fn) {
     }
   });
   return out;
-}
-function propKey(p) {
-  if (p.computed) return $isStringLiteral(p.key) ? p.key.value : null;
-  if ($isIdentifier(p.key)) return p.key.name;
-  if ($isStringLiteral(p.key)) return p.key.value;
-  if ($isNumericLiteral(p.key)) return String(p.key.value);
-  return null;
-}
-function staticMember(ref) {
-  const m = ref.parentPath;
-  if (!m || !m.isMemberExpression() || m.node.object !== ref.node) return null;
-  if (!m.node.computed && $isIdentifier(m.node.property)) return m.node.property.name;
-  if (m.node.computed && $isStringLiteral(m.node.property)) return m.node.property.value;
-  return null;
 }
 function findTarget(ast, at, as) {
   const hits2 = [];
@@ -2280,6 +2629,18 @@ function isStrictAt(p, ast) {
   return !!p.findParent((q2) => q2.isFunction() && $isBlockStatement(q2.node.body) && (q2.node.body.directives ?? []).some((d) => d.value.value === "use strict"));
 }
 const MAX_PIECES = 400;
+const PART_PIECES = 60, SOFT_PIECES = 250;
+const PART_CHARS = 3e4;
+const TIMERS$1 = /* @__PURE__ */ new Set(["setTimeout", "setInterval", "queueMicrotask"]);
+function orderOf(p) {
+  const out = [p.node.start ?? 0];
+  for (let q2 = p.parentPath; q2; q2 = q2.parentPath) if (q2.isFunction()) out.unshift(atOnce(q2) ? q2.node.start ?? 0 : Infinity);
+  return out;
+}
+function laterFirst(a, b) {
+  for (let i = 0; i < a.length && i < b.length; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
+  return a.length - b.length;
+}
 function planFunctionExport(code2, at, as) {
   let ast;
   try {
@@ -2296,8 +2657,27 @@ function planFunctionExport(code2, at, as) {
   const externals = /* @__PURE__ */ new Map();
   const queue = [];
   const objectOf = /* @__PURE__ */ new Map();
+  const said = /* @__PURE__ */ new Set();
+  let waiting2 = [];
+  const finder = new LaterFinder(fn.node), later = (b) => finder.of(b).list;
+  const whole = /* @__PURE__ */ new Map();
+  const wanted = (b, x) => x.bare || [...x.keys].some((k) => said.has(k)) || "always" in x && x.always || whole.get(b) === "all" || whole.get(b) === "data" && !("fn" in x && x.fn);
+  const changing = [];
+  const loose = /* @__PURE__ */ new Set();
+  const left = [];
+  let trial = null;
+  const fail = (why) => {
+    if (trial && !trial.why) trial.why = why;
+  };
+  let root = fn;
   const addExternal = (key2, name, kind, declStart, ref) => {
     let ex = externals.get(key2);
+    if (!ex && trial) {
+      if (kind === "global") {
+        if (!trial.need) fail("要用到页面的 " + name);
+      } else if (key2.constantViolations.length || loopHead(key2.path)) fail("要用到会变的变量 " + name);
+      else if (!trial.need) fail("要用到外面传进来的 " + name);
+    }
     if (!ex) {
       ex = { name, kind, declStart, uses: [] };
       externals.set(key2, ex);
@@ -2324,6 +2704,10 @@ function planFunctionExport(code2, at, as) {
     }
     if (o.whole || o.keys.has(key2)) return;
     const idx = props.findIndex((p) => !$isSpreadElement(p) && propKey(p) === key2);
+    if (idx < 0 && later(o.binding).some((x) => x.keys.has(key2))) {
+      o.keys.add(key2);
+      return;
+    }
     if (idx < 0) {
       addObjectKey(o, null);
       return;
@@ -2332,8 +2716,13 @@ function planFunctionExport(code2, at, as) {
     queue.push(o.path.get("init").get("properties")[idx]);
   };
   const useBinding = (b, ref) => {
+    const bp = b.path, had = pieces2.has(bp.node);
+    takeBinding(b, ref);
+    if (!had && pieces2.has(bp.node)) for (const x of later(b)) waiting2.push({ b, x });
+  };
+  const takeBinding = (b, ref) => {
     const bp = b.path;
-    if (pieces2.has(bp.node)) {
+    if (pieces2.has(bp.node) && !loose.has(b)) {
       const o = objectOf.get(b);
       if (o) addObjectKey(o, staticMember(ref));
       return;
@@ -2349,8 +2738,7 @@ function planFunctionExport(code2, at, as) {
       return;
     }
     const decl = bp.isVariableDeclarator() ? bp : null;
-    const loopHead = decl && decl.parentPath?.parentPath && (decl.parentPath.parentPath.isForInStatement() || decl.parentPath.parentPath.isForOfStatement() || decl.parentPath.parentPath.isForStatement() && decl.parentPath.parentPath.node.init === decl.parentPath.node);
-    if (decl && $isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead) {
+    if (decl && $isIdentifier(decl.node.id) && decl.node.init && b.constantViolations.length === 0 && !loopHead(decl)) {
       if ($isObjectExpression(decl.node.init)) {
         const o = { kind: "object", binding: b, path: decl, keys: /* @__PURE__ */ new Set(), whole: false };
         pieces2.set(bp.node, o);
@@ -2358,39 +2746,107 @@ function planFunctionExport(code2, at, as) {
         addObjectKey(o, staticMember(ref));
         return;
       }
-      const init2 = decl.get("init");
-      const value2 = init2.isSequenceExpression() ? init2.get("expressions").slice(-1)[0] : init2;
+      const value2 = valueOf2(decl);
       pieces2.set(bp.node, { kind: "var", binding: b, path: decl, value: value2 });
       queue.push(value2);
       return;
     }
+    if (decl && $isIdentifier(decl.node.id) && (b.constantViolations.length || loopHead(decl)) && atLoad(ref, root)) {
+      takeChanging(b, decl, ref);
+      return;
+    }
     addExternal(b, b.identifier.name, "closure", b.identifier.start ?? -1, ref);
   };
-  const scan = (root) => {
+  const valueOf2 = (d) => {
+    const init2 = d.get("init");
+    return init2.isSequenceExpression() ? init2.get("expressions").slice(-1)[0] : init2;
+  };
+  const addPart = (b, path) => {
+    if (pieces2.has(path.node)) return;
+    if (inside$1(fn.node, path.node)) {
+      fail("和要导出的函数写在同一句里");
+      return;
+    }
+    if ((path.node.end ?? 0) - (path.node.start ?? 0) > PART_CHARS) {
+      fail("那一段太长");
+      return;
+    }
+    if (stuck(path)) {
+      fail("离不开它外面的那个函数");
+      return;
+    }
+    pieces2.set(path.node, { kind: "then", binding: b, path });
+    queue.push(path.isVariableDeclarator() && path.node.init ? path.get("init") : path);
+  };
+  const takeChanging = (b, d, ref) => {
+    if (freshIn(b, root)) {
+      if (!pieces2.has(d.node) && !externals.has(b)) {
+        pieces2.set(d.node, { kind: "bare", binding: b, path: d });
+        loose.add(b);
+      }
+      return;
+    }
+    if (trial) addChanging(b, d);
+    else if (externals.has(b)) addExternal(b, b.identifier.name, "closure", b.identifier.start ?? -1, ref);
+    else changing.push({ b, ref });
+  };
+  const addChanging = (b, d) => {
+    const all2 = finder.writes(b);
+    if (!all2) {
+      fail("要用到会变的变量 " + b.identifier.name);
+      return;
+    }
+    loose.delete(b);
+    externals.delete(b);
+    if (d.node.init && !loopHead(d)) {
+      const value2 = valueOf2(d);
+      pieces2.set(d.node, { kind: "var", binding: b, path: d, value: value2 });
+      queue.push(value2);
+    } else pieces2.set(d.node, { kind: "bare", binding: b, path: d });
+    for (const p of all2) addPart(b, p);
+    for (const x of later(b)) waiting2.push({ b, x });
+  };
+  const scan = (r) => {
+    root = r;
     const visit = (p, name) => {
       if (name === "arguments" && p.getFunctionParent() && !p.getFunctionParent().isArrowFunctionExpression()) return;
       if (name === "undefined" && !p.scope.getBinding(name)) return;
       const b = p.scope.getBinding(name);
       if (!b) {
-        if (EXPORT_BUILTINS.has(name)) return;
+        if (EXPORT_BUILTINS.has(name)) {
+          if (TIMERS$1.has(name)) fail("里面用了定时器");
+          return;
+        }
         if (name === found.name && form === "assignment") return;
         addExternal(name, name, "global", -1, p);
         return;
       }
       if (inside$1(b.path.node, root.node) || b.path.node === root.node) return;
       if (b === targetBinding || b.path.node === fn.node || b.path.isVariableDeclarator() && b.path.node.init === fn.node) return;
+      const how = listed$1(p);
+      if (how && whole.get(b) !== "all") whole.set(b, how);
       useBinding(b, p);
     };
     if (root.isIdentifier()) {
       visit(root, root.node.name);
       return;
     }
+    if (root.isMemberExpression() && !root.node.computed && $isIdentifier(root.node.property)) said.add(root.node.property.name);
     root.traverse({
       enter(p) {
         if (neverRuns(p)) p.skip();
       },
       ReferencedIdentifier(p) {
         if (p.isIdentifier()) visit(p, p.node.name);
+      },
+      MemberExpression(p) {
+        if (!p.node.computed && $isIdentifier(p.node.property)) said.add(p.node.property.name);
+      },
+      ObjectProperty(p) {
+        if (p.parentPath.isObjectPattern() && $isIdentifier(p.node.key)) said.add(p.node.key.name);
+      },
+      StringLiteral(p) {
+        said.add(p.node.value);
       },
       AssignmentExpression(p) {
         if ($isIdentifier(p.node.left)) visit(p.get("left"), p.node.left.name);
@@ -2418,16 +2874,84 @@ function planFunctionExport(code2, at, as) {
     pieces2.set(owner.node, o);
     objectOf.set(b, o);
     addObjectKey(o, found.key);
+    for (const x of later(b)) waiting2.push({ b, x });
     thisArg = b.identifier.name;
     callee = thisArg + "." + found.key;
   } else {
     pieces2.set(fn.node, { kind: "target", path: fn });
     queue.push(fn);
   }
-  while (queue.length > 0) {
-    if (pieces2.size > MAX_PIECES) return { ok: false, message: "依赖的代码超过 " + MAX_PIECES + " 段，太大了，不适合单独导出（可以选更小的函数）" };
-    scan(queue.shift());
+  if (targetBinding) for (const x of later(targetBinding)) waiting2.push({ b: targetBinding, x });
+  const TOO_MANY = "依赖的代码超过 " + MAX_PIECES + " 段，太大了，不适合单独导出（可以选更小的函数）";
+  const drain = (most) => {
+    for (; ; ) {
+      if (!queue.length) {
+        const i = waiting2.findIndex(({ b: b2, x: x2 }) => x2.kind !== "part" && wanted(b2, x2));
+        if (i < 0) return true;
+        const [{ b, x }] = waiting2.splice(i, 1);
+        if (x.kind === "decl") {
+          const d = x.path, o = $isIdentifier(d.node.id) ? d.scope.getBinding(d.node.id.name) : null;
+          root = d;
+          if (o) useBinding(o, d);
+          continue;
+        }
+        if (pieces2.has(x.path.node)) continue;
+        pieces2.set(x.path.node, { kind: "then", binding: b, path: x.path });
+        queue.push(x.path);
+      }
+      if (pieces2.size > most) return false;
+      scan(queue.shift());
+      if (trial?.why) return true;
+    }
+  };
+  const attempt = (add, need) => {
+    const old = { pieces: [...pieces2], externals: [...externals].map(([k, x]) => [k, { ...x, uses: [...x.uses] }]), objects: [...objectOf].map(([b, o]) => ({ b, o, keys: new Set(o.keys), whole: o.whole })), said: [...said], waiting: [...waiting2], loose: [...loose], whole: [...whole] };
+    const now = trial = { why: "", need };
+    add();
+    if (!now.why && !drain(Math.min(MAX_PIECES, pieces2.size + PART_PIECES))) now.why = "牵连的代码太多";
+    trial = null;
+    if (!now.why) return "";
+    const back2 = (m, list2) => {
+      m.clear();
+      for (const [k, v] of list2) m.set(k, v);
+    }, refill = (s, list2) => {
+      s.clear();
+      for (const x of list2) s.add(x);
+    };
+    queue.length = 0;
+    back2(pieces2, old.pieces);
+    back2(externals, old.externals);
+    back2(whole, old.whole);
+    objectOf.clear();
+    for (const { b, o, keys, whole: whole2 } of old.objects) {
+      o.keys = keys;
+      o.whole = whole2;
+      objectOf.set(b, o);
+    }
+    refill(said, old.said);
+    refill(loose, old.loose);
+    waiting2 = old.waiting;
+    return now.why;
+  };
+  for (; ; ) {
+    if (!drain(MAX_PIECES)) return { ok: false, message: TOO_MANY };
+    const c = changing.shift();
+    if (c) {
+      if (externals.has(c.b) || pieces2.has(c.b.path.node) && !loose.has(c.b)) continue;
+      if (attempt(() => addChanging(c.b, c.b.path), false)) addExternal(c.b, c.b.identifier.name, "closure", c.b.identifier.start ?? -1, c.ref);
+      continue;
+    }
+    const i = waiting2.findIndex(({ b: b2, x: x2 }) => wanted(b2, x2));
+    if (i < 0) break;
+    const [{ b, x }] = waiting2.splice(i, 1), why = pieces2.has(x.path.node) ? "" : !x.need && pieces2.size > SOFT_PIECES ? "已经切了很多段" : attempt(() => addPart(b, x.path), x.need);
+    if (why) left.push({ what: x.what, line: x.line, why });
   }
+  const bound = new Set([...pieces2.values()].flatMap((p) => p.kind === "target" ? [] : [p.binding]).concat(targetBinding ?? []));
+  for (const b of bound) for (const x of finder.of(b).unsure) if (wanted(b, x) && ![...pieces2.values()].some((p) => inside$1(x.at.node, p.path.node))) left.push({ what: x.what, line: x.line, why: "写在" + (x.who ? "函数 " + x.who + " " : "回调函数") + "里，执行没执行、什么时候执行说不准" });
+  const seen2 = /* @__PURE__ */ new Set(), leftOver = left.filter((x) => {
+    const k = x.line + " " + x.what;
+    return !seen2.has(k) && !!seen2.add(k);
+  }).sort((a, b) => a.line - b.line).slice(0, 50);
   const used = /* @__PURE__ */ new Set();
   traverse$2(ast, { Identifier(p) {
     used.add(p.node.name);
@@ -2443,7 +2967,18 @@ function planFunctionExport(code2, at, as) {
     return base + i;
   };
   const owned = [];
-  for (const pc of pieces2.values()) if (pc.kind !== "target") owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  for (const pc of pieces2.values()) if (pc.kind !== "target" && pc.binding !== targetBinding) owned.push({ binding: pc.binding, start: pc.binding.identifier.start ?? 0 });
+  for (const pc of pieces2.values()) if (pc.kind === "then") pc.path.traverse({
+    Function(p) {
+      p.skip();
+    },
+    VariableDeclaration(p) {
+      if (p.node.kind === "var") for (const name of Object.keys($getBindingIdentifiers(p.node))) {
+        const b = p.scope.getBinding(name);
+        if (b && b !== targetBinding) owned.push({ binding: b, start: b.identifier.start ?? 0 });
+      }
+    }
+  });
   for (const [key2, ex] of externals) if (ex.kind === "closure") owned.push({ binding: key2, start: ex.declStart });
   owned.sort((a, b) => a.start - b.start);
   for (const o of owned) {
@@ -2466,7 +3001,7 @@ function planFunctionExport(code2, at, as) {
   }
   const gen = (n) => generate(n, { comments: true, jsescOption: { minimal: true } }).code;
   const out = [];
-  for (const pc of pieces2.values()) {
+  for (const pc of [...pieces2.values()].map((p) => ({ p, at: orderOf(p.path) })).sort((a, b) => laterFirst(a.at, b.at)).map((x) => x.p)) {
     if (pc.kind === "decl") out.push({ name: pc.path.node.id.name, code: gen(pc.path.node), start: pc.path.node.start ?? 0 });
     else if (pc.kind === "var") {
       const kind = pc.path.parentPath.node.kind;
@@ -2477,6 +3012,11 @@ function planFunctionExport(code2, at, as) {
       const props = pc.whole ? init2.properties : init2.properties.filter((p) => !$isSpreadElement(p) && pc.keys.has(propKey(p) ?? "\0"));
       const kind = pc.path.parentPath.node.kind;
       out.push({ name: pc.path.node.id.name, code: gen($variableDeclaration(kind, [$variableDeclarator(pc.path.node.id, $objectExpression(props))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === "bare") {
+      out.push({ name: pc.binding.identifier.name, code: gen($variableDeclaration("var", [$variableDeclarator($identifier(pc.binding.identifier.name))])), start: pc.path.node.start ?? 0 });
+    } else if (pc.kind === "then") {
+      const n = pc.path.node, st = $isVariableDeclarator(n) ? $expressionStatement($assignmentExpression("=", n.id, n.init)) : $isExpression(n) ? $expressionStatement(n) : n;
+      out.push({ name: pc.binding.identifier.name, code: gen(st), start: n.start ?? 0 });
     } else {
       const n = pc.path.node;
       if ($isFunctionDeclaration(n)) out.push({ name: found.name, code: gen(n), start: n.start ?? 0 });
@@ -2486,14 +3026,14 @@ function planFunctionExport(code2, at, as) {
       }
     }
   }
-  out.sort((a, b) => a.start - b.start);
   return {
     ok: true,
     target: { label: form === "method" && thisArg ? callee : found.name, callee, thisArg, form, ...found.key ? { methodKey: found.key } : {}, start: fn.node.start ?? 0, end: fn.node.end ?? 0, ...fn.node.async ? { async: true } : {} },
     pieces: out,
     externals: [...externals.values()].sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "closure" ? -1 : 1),
     strict: isStrictAt(fn, ast),
-    renamed
+    renamed,
+    ...leftOver.length ? { left: leftOver } : {}
   };
 }
 const BYTES_KEY = "\0ob-bytes";
@@ -2547,6 +3087,7 @@ function buildExportFile(plan, values, cases, origin) {
     L.push("// 还不能单独运行：缺页面环境 " + missing.map((m) => m.uses.length && m.uses[0] !== m.name ? m.name + "（" + m.uses.join("、") + "）" : m.name).join("、") + "。");
     L.push("// 在 Node 里要先补上这些（或换成同功能的库），否则运行会报错。");
   }
+  if (plan.left?.length) L.push("// 用到的变量声明以后还改过，下面这些没有带进来，算出来的可能和页面不一样（行号是右栏里的）：", ...leftLines(plan.left).map((x) => "//   " + x));
   const withCases = cases.filter((c) => c.expected !== void 0);
   if (withCases.length) L.push("// 直接运行（node " + exportFileName(plan) + "）会用断点时读到的 " + withCases.length + " 组输入核对，结果与页面一致时打印 PASS。");
   else if (cases.length) L.push("// 断点时读到了输入，但没能在页面里算出结果（见文件末尾），运行时只打印导出的代码算出的值。");
@@ -3652,7 +4193,7 @@ function nativeRepro(c) {
   const what = fn.standard ?? (fn.name || "bind 过的函数");
   if (!args) return { lines: [...lines, { kind: "bad", text: "浏览器自带的 " + what + "：这次调用的输入读不成纯数据，没有生成代码" + (c.argsReason ? "。" + c.argsReason : "") }], file: null };
   const page = listOf(c.result), threw = !page && !c.promise && /^\w*(?:Error|Exception)\b/.test(c.resultReason ?? "") ? c.resultReason : "";
-  const unread = c.promise ? "返回的是 Promise，页面停着时拿不到结果" : /副作用/.test(c.resultReason ?? "") ? "V8 的只读检查没让调用它，插件不替页面再调用一次" : /不是纯数据/.test(c.resultReason ?? "") ? "返回的不是纯数据（页面对象、函数）" : c.resultReason || "没有读到";
+  const unread2 = c.promise ? "返回的是 Promise，页面停着时拿不到结果" : /副作用/.test(c.resultReason ?? "") ? "V8 的只读检查没让调用它，插件不替页面再调用一次" : /不是纯数据/.test(c.resultReason ?? "") ? "返回的不是纯数据（页面对象、函数）" : c.resultReason || "没有读到";
   const texts2 = args.map((value2, i) => ({ text: (c.argTexts[i] ?? "").trim(), value: value2 }));
   const at = "// " + (note ? "读到的输入" : "断点时这次调用的输入") + "：" + cut$1(c.callee.replace(/\s+/g, " ") + "(" + texts2.map((a) => a.text.replace(/\s+/g, " ")).join(", ") + ")", 120) + (c.callAt ? "（" + c.callAt + "）" : "");
   const inputs = (list2, taken) => {
@@ -3676,7 +4217,7 @@ function nativeRepro(c) {
         lines.push({ kind: "warn", text: "标准内置函数 " + path + "：这次的输入会让它抛异常（" + local.threw + "）" + (threw ? "，页面里也一样" : "") });
         return { lines, file: file(head2, decl2, ["console.log(" + body + ");", "// 这次的输入会抛异常：" + local.threw]) };
       }
-      lines.push(page ? { kind: "ok", text: "✅ 标准内置函数 " + path + "：" + (note ? "读到的输入" : "断点时这次调用的输入") + "，在本地算出的和页面算出的一样" } : { kind: "info", text: "标准内置函数 " + path + "：用" + (note ? "读到的输入" : "断点时这次调用的输入") + "，在本地按标准算出 " + cut$1(shownValue(local.value), 200) + "。没有和页面核对：" + unread });
+      lines.push(page ? { kind: "ok", text: "✅ 标准内置函数 " + path + "：" + (note ? "读到的输入" : "断点时这次调用的输入") + "，在本地算出的和页面算出的一样" } : { kind: "info", text: "标准内置函数 " + path + "：用" + (note ? "读到的输入" : "断点时这次调用的输入") + "，在本地按标准算出 " + cut$1(shownValue(local.value), 200) + "。没有和页面核对：" + unread2 });
       return { lines, file: file(head2, decl2, ["console.log(" + body + ");", (page ? "// 页面算出的：" : "// 本地按标准算出的（没有和页面核对）：") + cut$1(shownValue(local.value), 2e3)]) };
     }
     lines.push({ kind: "bad", text: "❌ 按标准的 " + path + " 在本地" + (bad ? "会抛异常（" + local.threw + "）" : "算出 " + cut$1(shownValue(local.value), 120)) + "，页面里" + (page ? "是 " + cut$1(code(page[0]), 120) : "抛了 " + threw) + "：页面动过它用到的东西，不能当成等价的" });
@@ -3689,7 +4230,7 @@ function nativeRepro(c) {
   const call = on + "(" + (self && method ? use.slice(1) : self ? use.slice(1) : use).join(", ") + ")";
   const alone = !!self && !!method;
   lines.push({ kind: "info", text: "浏览器自带的 " + what + "：没有确认 Node 里有等价的写法，给的是带这次输入的调用片段" + (alone ? "" : "，Node 里没有它时在页面的控制台里运行") });
-  const got = page ? "断点时在页面里只读调用一次，返回：" + cut$1(code(page[0]), 2e3) : threw ? "断点时在页面里只读调用一次，抛了异常：" + threw : "页面返回的没有读到：" + unread;
+  const got = page ? "断点时在页面里只读调用一次，返回：" + cut$1(code(page[0]), 2e3) : threw ? "断点时在页面里只读调用一次，抛了异常：" + threw : "页面返回的没有读到：" + unread2;
   lines.push({ kind: page ? "info" : "warn", text: cut$1(got, 300) });
   return { lines, file: file(["浏览器自带的 " + what + "：没有确认 Node 里有等价的写法" + (alone ? "" : "；Node 里没有它时，在页面的控制台里运行")], decl, ["console.log(" + call + ");", "// " + got]) };
 }
@@ -9561,6 +10102,9 @@ function hasContent(json) {
   };
   return walk2(json, 0);
 }
+function decryptedText(v) {
+  return typeof v === "string" ? v : v === null || v === void 0 || typeof v === "boolean" ? "" : JSON.stringify(v) ?? "";
+}
 function readablePlain(out, input) {
   if (typeof out !== "string" || !out || out === input) return { readable: false };
   const n = encodedBytes(input);
@@ -12007,7 +12551,7 @@ function openPlanWorker(state) {
   function open2() {
     const w = new Worker(new URL(
       /* @vite-ignore */
-      "/assets/decoder-analysis.worker-CfsEzOps.js",
+      "/assets/decoder-analysis.worker-BE_Jk2no.js",
       import.meta.url
     ), { type: "module", name: "ob-plan" });
     w.onmessage = (ev) => {
@@ -12965,15 +13509,15 @@ function initManualPanel(ctx) {
       if (!cut2) continue;
       const { rootName, fl, at, planned } = cut2;
       let resolved = planned;
-      if (!planned.ok && planned.code === "unsafe-global") {
+      if (planned.ok ? planned.missedRotation !== void 0 : planned.code === "unsafe-global") {
         const pp = await facts.get("sandboxFromPage", vs, rootName, at);
         if (pp.ok) {
           const bound = await readPageInputs(frame, pp, perPause);
-          if (typeof bound === "string") {
+          if (typeof bound !== "string") resolved = bound;
+          else if (!planned.ok) {
             lines.push("沙箱预解码没有运行（" + rootName + "）：" + planned.message + "；改用页面此刻的字符串数组也不行：" + bound);
             continue;
           }
-          resolved = bound;
         }
       }
       if (!resolved.ok) {
@@ -13137,9 +13681,9 @@ function initManualPanel(ctx) {
     } catch {
       return { done, lines, others };
     }
-    const want2 = new Set(held.map((h) => h.callStart)), byStart = new Map(list2.filter((c) => want2.has(startOf(c))).map((c) => [startOf(c), c]));
+    const want2 = new Set(held.map((h) => h.callStart)), byStart2 = new Map(list2.filter((c) => want2.has(startOf(c))).map((c) => [startOf(c), c]));
     for (const h of held) {
-      const c = byStart.get(h.callStart);
+      const c = byStart2.get(h.callStart);
       if (!c) continue;
       const plan = await planOf(script, c);
       if (!plan.ok) continue;
@@ -15896,6 +16440,41 @@ function wasmAlgos(bytes) {
     if (more.length) maybe.set(e.name, more);
   }
   return { algos, byExport, maybe };
+}
+function fillCalls(ast, known2) {
+  const left = new Map([...known2].map((k) => [k[0], k]));
+  if (!left.size) return;
+  const spots = [], todo = [ast.program];
+  while (todo.length) {
+    const at = todo.pop();
+    for (const key2 of $VISITOR_KEYS[at.type] ?? []) {
+      const c = at[key2], many = Array.isArray(c);
+      (many ? c : [c]).forEach((n, i) => {
+        if (!n || typeof n.type !== "string") return;
+        if (n.type === "CallExpression" && left.has(n.start)) spots.push({ at, key: key2, i: many ? i : -1, n });
+        todo.push(n);
+      });
+    }
+  }
+  for (const { at, key: key2, i, n } of spots.reverse()) {
+    const k = left.get(n.start);
+    if (!k || k[2] !== void 0 && k[2] !== n.end) continue;
+    left.delete(n.start);
+    const v = k[1], { start, end, loc } = n, lit2 = Object.assign(typeof v === "string" ? $stringLiteral(v) : v < 0 ? $unaryExpression("-", $numericLiteral(-v)) : $numericLiteral(v), { start, end, loc });
+    if (i >= 0) at[key2][i] = lit2;
+    else at[key2] = lit2;
+  }
+}
+function knownFrom(spans) {
+  return unpackSpans(spans).flatMap(({ start, end, text: text2 }) => {
+    let v;
+    try {
+      v = JSON.parse(text2);
+    } catch {
+      return [];
+    }
+    return typeof v === "string" || typeof v === "number" ? [[start, v, end]] : [];
+  });
 }
 const TIME_INIT = [
   /^new Date\(\)\.getTime\(\)$/,
@@ -29351,6 +29930,12 @@ function astOf(code2) {
 function astOnce(code2) {
   return asts.get(astKey(code2))?.ast ?? parseCode(code2);
 }
+function knownAst(code2, spans) {
+  if (!spans) return astOnce(code2);
+  const ast = parseCode(code2);
+  fillCalls(ast, knownFrom(spans));
+  return ast;
+}
 function allEntries(ast) {
   return [...cryptoEntries(ast), ...modPowEntries(ast).map((e) => ({ ...e, kind: "helper" }))].sort((a, b) => a.start - b.start);
 }
@@ -29652,7 +30237,7 @@ function runJob(j) {
     case "value-outside":
       return outsideCalls(astOf(j.code), j.code, j.spots, j.field);
     case "vm-interpreters":
-      return detectInterpreters(astOnce(j.code)).slice(0, 200).map(vmSpot);
+      return detectInterpreters(knownAst(j.code, j.spans)).slice(0, 200).map(vmSpot);
     case "vm-return-chain": {
       const c = vmReturnChain(astOnce(j.code), j.fnStart);
       return c ? { steps: c.steps, spot: { ...vmSpot(c.vm), evidence: c.vm.evidence } } : null;
@@ -29965,7 +30550,7 @@ function startLocalJob(lane, p) {
     try {
       const w = new Worker(new URL(
         /* @vite-ignore */
-        "/assets/decoder-analysis.worker-CfsEzOps.js",
+        "/assets/decoder-analysis.worker-BE_Jk2no.js",
         import.meta.url
       ), { type: "module", name: "ob-local-" + lane.owner });
       w.onmessage = (ev) => {
@@ -30713,7 +31298,7 @@ function isInlineScript(sc) {
 function pageLine(sc, line) {
   return isInlineScript(sc) ? line + (sc.startLine ?? 0) : line;
 }
-const CLEAR_SITE_LABEL = "清理这个网站的缓存";
+const CLEAR_SITE_LABEL = "清理";
 const viewSeqOf = /* @__PURE__ */ new WeakMap();
 const READABLE_KEY = "ob_recover_readable_names";
 function readableNamesOn() {
@@ -31205,7 +31790,7 @@ function decoderCardBody(cand) {
   body.className = "decoder-card-body";
   body.innerHTML += `
       <div class="decoder-info-row"><strong>类型:</strong> ${cand.kind}</div>
-      <div class="decoder-info-row"><strong>参数:</strong> ${cand.paramCount} (${cand.paramNames.join(", ")})</div>
+      <div class="decoder-info-row"><strong>参数:</strong> ${cand.paramCount} (${esc$1(cand.paramNames.join(", "))})</div>
       <div class="decoder-info-row"><strong>位置:</strong> ${cand.location.startLine}:${cand.location.startColumn}</div>
     `;
   if (cand.evidence.length > 0) {
@@ -31229,7 +31814,7 @@ function decoderCardBody(cand) {
     for (const dep of cand.dependencies) {
       const depItem = document.createElement("div");
       depItem.className = "dep-item";
-      depItem.innerHTML = `<code>${dep.name}</code> — ${dep.description}`;
+      depItem.innerHTML = `<code>${esc$1(dep.name)}</code> — ${esc$1(dep.description)}`;
       depsSection.appendChild(depItem);
     }
     body.appendChild(depsSection);
@@ -31244,7 +31829,7 @@ function decoderCardBody(cand) {
       const site = cand.callSites[i];
       const callItem = document.createElement("div");
       callItem.className = "call-item";
-      callItem.innerHTML = `${site.location.startLine}:${site.location.startColumn} — <code>${site.callText}</code>`;
+      callItem.innerHTML = `${site.location.startLine}:${site.location.startColumn} — <code>${esc$1(site.callText)}</code>`;
       callsSection.appendChild(callItem);
     }
     if (callTotal > limit) {
@@ -33664,7 +34249,7 @@ function pumpViewJobs() {
       try {
         const w = new Worker(new URL(
           /* @vite-ignore */
-          "/assets/decoder-analysis.worker-CfsEzOps.js",
+          "/assets/decoder-analysis.worker-BE_Jk2no.js",
           import.meta.url
         ), { type: "module", name: "ob-view" });
         const made2 = { w, job: null, id: 0, idleTimer: null, jobTimer: null, slot: null };
@@ -33746,10 +34331,10 @@ function restoreViewInPool(params, chars) {
     pumpViewJobs();
   });
 }
-function decompileInPool(source, items, step, draft) {
+function decompileInPool(source, items, spans, step, draft) {
   let job;
   const done = new Promise((resolve, reject2) => {
-    job = { op: "decompile-vm", params: { source, items }, chars: source.length, resolve, reject: reject2, step, draft };
+    job = { op: "decompile-vm", params: { source, items, spans }, chars: source.length, resolve, reject: reject2, step, draft };
   });
   if (viewPoolBroken || typeof Worker === "undefined") job.reject(new Error("后台线程开不了"));
   else {
@@ -34939,7 +35524,10 @@ function reqSection(title, tip, count) {
   box.className = "req-section";
   const h = document.createElement("div");
   h.className = "req-section-title";
-  h.textContent = title;
+  const word = document.createElement("span");
+  word.className = "req-section-word";
+  word.textContent = title;
+  h.appendChild(word);
   if (count !== void 0) {
     const c = document.createElement("span");
     c.className = "req-count";
@@ -36741,7 +37329,7 @@ async function decryptInSandbox(sc, o, view, value2, owner = "resp", alive) {
     } catch {
       v = void 0;
     }
-    if (readablePlain(typeof v === "string" ? v : v !== void 0 ? JSON.stringify(v) : "", value2).readable) return last2;
+    if (readablePlain(decryptedText(v), value2).readable) return last2;
   }
   return last2;
 }
@@ -36840,7 +37428,7 @@ async function tryDecryptCands(value2, cands, owner, alive, progress) {
       } catch {
         v = void 0;
       }
-      const plain2 = typeof v === "string" ? v : v !== void 0 ? JSON.stringify(v) : "";
+      const plain2 = decryptedText(v);
       const rd = readablePlain(plain2, value2);
       if (!rd.readable) {
         tries.push(x.c.label + "：解出来的不像明文" + (source === "sandbox" ? "（沙箱）" : ""));
@@ -36910,6 +37498,7 @@ async function exportValuesFor(sc, plan, known2, owner = "field", alive) {
   }
   return { fnR, probe, values, reasons };
 }
+const leftText = (plan) => plan.left?.length ? "它用到的变量声明以后还改过，这些没有带进来：" + leftLines(plan.left).join("；") : "";
 async function exportFunctionAt(sc, offset, known2) {
   const seq = ++exportSeq;
   const code2 = sc.recovered;
@@ -36933,6 +37522,7 @@ async function exportFunctionAt(sc, offset, known2) {
   if (got.length) lines.push({ kind: "info", text: "断点时页面里的值写进了文件：" + got.map((x) => x.name).join("、") });
   const missing = missingExternals(plan, values);
   if (missing.length) lines.push({ kind: "warn", text: "缺页面环境，导出的代码还不能单独运行：" + missing.map((x) => describeExternal(x) + (reasons.has(x.name) ? "——" + reasons.get(x.name) : "")).join("；") });
+  if (plan.left?.length) lines.push({ kind: "warn", text: leftText(plan) + "。算出来的可能和页面不一样，行号是右栏里的" });
   if (!fnR) lines.push({ kind: "warn", text: "右栏这段对不回原文，没法在页面里读值核对" });
   else if (!probe) lines.push({ kind: "warn", text: "没有暂停：在这个函数里下断点，停下后再导出，插件会读这次调用的输入、在页面里算出结果来核对" });
   else {
@@ -37082,7 +37672,7 @@ function checkedLine(r, which, plan) {
   if (r.status === "same") return { kind: "ok", text: "✅ " + which + "，切出的代码在沙箱里算出的和页面算出的一样" };
   if (r.status === "varies") return { kind: "info", text: "切出的代码用同样的输入，每次算出的都不一样（带随机数），没法和页面算出的逐字比" };
   if (r.status === "failed") return { kind: "bad", text: "❌ " + which + "，切出的代码在沙箱里报错：" + r.why };
-  return { kind: "bad", text: "❌ 结果不一致：" + which + "，页面 " + r.page.slice(0, 120) + "，切出的代码 " + r.out.slice(0, 120) + (plan.externals.length ? "（它用到的外面的变量后来变过，也会不一样）" : "") };
+  return { kind: "bad", text: "❌ 结果不一致：" + which + "，页面 " + r.page.slice(0, 120) + "，切出的代码 " + r.out.slice(0, 120) + (plan.left?.length ? "（" + leftText(plan) + "）" : plan.externals.length ? "（它用到的外面的变量后来变过，也会不一样）" : "") };
 }
 async function reproduceAt(s) {
   const seq = ++exportSeq, opened = [];
@@ -37506,6 +38096,7 @@ async function reproduceCall(s, seq, opened) {
   }
   const { plan, values, reasons, c } = now, later = laterOf(plan);
   lines.push(...inside2);
+  if (plan.left?.length && !haveExpected && !got) lines.push({ kind: "warn", text: leftText(plan) + "。算出来的可能和页面不一样，行号是右栏里的" });
   if (now.live?.lost.length) lines.push({ kind: "warn", text: "没能带上：" + now.live.lost.slice(0, 5).join("；") + "（代码里写成了 undefined）" });
   const kinds = classifyMissing(plan, values);
   let final = c, refusedLeft = true;
@@ -38173,7 +38764,7 @@ class DecoderAnalysisClient {
     try {
       const w = this.hooks.createWorker ? this.hooks.createWorker() : new Worker(new URL(
         /* @vite-ignore */
-        "/assets/decoder-analysis.worker-CfsEzOps.js",
+        "/assets/decoder-analysis.worker-BE_Jk2no.js",
         import.meta.url
       ), { type: "module", name: "ob-analysis" });
       w.onmessage = (ev) => {
@@ -40044,9 +40635,9 @@ const watchText = (ws) => [...new Set(ws.map((w) => WATCH_TEXT[w.what] + (w.name
 const vmSpotsBy = /* @__PURE__ */ new Map();
 async function interpretersOf(scriptId, src, url, alive) {
   if (!src || src.length > ENTRY_SCAN_MAX) return void 0;
-  const key2 = scriptId + ":" + src.length, had = vmSpotsBy.get(key2);
+  const sc = scripts.find((s) => s.source === src && decodedSpansOf.has(s)), spans = sc && decodedSpansOf.get(sc), key2 = scriptId + ":" + src.length + ":" + (spans ? spanCount(spans) : 0), had = vmSpotsBy.get(key2);
   if (had) return had;
-  const got = await localTry({ job: "vm-interpreters", code: src }, "field", "JSVMP：分析 " + (url ? shortUrl(url) : "没有地址的脚本") + " 出错");
+  const got = await localTry({ job: "vm-interpreters", code: src, ...spans ? { spans } : {} }, "field", "JSVMP：分析 " + (url ? shortUrl(url) : "没有地址的脚本") + " 出错");
   if (!alive() || !got) return void 0;
   if (vmSpotsBy.size >= 24) vmSpotsBy.delete(vmSpotsBy.keys().next().value);
   vmSpotsBy.set(key2, got);
@@ -42243,7 +42834,7 @@ const send = (msg) => {
   }
 };
 function workOf(sc) {
-  const w = works.get(sc.source) ?? { url: "", source: sc.source, size: sc.size, items: null, result: null, made: null, run: null, read: null, tries: -1, bad: "", top: 0, ears: /* @__PURE__ */ new Set() };
+  const w = works.get(sc.source) ?? { url: "", source: sc.source, size: sc.size, items: null, spans: null, result: null, made: null, run: null, read: null, tries: -1, bad: "", top: 0, ears: /* @__PURE__ */ new Set() };
   w.url = sc.url;
   works.delete(sc.source);
   works.set(sc.source, w);
@@ -42262,6 +42853,15 @@ function dropChanged(sc) {
     const waiting2 = !!w.read, stops = drop(w);
     if (waiting2 || stops) setStatus(nameOf(w) + " 刷新以后内容变了，" + (stops ? "翻出来的代码上的断点不在了" : "刚才等着读的字节码不读了"));
   }
+}
+const unread = (r) => !!r && !r.code && !r.needs;
+function revalue(sc, w) {
+  const spans = decodedSpansOf.get(sc);
+  if (!spans || spanCount(spans) <= (w.spans ? spanCount(w.spans) : 0)) return false;
+  w.spans = spans;
+  if (w.run || !unread(w.result)) return false;
+  w.result = null;
+  return true;
 }
 function hasVm(sc) {
   const list2 = sc._interpreters;
@@ -42284,7 +42884,13 @@ function listed(sc) {
     });
     li.append(item);
   }
-  const w = works.get(sc.source), note = w ? w.read ? "等着读" : stopNote(w) : "";
+  const w = works.get(sc.source);
+  if (w && revalue(sc, w) && shown$2 === w) {
+    run$2(w);
+    paint(w);
+    return;
+  }
+  const note = w ? w.read ? "等着读" : stopNote(w) : "";
   item.textContent = "字节码还原" + (note && "（" + note + "）");
   item.classList.toggle("active", !!shown$2 && shown$2.source === sc.source && session.activeScript === sc);
 }
@@ -42292,7 +42898,7 @@ const relist = (w) => {
   for (const sc of scripts) if (sc.source === w.source) listed(sc);
 };
 function run$2(w) {
-  const { done, cancel } = decompileInPool(w.source, w.items, (s) => {
+  const spans = w.spans, { done, cancel } = decompileInPool(w.source, w.items, spans, (s) => {
     now.step = s;
     if (shown$2 === w && performance.now() - said > 250) {
       said = performance.now();
@@ -42321,6 +42927,15 @@ function run$2(w) {
   };
   now.done = done.then((r) => {
     if (!mine()) return;
+    if (w.spans !== spans && unread(r)) {
+      w.result = null;
+      run$2(w);
+      const again = w.run;
+      again.wanted = now.wanted;
+      void again.ready.then(first);
+      paint(w);
+      return again.done;
+    }
     w.result = r;
     if (w.made?.source !== r.code || !r.code) {
       dropStops(w);
@@ -42428,6 +43043,7 @@ function open(sc) {
   bytecodeBox.hidden = false;
   turnToPane(codeRecovered);
   moveSearch(codeBytecode);
+  revalue(sc, w);
   if (!w.result && !w.run && !w.bad) run$2(w);
   paint(w);
   const here = stoppedIn() === w;
@@ -42707,6 +43323,7 @@ function wireBytecode() {
     notes: (sc) => [...works.values()].find((x) => x.made === sc)?.result?.crypto ?? [],
     translate: async (sc, say2) => {
       const w = workOf(sc);
+      revalue(sc, w);
       if (!w.made && !w.result && !w.run) run$2(w);
       if (w.run) {
         w.run.wanted = true;
@@ -48466,7 +49083,7 @@ async function showResponseIn(r, out) {
     const { u, site } = direct.at;
     const fn = site.fn;
     const v = direct.out;
-    const plain2 = typeof v === "string" ? v : JSON.stringify(v);
+    const plain2 = decryptedText(v);
     const rd = readablePlain(plain2, value2);
     const pm = u.restored ? pairsOf(u.sc, u.code) : null;
     const o = !u.restored ? { start: fn.start, end: fn.end } : pm ? mapRange(pm, "gen-to-input", fn.start, fn.end, u.sc.source) : null;

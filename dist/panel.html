@@ -152,13 +152,13 @@
       <section id='dock' data-open='false' data-pane='runtime'>
         <div class='dock-resize' id='resize-dock' title='拖动调整面板高度（可选）'></div>
         <div class='dock-tabs' role='tablist'>
-          <button class='dock-tab' data-pane='runtime' role='tab'>Runtime</button>
-          <button class='dock-tab' data-pane='decoder' role='tab' hidden>Decoder<span class='dock-badge' id='dock-dec-badge'></span></button>
-          <button class='dock-tab' data-pane='manual' role='tab' title='手动断点模式：读取你在 Sources 里触发的暂停'>手动断点</button>
-          <button class='dock-tab' data-pane='requests' role='tab' title='页面脚本发出的请求（XHR、fetch、JSONP、打点）：点一个看是哪段代码发出的，再点一帧在还原后代码里定位'>请求<span class='dock-badge' id='dock-req-badge'></span></button>
-          <button class='dock-tab' data-pane='vm' role='tab' hidden title='JSVMP 虚拟机：认出的解释器；记录原生函数的调用（参数、结果）与按指令地址逐条记录，按值查找、往回追'>虚拟机</button>
-          <button class='dock-tab' data-pane='wasm' role='tab' title='页面编译的 WASM 模块：导出的函数与类型（只读字节，不执行）；下载 .wasm、导出记录到的调用当测试用例'>WASM<span class='dock-badge' id='dock-wasm-badge'></span></button>
-          <button class='dock-tab' data-pane='report' role='tab'>转换报告<span class='dock-badge' id='dock-rep-badge'></span></button>
+          <button class='dock-tab' data-pane='runtime' role='tab'><span class='tab-word'>Runtime</span></button>
+          <button class='dock-tab' data-pane='decoder' role='tab' hidden><span class='tab-word'>Decoder</span><span class='dock-badge' id='dock-dec-badge'></span></button>
+          <button class='dock-tab' data-pane='manual' role='tab' title='手动断点模式：读取你在 Sources 里触发的暂停'><span class='tab-word'>手动断点</span></button>
+          <button class='dock-tab' data-pane='requests' role='tab' title='页面脚本发出的请求（XHR、fetch、JSONP、打点）：点一个看是哪段代码发出的，再点一帧在还原后代码里定位'><span class='tab-word'>请求</span><span class='dock-badge' id='dock-req-badge'></span></button>
+          <button class='dock-tab' data-pane='vm' role='tab' hidden title='JSVMP 虚拟机：认出的解释器；记录原生函数的调用（参数、结果）与按指令地址逐条记录，按值查找、往回追'><span class='tab-word'>虚拟机</span></button>
+          <button class='dock-tab' data-pane='wasm' role='tab' title='页面编译的 WASM 模块：导出的函数与类型（只读字节，不执行）；下载 .wasm、导出记录到的调用当测试用例'><span class='tab-word'>WASM</span><span class='dock-badge' id='dock-wasm-badge'></span></button>
+          <button class='dock-tab' data-pane='report' role='tab'><span class='tab-word'>转换报告</span><span class='dock-badge' id='dock-rep-badge'></span></button>
           <span class='dock-spacer'></span>
           <button id='btn-dock-side' class='icon-btn dock-side-btn' title='停靠在右侧' aria-label='停靠在右侧'><span class='dock-side-icon'></span></button>
           <button id='btn-dock-toggle' class='icon-btn' title='展开面板'>▴</button>
@@ -232,7 +232,7 @@
             <div class='req-body' id='req-body'>
               <div class='req-list-col' id='req-list-col'>
                 <div class='req-list-bar'>
-                  <span class='pane-title' id='req-title' title='点一下清空请求列表（之后页面发出的请求照常记录）'>请求 (<span id='req-count'>0</span>)</span>
+                  <span class='pane-title' id='req-title' title='点一下清空请求列表（之后页面发出的请求照常记录）'><span class='tab-word'>请求</span><span class='count-pill' id='req-count'>0</span></span>
                   <input id='req-filter' type='search' placeholder='按地址筛选' spellcheck='false' autocomplete='off'>
                   <button id='btn-req-collapse' class='icon-btn' title='收起请求列表'>«</button>
                 </div>
@@ -254,7 +254,7 @@
           <!-- 转换报告 -->
           <section id='transform-report' class='dock-pane' data-pane='report' hidden>
             <div class='pane-bar'>
-              <span class='pane-title'>转换报告 (<span id='transform-count'>0</span> 项) <span id='report-shown' class='muted'></span></span>
+              <span class='pane-title'><span class='tab-word'>转换报告</span><span class='count-pill' id='transform-count'>0</span><span id='report-shown' class='muted'></span></span>
               <div class='report-filter'>
                 <select id='report-scope' class='cap-select' title='筛选范围'>
                   <option value='all'>全部</option>
@@ -272,71 +272,111 @@
       </div>
     </main>
 
-    <!-- 设置：占满整个插件 -->
+    <!-- 设置：占满整个插件。2027-01-02 用户：「能不能美化一下设置界面」。分组卡片，名字下面一句说明，右边是开关、下拉、按钮；布局用小图选；宽的时候排两列。
+         详细的说明在悬停提示里；输入框的 id、name、data-req-type 各处在用，不要改 -->
     <section id='settings' class='settings' hidden role='dialog' aria-label='设置'>
       <div class='settings-head'>
         <h2>设置</h2>
         <button id='btn-settings-close' class='icon-btn' title='关闭（Esc）' aria-label='关闭设置'>✕</button>
       </div>
       <div class='settings-body'>
-        <div class='settings-group'>
-          <h3>编辑器布局</h3>
-          <label class='settings-opt'><input type='radio' name='layout-mode' value='auto'> 自动（按窗口大小）</label>
-          <label class='settings-opt'><input type='radio' name='layout-mode' value='row'> 左右</label>
-          <label class='settings-opt'><input type='radio' name='layout-mode' value='col'> 上下</label>
-          <label class='settings-opt'><input type='radio' name='layout-mode' value='tabs'> 单栏</label>
-          <label class='settings-opt' title='只显示还原后代码这一栏：没有原始混淆代码那一栏，也没有上面切换两栏的标签'><input type='radio' name='layout-mode' value='source'> 源码（只显示还原后代码）</label>
-        </div>
-        <div class='settings-group'>
-          <h3>手动断点</h3>
-          <label class='settings-opt' title='断点命中后自动分析当前函数里的解码调用，把已确认的值应用到右栏'><input type='checkbox' id='man-auto' checked> 命中后自动解码</label>
-          <label class='settings-opt' title='断点时只对达到这个可信度的候选解码函数自动解码。中等可信度的候选也算时，解码出的值同样要通过验证才会替换'>解码函数门槛
-            <select id='opt-min-confidence' class='cap-select'>
-              <option value='high'>只用高可信度（默认）</option>
-              <option value='medium'>高和中等可信度</option>
-            </select>
-          </label>
-          <label class='settings-opt' title='页面执行 debugger 语句（无限 debugger 反调试）时直接继续运行：有 URL 的脚本在那个位置设「这里不再暂停」（与 DevTools 的 Never pause here 相同）；Function、eval 生成的匿名脚本已列入插件的忽略列表，页面反复生成时会提示你在 DevTools 设置里也忽略匿名脚本；一个函数不停地调用自己、每一层生成一段的（混淆器的 debugProtection），把那个函数换成空函数，网页别的代码不动。你自己下的断点照常暂停、自动解码。关掉后 debugger 语句照常暂停'><input type='checkbox' id='opt-skip-debugger' checked> 自动跳过页面里的 debugger 语句</label>
-        </div>
-        <div class='settings-group'>
-          <h3>还原视图</h3>
-          <label class='settings-opt' title='右栏把剩下的 _0x… 局部变量按用法改成英文名（config、result、item、arg1……）。是推测，原名见转换报告；页面执行的仍是原始脚本'><input type='checkbox' id='opt-readable-names' checked> 可读名字（把 _0x… 改成英文名）</label>
-          <label class='settings-opt' title='断点时读到的对象字段值（例如 config.method = "post"），在右栏把读取处直接换成值，太长的用省略号显示。以后读到不同的值会自动撤回；代码里写过这个字段的不换。页面执行的仍是原始脚本'><input type='checkbox' id='opt-observed-fields' checked> 断点读到的字段值直接替换</label>
-        </div>
-        <div class='settings-group'>
-          <h3>选中后悬停</h3>
-          <label class='settings-opt' title='断点暂停时，在原始代码里选中一段、鼠标停在上面显示它此刻的值，提示框放在选区的哪一边'>悬停显示位置
-            <select id='opt-tip-pos' class='cap-select'>
-              <option value='above'>上方（默认）</option>
-              <option value='below'>下方</option>
-              <option value='auto'>自动（上下哪边空间大放哪边）</option>
-            </select>
-          </label>
-        </div>
-        <div class='settings-group'>
-          <h3>请求</h3>
-          <div id='opt-req-types' class='settings-req-types' title='「请求」页的列表里列哪些类型的请求。只是不显示，记录照旧（同一接口的值、Cookie 是谁发的仍按全部请求算），改了马上重画'>
-            <span class='settings-req-types-label'>列出的请求：</span>
-            <label class='settings-opt' title='所有类型都列出来'><input type='checkbox' data-req-type='all'> 全部</label>
-            <label class='settings-opt' title='XHR、fetch，和页面脚本发出的 JSONP（脚本插入的 <script>）、sendBeacon、EventSource'><input type='checkbox' data-req-type='xhr' checked> Fetch/XHR</label>
-            <label class='settings-opt' title='页面和 iframe 的 HTML'><input type='checkbox' data-req-type='doc'> 文档</label>
-            <label class='settings-opt' title='样式表'><input type='checkbox' data-req-type='css'> CSS</label>
-            <label class='settings-opt' title='HTML 里写的脚本（页面脚本插入的 JSONP 算在 Fetch/XHR 里）'><input type='checkbox' data-req-type='js'> JS</label>
-            <label class='settings-opt' title='字体文件'><input type='checkbox' data-req-type='font'> 字体</label>
-            <label class='settings-opt' title='图片（img、背景图、图片打点）'><input type='checkbox' data-req-type='img'> 图片</label>
-            <label class='settings-opt' title='音频、视频'><input type='checkbox' data-req-type='media'> 媒体</label>
-            <label class='settings-opt' title='Web 应用清单（manifest）'><input type='checkbox' data-req-type='manifest'> 清单</label>
-            <label class='settings-opt' title='WebSocket 连接（地址、建连接时的调用栈、收发的每条消息）'><input type='checkbox' data-req-type='ws'> 套接字</label>
-            <label class='settings-opt' title='返回的是 WebAssembly 模块（application/wasm）'><input type='checkbox' data-req-type='wasm'> Wasm</label>
-            <label class='settings-opt' title='别的类型（预取、CORS 预检、文本轨道……）'><input type='checkbox' data-req-type='other'> 其他</label>
+        <div class='settings-cols'>
+          <div class='settings-col'>
+            <div class='settings-group'>
+              <h3>编辑器布局</h3>
+              <div class='settings-tiles' role='radiogroup' aria-label='编辑器布局'>
+                <label class='settings-tile' title='窗口够宽时左右排；窄的时候够高就上下排，不够高就只显示一栏，点标签切换'><input type='radio' name='layout-mode' value='auto'>
+                  <svg viewBox='0 0 56 36' aria-hidden='true'><rect class='win' x='.75' y='.75' width='54.5' height='34.5' rx='4'/><path class='dash' d='M28 5v26M5 18h46'/></svg>
+                  <b>自动</b><small>按窗口大小</small></label>
+                <label class='settings-tile'><input type='radio' name='layout-mode' value='row'>
+                  <svg viewBox='0 0 56 36' aria-hidden='true'><rect class='win' x='.75' y='.75' width='54.5' height='34.5' rx='4'/><rect class='pane' x='5' y='5' width='21' height='26' rx='1.5'/><rect class='pane' x='30' y='5' width='21' height='26' rx='1.5'/></svg>
+                  <b>左右</b><small>两栏并排</small></label>
+                <label class='settings-tile'><input type='radio' name='layout-mode' value='col'>
+                  <svg viewBox='0 0 56 36' aria-hidden='true'><rect class='win' x='.75' y='.75' width='54.5' height='34.5' rx='4'/><rect class='pane' x='5' y='5' width='46' height='11' rx='1.5'/><rect class='pane' x='5' y='20' width='46' height='11' rx='1.5'/></svg>
+                  <b>上下</b><small>两栏上下排</small></label>
+                <label class='settings-tile'><input type='radio' name='layout-mode' value='tabs'>
+                  <svg viewBox='0 0 56 36' aria-hidden='true'><rect class='win' x='.75' y='.75' width='54.5' height='34.5' rx='4'/><rect class='pane on' x='5' y='5' width='14' height='5' rx='1.5'/><rect class='pane' x='22' y='5' width='14' height='5' rx='1.5'/><rect class='pane' x='5' y='13' width='46' height='18' rx='1.5'/></svg>
+                  <b>单栏</b><small>点标签切换</small></label>
+                <label class='settings-tile' title='只显示还原后代码这一栏：没有原始混淆代码那一栏，也没有上面切换两栏的标签'><input type='radio' name='layout-mode' value='source'>
+                  <svg viewBox='0 0 56 36' aria-hidden='true'><rect class='win' x='.75' y='.75' width='54.5' height='34.5' rx='4'/><path class='code' d='M7 8.5h18M12 14h26M12 19.5h19M12 25h30M7 30h12' transform='translate(0 -1.2)'/></svg>
+                  <b>源码</b><small>只看还原代码</small></label>
+              </div>
+            </div>
+            <div class='settings-group'>
+              <h3>还原视图</h3>
+              <div class='settings-card'>
+                <label class='settings-row' title='右栏把剩下的 _0x… 局部变量按用法改成英文名（config、result、item、arg1……）。是推测，原名见转换报告；页面执行的仍是原始脚本'>
+                  <span class='settings-text'><b>可读名字</b><small>把 _0x… 这类变量名按用法改成 config、result 等英文名。是推测的，原名见转换报告</small></span>
+                  <input type='checkbox' role='switch' class='settings-switch' id='opt-readable-names' checked></label>
+                <label class='settings-row' title='断点时读到的对象字段值（例如 config.method = "post"），在右栏把读取处直接换成值，太长的用省略号显示。以后读到不同的值会自动撤回；代码里写过这个字段的不换。页面执行的仍是原始脚本'>
+                  <span class='settings-text'><b>断点读到的字段值直接替换</b><small>例如把 config.method 直接显示成 "post"。以后读到不同的值会自动撤回</small></span>
+                  <input type='checkbox' role='switch' class='settings-switch' id='opt-observed-fields' checked></label>
+              </div>
+            </div>
+            <div class='settings-group'>
+              <h3>请求</h3>
+              <div class='settings-card'>
+                <div class='settings-row settings-row-tall' title='「请求」页的列表里列哪些类型的请求。只是不显示，记录照旧（同一接口的值、Cookie 是谁发的仍按全部请求算），改了马上重画'>
+                  <span class='settings-text'><b>列出哪些类型的请求</b><small>没勾的只是不显示，照样记录</small></span>
+                  <div id='opt-req-types' class='settings-chips' role='group' aria-label='列出哪些类型的请求'>
+                    <label class='settings-chip' title='所有类型都列出来'><input type='checkbox' data-req-type='all'>全部</label>
+                    <label class='settings-chip' title='XHR、fetch，和页面脚本发出的 JSONP（脚本插入的 <script>）、sendBeacon、EventSource'><input type='checkbox' data-req-type='xhr' checked>Fetch/XHR</label>
+                    <label class='settings-chip' title='页面和 iframe 的 HTML'><input type='checkbox' data-req-type='doc'>文档</label>
+                    <label class='settings-chip' title='样式表'><input type='checkbox' data-req-type='css'>CSS</label>
+                    <label class='settings-chip' title='HTML 里写的脚本（页面脚本插入的 JSONP 算在 Fetch/XHR 里）'><input type='checkbox' data-req-type='js'>JS</label>
+                    <label class='settings-chip' title='字体文件'><input type='checkbox' data-req-type='font'>字体</label>
+                    <label class='settings-chip' title='图片（img、背景图、图片打点）'><input type='checkbox' data-req-type='img'>图片</label>
+                    <label class='settings-chip' title='音频、视频'><input type='checkbox' data-req-type='media'>媒体</label>
+                    <label class='settings-chip' title='Web 应用清单（manifest）'><input type='checkbox' data-req-type='manifest'>清单</label>
+                    <label class='settings-chip' title='WebSocket 连接（地址、建连接时的调用栈、收发的每条消息）'><input type='checkbox' data-req-type='ws'>套接字</label>
+                    <label class='settings-chip' title='返回的是 WebAssembly 模块（application/wasm）'><input type='checkbox' data-req-type='wasm'>Wasm</label>
+                    <label class='settings-chip' title='别的类型（预取、CORS 预检、文本轨道……）'><input type='checkbox' data-req-type='other'>其他</label>
+                  </div>
+                </div>
+                <label class='settings-row' title='「请求」页的返回内容（和解出的明文）是 JSON 或 JSONP（cb({…})）时，按缩进排好再显示，内容不变。取消勾选按原样显示。显示不下的部分用省略号表示，点一下内容展开全部'>
+                  <span class='settings-text'><b>返回内容格式化</b><small>返回的是 JSON 时按缩进排好再显示，内容不变</small></span>
+                  <input type='checkbox' role='switch' class='settings-switch' id='opt-format-response' checked></label>
+              </div>
+            </div>
           </div>
-          <label class='settings-opt' title='「请求」页的返回内容（和解出的明文）是 JSON 或 JSONP（cb({…})）时，按缩进排好再显示，内容不变。取消勾选按原样显示。显示不下的部分用省略号表示，点一下内容展开全部'><input type='checkbox' id='opt-format-response' checked> 返回内容格式化</label>
-        </div>
-        <div class='settings-group'>
-          <h3>其他</h3>
-          <button id='btn-reset-layout' class='btn' title='布局、同步滚动、抽屉、宽度都恢复默认'>恢复默认布局</button>
-          <button id='btn-clear-site-cache' class='btn' title='清掉插件为当前网站保存的脚本、还原结果、上次选中的文件，以及这次取得的解码值、断点值、请求证据。不动浏览器自己的缓存和 Cookie'>清理这个网站的缓存</button>
-          <div id='clear-site-cache-msg' class='settings-note' hidden></div>
+          <div class='settings-col'>
+            <div class='settings-group'>
+              <h3>手动断点</h3>
+              <div class='settings-card'>
+                <label class='settings-row' title='断点命中后自动分析当前函数里的解码调用，把已确认的值应用到右栏'>
+                  <span class='settings-text'><b>命中后自动解码</b><small>断点停下后，算出当前函数里加密的字符串，写进还原后代码</small></span>
+                  <input type='checkbox' role='switch' class='settings-switch' id='man-auto' checked></label>
+                <label class='settings-row' title='断点时只对达到这个可信度的候选解码函数自动解码。中等可信度的候选也算时，解码出的值同样要通过验证才会替换'>
+                  <span class='settings-text'><b>解码函数门槛</b><small>放宽到中等会多认一些，解出的值同样要通过验证才替换</small></span>
+                  <select id='opt-min-confidence' class='cap-select settings-select'>
+                    <option value='high'>只用高可信度（默认）</option>
+                    <option value='medium'>高和中等可信度</option>
+                  </select></label>
+                <label class='settings-row' title='页面执行 debugger 语句（无限 debugger 反调试）时直接继续运行：有 URL 的脚本在那个位置设「这里不再暂停」（与 DevTools 的 Never pause here 相同）；Function、eval 生成的匿名脚本已列入插件的忽略列表，页面反复生成时会提示你在 DevTools 设置里也忽略匿名脚本；一个函数不停地调用自己、每一层生成一段的（混淆器的 debugProtection），把那个函数换成空函数，网页别的代码不动。你自己下的断点照常暂停、自动解码。关掉后 debugger 语句照常暂停'>
+                  <span class='settings-text'><b>自动跳过页面里的 debugger 语句</b><small>网站反复用 debugger 卡住页面时直接继续运行；你自己下的断点照常停</small></span>
+                  <input type='checkbox' role='switch' class='settings-switch' id='opt-skip-debugger' checked></label>
+                <label class='settings-row' title='断点暂停时，在原始代码里选中一段、鼠标停在上面显示它此刻的值，提示框放在选区的哪一边'>
+                  <span class='settings-text'><b>悬停显示位置</b><small>断点停着时选中一段原始代码，鼠标停上去会显示它的值；这里选提示框放哪边</small></span>
+                  <select id='opt-tip-pos' class='cap-select settings-select'>
+                    <option value='above'>上方（默认）</option>
+                    <option value='below'>下方</option>
+                    <option value='auto'>自动（空间大的一边）</option>
+                  </select></label>
+              </div>
+            </div>
+            <div class='settings-group'>
+              <h3>其他</h3>
+              <div class='settings-card'>
+                <div class='settings-row'>
+                  <span class='settings-text'><b>恢复默认布局</b><small>两栏布局、同步滚动、面板的位置和大小都恢复默认</small></span>
+                  <button id='btn-reset-layout' class='btn settings-btn' title='布局、同步滚动、抽屉、宽度都恢复默认'>恢复</button></div>
+                <div class='settings-row'>
+                  <span class='settings-text'><b>清理这个网站的缓存</b><small>清掉插件为当前网站保存的脚本、还原结果和这次取得的值。浏览器自己的缓存和 Cookie 不动</small></span>
+                  <button id='btn-clear-site-cache' class='btn settings-btn' title='清掉插件为当前网站保存的脚本、还原结果、上次选中的文件，以及这次取得的解码值、断点值、请求证据。不动浏览器自己的缓存和 Cookie'>清理</button></div>
+                <div id='clear-site-cache-msg' class='settings-note' role='status' hidden></div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

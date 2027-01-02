@@ -116,6 +116,9 @@ const APART_ROUNDS = 2;
 const ENOUGH_ROUNDS = 12;
 const LATE_MS = 2e3;
 const OFTEN_ROUNDS = 5;
+const STRAY_ROUNDS = 10;
+const STRAY_MS = 6e4;
+const KEPT_ROUNDS = 20;
 const OFTEN_MS = 1e4;
 const YOUNG_MS = 15e3;
 const KEEP = 400;
@@ -213,7 +216,13 @@ class SelfCalls {
         else if (!young && done.length >= ENOUGH_ROUNDS) out.push({ key, why: "enough" });
         continue;
       }
-      if (f.kept || held) continue;
+      const last = done.slice(-STRAY_ROUNDS), count = (x) => last.filter((r) => r.near === x).length;
+      const stray = !young && !f.stored && last.length === STRAY_ROUNDS && now - last[0].from <= STRAY_MS && last.every((r) => !r.place) && count("wanted") > 0 && count("wanted") * 2 <= STRAY_ROUNDS && !last.some((r) => this.sends.some((x) => x.wanted && !x.own && x.t >= r.from - NEAR_MS && x.t <= r.to + NEAR_MS)), others = count("other") > count("none");
+      if (f.kept && !f.stored && done.length >= KEPT_ROUNDS && done.slice(-KEPT_ROUNDS).every((r) => r.near !== "wanted")) f.kept = false;
+      if (f.kept || held) {
+        if (stray) out.push({ key, why: "stray", ...others ? { others: true } : {} });
+        continue;
+      }
       let idle = 0, same = 0, beside = 0, often = 0, timer = 0;
       for (let k = done.length - 1; k >= 0 && done[k].near !== "wanted" && !done[k].place; k--) {
         const r = done[k];
@@ -226,6 +235,7 @@ class SelfCalls {
       if (same >= SAME_ROUNDS && (!young || timer >= SAME_ROUNDS)) out.push({ key, why: "same" });
       else if (!young && beside >= BESIDE_ROUNDS) out.push({ key, why: "beside" });
       else if (!young && often >= OFTEN_ROUNDS) out.push({ key, why: "often" });
+      else if (stray) out.push({ key, why: "stray", ...others ? { others: true } : {} });
     }
     return out;
   }
@@ -236,7 +246,10 @@ class SelfCalls {
   /** 一直记，不再看它 */
   keep(key) {
     const f = this.fns.get(key);
-    if (f) f.kept = true;
+    if (f) {
+      f.kept = true;
+      f.stored = true;
+    }
   }
   forget(key) {
     this.fns.delete(key);
@@ -4194,7 +4207,7 @@ class CallRecorder {
     const plan = this.plan, doc = this.docs, on = () => this.active && this.plan === plan && this.docs === doc, now = this.pageTime();
     if (!plan || !on()) return;
     let due = this.turns.due(now, now - this.bornAt < YOUNG_MS, now < this.hold, (k) => !this.isNoisy(k) ? null : this.quiet.has(k) ? "quiet" : "loud");
-    const fresh = due.filter((x) => x.why === "beside" || x.why === "often");
+    const fresh = due.filter((x) => x.why === "beside" || x.why === "often" || x.why === "stray");
     if (fresh.length && await this.isStored(fresh)) {
       for (const x of fresh) this.turns.keep(x.key);
       due = due.filter((x) => !fresh.includes(x));
@@ -4202,7 +4215,7 @@ class CallRecorder {
     const free = !due.length || await this.pageIdle() !== false;
     if (!on()) return;
     const list = free ? due.filter((x) => !this.isOff(x.key)) : [];
-    for (const { key: k, why, own } of list) {
+    for (const { key: k, why, own, others } of list) {
       this.turns.forget(k);
       if (why === "drop") {
         this.unarm(k, "hot");
@@ -4211,7 +4224,8 @@ class CallRecorder {
       this.quiet.add(k);
       if (why === "apart") this.apart.add(k);
       if (own) this.retried.delete(k);
-      if (why === "same" || why === "often") this.signs.delete(k);
+      if (why === "stray") this.retried.add(k);
+      if (why === "same" || why === "often" || why === "stray" && !others) this.signs.delete(k);
       else this.signs.add(k);
       if (k >= 0 && this.staysPut(k)) this.letGo(k);
     }
@@ -4223,7 +4237,7 @@ class CallRecorder {
     };
     if (calm.length < list.length) this.hooks.log("info", "记录加密调用：" + names("drop") + " 所在的脚本一直在跑，你点了页面以后它又调用了几次，前后都没有请求，不再记录");
     if (calm.length) {
-      const parts = [["same", "每次记到的都一样"], ["beside", "都是给别的请求用的"], ["apart", "所在的脚本一直在跑"], ["noisy", "所在的脚本一直在跑，只跟着别的请求"], ["enough", "所在的脚本一直在跑，已经记了十几次"], ["often", OFTEN_MS / 1e3 + " 秒里好几次"]].flatMap(([why, text]) => names(why) ? [names(why) + "（" + text + "）"] : []);
+      const parts = [["same", "每次记到的都一样"], ["beside", "都是给别的请求用的"], ["apart", "所在的脚本一直在跑"], ["noisy", "所在的脚本一直在跑，只跟着别的请求"], ["enough", "所在的脚本一直在跑，已经记了十几次"], ["often", OFTEN_MS / 1e3 + " 秒里好几次"], ["stray", "大多数时候前后没有要找的请求"]].flatMap(([why, text]) => names(why) ? [names(why) + "（" + text + "）"] : []);
       this.hooks.log("info", "记录加密调用：页面自己一直在调用 " + parts.join("；") + (calm.every((x) => x.why === "enough") ? "" : "，前后没有要找的请求") + "。你没在操作页面的时候不再停在这里，免得开发者工具一直闪；你点页面、按键、刷新时照样记录");
     }
     if (!free || now < this.hold || this.turns.waiting(this.pageTime())) this.judgeSoon();
