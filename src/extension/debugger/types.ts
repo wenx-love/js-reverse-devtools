@@ -178,6 +178,8 @@ export interface DebuggerPanelMessage {
     /** 2026-12-03 路线第 8 项：返回头到了（状态码与类型） */
     /** cached：2026-12-06 同花顺，浏览器从缓存里拿的（没有发到服务器，没带 Cookie） */
     | { kind: 'network-response'; requestId: string; status: number; mimeType: string; cached?: boolean }
+    /** 2027-01-02：接口请求收完了，返回内容可以读了。size：网上传了多少字节（请求列表据此看它要不要解密） */
+    | { kind: 'network-done'; requestId: string; size: number }
     | { kind: 'network-set-cookie'; requestId: string; url: string; resourceType: string; documentURL: string; status: number; cookies: { name: string; httpOnly: boolean; expires?: number }[] }
     /**
      * 2026-12-06 华能电商（瑞数）：返回 412、202 的文档（挑战页）的 HTML，返回时就取下来（页面接着就重新打开，浏览器不再留它）。
@@ -422,6 +424,8 @@ export type PanelCommand =
   | { type: 'network-get-cookies'; tabId: number; requestId: number; url: string }
   /** 2026-12-10 同上：正文超过 32 KB 时面板只存了前一部分，复制时要整个正文（netRequestId：浏览器的请求编号；requestId 是这次问答的编号） */
   | { type: 'network-get-post-data'; tabId: number; requestId: number; netRequestId: string }
+  /** 2027-01-02：看一眼返回内容要不要解密（超过 2 MB 的不给） */
+  | { type: 'network-peek-body'; tabId: number; requestId: number; netRequestId: string }
   | { type: 'debugger-get-source'; tabId: number; scriptId: string; id?: number }
   /** 取一个脚本的 source map。内容分几条 source-map-part 回，最后一条带 end（没取成的带 why） */
   | { type: 'debugger-load-map'; tabId: number; id: number; url: string; scriptId: string }

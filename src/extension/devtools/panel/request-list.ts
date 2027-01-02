@@ -20,6 +20,7 @@ import { cookiesCameLate, renderRequestDetail } from './request-detail.js';
 import { prepareSoon } from './field-ahead.js';
 import { goneConns, pruneMessages, sockets } from './message-store.js';
 import { forgetGone } from './target-gone.js';
+import { markSoon, sealedTag } from './request-marks.js';
 import { targetTitle, targetWord } from './targets.js';
 
 let reqDirty = false;
@@ -119,6 +120,7 @@ export function renderRequestList(): void {
     reqListEl.insertBefore(el, cur);
   }
   while (cur) { const next = cur.nextElementSibling; cur.remove(); cur = next; }
+  markSoon();
 }
 export function requestRow(r: NetworkRequestInfo): HTMLElement {
   let row = reqRowOf.get(r);
@@ -139,6 +141,8 @@ export function requestRow(r: NetworkRequestInfo): HTMLElement {
     // 2026-12-06 同花顺：挑战页之后重新打开的文档（没勾「文档」也列出，标出来为什么列着）
     if (r.type === 'Document' && challengeBefore(r)) { const k = document.createElement('span'); k.className = 'req-kind'; k.textContent = '挑战后'; k.title = '打开这个地址时先返回了挑战页，这是之后重新打开的那一次（点开看挑战页）'; made.append(k); }
     else if (riverDoc(r)) made.append(riverTag());
+    const sealed = sealedTag(r);
+    if (sealed) made.append(sealed);
     made.append(u);
     made.addEventListener('click', () => {
       session.reqSelected = r.requestId;

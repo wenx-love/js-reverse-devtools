@@ -21,6 +21,7 @@ import { challengeBefore, listChallengeScripts, onSetCookie, reqCatOf, reqRowOf,
 import { handleScriptDiscovered, onScriptSourceResponse } from './page-scripts.js';
 import { selEvalPauseChanged } from './hover-value.js';
 import { dropCallRecordStart, onCallRecordEvent, onCallRecordResponse, updateCallRecBar } from './call-recording.js';
+import { requestDone } from './request-marks.js';
 import { handlePageReset, onNetworkRequest, onRequestCookies, renderRequestList, scheduleRequests } from './request-list.js';
 import { callsRecorded } from './request-detail.js';
 import { recheckAliasPairs, viewForPause } from './restored-view.js';
@@ -421,6 +422,7 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       break;
     }
 
+    case 'network-done': requestDone(ev.requestId, ev.size); break;
     case 'network-response': {
       // 2026-12-03 路线第 8 项：返回头到了，记下状态码与类型（重定向时同一个 requestId 有几次：返回头是最后那一次的）
       const r = [...requests].reverse().find((x) => x.requestId === ev.requestId);

@@ -4,8 +4,9 @@
 import { functionInView, mapRange } from '../../../core/pos-map.js';
 import { requestLabel } from '../../../core/semantic-names.js';
 import { classifyPayload, readablePlain, sha256Hex } from '../../../core/response-decode.js';
-import { bytesString, base64ToBytes, hexDump, knownBinaryFormat, utf8TextOf, binaryFacts } from '../../../core/binary-payload.js';
-import { cipherName, encodingFacts, decodeOnly, type SecretSource } from '../../../core/cipher-search.js';
+import { judgeBinary, judgePayload, plainSummary, type JudgedPayload, type PayloadPart } from '../../../core/response-kind.js';
+import { bytesString, base64ToBytes, hexDump, knownBinaryFormat, legacyTextOf, utf8TextOf, binaryFacts } from '../../../core/binary-payload.js';
+import { cipherName, decodeOnly, type SecretSource } from '../../../core/cipher-search.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
 import { nodeDecryptCode, type ExportKeyLayer, type DecryptExportContext } from '../../../core/cipher-export.js';
 import { envelopeText, keyEnvelope } from '../../../core/key-envelope.js';
@@ -27,7 +28,7 @@ import { refreshRestoredView } from './restored-view.js';
 import { callRec, cryptoCalls } from './recording-store.js';
 import { type DecryptCall, type RecordedKeyHit, keyLayerLines, keyOrigin, keySiteUses, keyTester, localDecrypt, recordedKeyDecrypt } from './decrypt-local.js';
 import { frameScriptOffset, wireFieldsOf } from './field-origin.js';
-import { requests } from './requests.js';
+import { WHERE_LABEL, requests, shortReqUrl } from './requests.js';
 import { bodyOf, sockets } from './message-store.js';
 import { placeFirst } from './targets.js';
 import { exportFunctionAt, showExport, tryDecryptCands } from './function-export.js';
@@ -73,6 +74,36 @@ function keyFieldLines(k: KeyField): HTMLElement[] {
   out.push(provEvidence('依据：' + (k.format === '模和指数' ? '同一个对象里有公钥指数，它是奇数、正好 ' + k.bits + ' 位' : k.point ? '里面的坐标在 ' + k.alg + ' 的曲线上' : '解码后整段是标准的 ' + k.format + ' 结构')));
   return out;
 }
+/** 后面的请求原样带着这个值：在哪个字段、哪个请求。看它之后的 80 个请求 */
+function carriedLater(r: NetworkRequestInfo): (value: string) => string | null {
+  const at = requests.indexOf(r);
+  let sent: { text: string; at: string }[] | null = null;
+  return (value) => {
+    if (at < 0 || value.length < 16 || value.length > 8192) return null;
+    sent ??= requests.slice(at + 1, at + 81).flatMap((x) => wireFieldsOf(x).filter((f) => f.value.length >= 16).map((f) => ({ text: f.value, at: WHERE_LABEL[f.where] + ' ' + f.path + '，' + shortReqUrl(x.url) })));
+    return sent.find((x) => x.text.includes(value))?.at ?? null;
+  };
+}
+/**
+ * 2027-01-01 用户：「响应哪些不需要解密的哪些要解密的还分不清」。返回内容里的每一段先分清是什么（core/response-kind.ts），要解的才往下找密钥、试解密。
+ * 大的在 Worker 里分；request-marks.ts 在请求列表里标出来的也用它
+ */
+export async function judgeResponse(r: NetworkRequestInfo, body: string, owner: 'resp'): Promise<JudgedPayload>;
+export async function judgeResponse(r: NetworkRequestInfo, body: string, owner: 'ahead'): Promise<JudgedPayload | null>;
+export async function judgeResponse(r: NetworkRequestInfo, body: string, owner: 'resp' | 'ahead'): Promise<JudgedPayload | null> {
+  const here = (): JudgedPayload => { const info = classifyPayload(body); return { info, ...judgePayload(info.encoded, body) }; };
+  let got: JudgedPayload;
+  if (body.length <= 100_000) got = here();
+  else {
+    const far = await localTry<JudgedPayload>({ job: 'judge-payload', text: body }, owner, '返回内容：分清哪些要解密出错');
+    // 列表上标的（ahead）：Worker 让给了用户点的那个，不在面板主线程上硬算
+    if (!far && owner === 'ahead') return null;
+    got = far ?? here();
+  }
+  // 后面的请求原样带着的，是拿来用的令牌
+  return got.need === 'no' ? got : { info: got.info, ...judgePayload(got.info.encoded, body, carriedLater(r)) };
+}
+const nameOfPart = (p: PayloadPart): string => (p.path === '(正文)' ? '整个返回内容' : p.path);
 /** 返回内容是加密的：这条请求的详情里要有「记录加密调用」那一行（「加密字段」那一节里一直有；这里是兜底），补在这一节里 */
 function ensureRecBar(out: HTMLElement): void {
   // 等这条请求的详情放到页面上再看：正在画的时候，上一条请求的那一行还在页面上
@@ -138,7 +169,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   if (got.base64Encoded) {
     bin = base64ToBytes(got.body);
     fmt = bin ? knownBinaryFormat(bin, r.mimeType ?? '') : null;
-    const text = bin && !fmt ? utf8TextOf(bin) : null;
+    const text = bin && !fmt ? utf8TextOf(bin) ?? legacyTextOf(bin, r.mimeType ?? '') : null;
     if (text !== null) { body = text; bin = null; }
   }
   const sha = await sha256Hex(bin ?? body);
@@ -148,23 +179,43 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   if (got.base64Encoded && !bin && body === got.body) { lines.push(provLine('warn', '二进制内容，调试器给的 Base64 解不开')); finish(true); return; }
   if (fmt) { lines.push(provLine('info', '二进制内容：' + fmt + '，不是密文，不在这里解')); finish(true); return; }
   let info: ReturnType<typeof classifyPayload>;
+  /** 分不清要不要解的：没解出来时说一声，可能本来就不用解 */
+  let maybe: HTMLElement[] = [];
   if (bin) {
     lines.push(bodyBlock(hexDump(bin), { encoded: true }));
+    const j = judgeBinary(bin);
+    if (j.kind === 'packed') { lines.push(provHead('ok', '不用解密', '二进制内容，' + j.why)); finish(true); return; }
     info = { kind: 'encoded', encoded: [{ path: '(正文)', value: bytesString(bin), guess: '二进制' }] };
     // 只写看得出来的事实（多少字节、开头的格式标记），不由此猜算法
-    lines.push(provLine('warn', '看起来加密过：' + binaryFacts(bin)));
+    lines.push(provHead('warn', j.kind === 'cipher' ? '要解密' : '分不清要不要解密', binaryFacts(bin) + '，' + j.why));
+    if (j.kind === 'unsure') maybe = [provLine('info', '没解出来，也可能本来就不用解密：' + j.why)];
   } else {
-    info = classifyPayload(body);
+    const judged = await judgeResponse(r, body, 'resp');
+    if (seq !== respSeq) return;
+    info = judged.info;
     if (info.kind !== 'empty') lines.push(bodyBlock(body, { encoded: info.kind === 'encoded' || (info.kind === 'text' && !!info.keys) }));
     if (info.kind !== 'empty') for (const k of info.keys?.slice(0, 4) ?? []) lines.push(...keyFieldLines(k));
-    if (info.encoded.length === 0) {
-      if (info.keys && info.kind !== 'json') { finish(true); return; }
-      lines.push(provLine('info', info.kind === 'json' ? info.keys ? '别的内容是普通 JSON，没有看起来加密的字段' : '是普通 JSON，没有看起来加密的字段' : info.kind === 'empty' ? '返回内容是空的' : '是普通文本'));
+    if (info.keys && info.kind !== 'json' && info.kind !== 'empty' && !info.encoded.length) { finish(true); return; }
+    const size = (p: PayloadPart): number => p.value.length, todo = (['cipher', 'unsure'] as const).flatMap((k) => judged.parts.filter((p) => p.kind === k).sort((a, b) => size(b) - size(a)));
+    // 主要内容只是编码过的（Base64 的 JSON）：下面解码出来给看
+    const coded = todo.length ? undefined : judged.parts.filter((p) => p.kind === 'encoded' && size(p) >= body.length * 0.25).sort((a, b) => size(b) - size(a))[0];
+    const plain = plainSummary(judged.parts.filter((p) => p !== coded));
+    if (!todo.length && !coded) {
+      lines.push(info.kind === 'empty' ? provLine('info', '返回内容是空的') : provHead('ok', '不用解密', (info.keys ? '别的内容' : '') + (info.kind === 'json' ? '是普通 JSON' : '是普通文本') + (info.wrapped ? '，外面包着一层回调' : '')));
+      // 看着像乱码、其实不用解的那些：写明是什么
+      if (plain.length) lines.push(provEvidence('看着像乱码的：' + plain.join('；')));
       finish(true);
       return;
     }
-    // 只写看得出来的事实（怎么编码的、解码后多少字节），不按长度猜算法：算法要解出来了才算数
-    lines.push(provLine('warn', '看起来加密或编码过的部分：' + info.encoded.slice(0, 4).map((e) => e.path + '（' + encodingFacts(e.value) + '）').join('；')));
+    // 只写看得出来的事实（怎么编码的、解码后多少字节、占多少），不按长度猜算法：算法要解出来了才算数
+    if (todo.length) lines.push(provHead('warn', judged.need === 'yes' ? '要解密' : '分不清要不要解密', todo.slice(0, 4).map((p) => nameOfPart(p) + '（' + p.why + '）').join('；') + (todo.length > 4 ? ' 等 ' + todo.length + ' 处' : '')));
+    if (plain.length) lines.push(provEvidence((todo.length ? '不用解的：' : '看着像乱码的：') + plain.join('；')));
+    // 看得出是 ECB 的：没解出来时说一声，解开只差密钥
+    const ecb = /个 (16|8) 字节的块和别的一样/.exec(todo[0]?.why ?? '')?.[1];
+    if (ecb) maybe = [provLine('info', '看得出是 ECB 模式：不用 IV，只差密钥；' + ecb + ' 个字节一块，' + (ecb === '16' ? 'AES、SM4 都是这样' : 'DES、3DES 都是这样'))];
+    if (judged.need === 'unsure') maybe = [provLine('info', '没解出来，也可能本来就不用解密：' + todo[0].why)];
+    const fieldOf = new Map(info.encoded.map((e) => [e.path + '\n' + e.value, e]));
+    info = { ...info, encoded: (coded ? [coded] : todo.slice(0, 20)).map((p) => fieldOf.get(p.path + '\n' + p.value)!) };
   }
   session.reqSealed = r.requestId;
   out.replaceChildren(...lines, provLine('info', '正在找页面里的解密函数…'));
@@ -285,7 +336,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
       // 整份响应体是 JSON 时导出 decryptResponse(resp)：密钥从响应字段按已核对出的密钥链现场算，不再把最终密钥写死
       let respJson: unknown = undefined;
       try { respJson = JSON.parse(body); } catch { /* 不是 JSON：退回单段密文的导出 */ }
-      const useResponse = respJson !== null && typeof respJson === 'object' && path !== '(正文)';
+      const useResponse = respJson !== null && typeof respJson === 'object' && path !== '(正文)' && !info.encoded[0].inner;
       const keySource = recKey ? '密钥出自记录到的' + labelInText(recKey.row.label) + '的返回值' : undefined;
       const keyNote = recKey && !keyLayers.length ? '记录到的密钥来源调用（' + recKey.row.label + '）没有核对出可导出的解密层' : undefined;
       const ctx: DecryptExportContext | undefined = useResponse
@@ -385,7 +436,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
   const direct = local.direct ?? more.direct;
   if (cands.length === 0 && !direct) {
     if (partial) { await showLocal(partial); return; }
-    finish(false, provHead('warn', '加密方式', '不确定'), provEvidence('没解出来。' + localNote(locals) + '。在调用栈上的脚本和当前脚本里也没找到解密函数（名字像 decrypt / decode，或里面调用了 AES.decrypt 一类的函数）', { hide: true }),
+    finish(false, provHead('warn', '加密方式', '不确定'), ...maybe, provEvidence('没解出来。' + localNote(locals) + '。在调用栈上的脚本和当前脚本里也没找到解密函数（名字像 decrypt / decode，或里面调用了 AES.decrypt 一类的函数）', { hide: true }),
       provEvidence('可以在处理返回内容的地方下断点，看是哪个函数把它变成明文的'), ...(rec ? [] : [unsolved()]));
     return;
   }
@@ -420,7 +471,7 @@ async function showResponseIn(r: NetworkRequestInfo, out: HTMLElement): Promise<
     if (partial) { await showLocal(partial); return; }
     const place = rec ? await recPlace() : [unsolved()];
     if (!alive() || !place) return;
-    finish(false, provHead('warn', '加密方式', '不确定'), provEvidence('没解出来。' + localNote(locals) + '。页面里的函数试了 ' + Math.min(cands.length, 16) + ' 个候选，都没解出明文：' + tries.slice(0, 6).join('；'), { hide: true }), ...place);
+    finish(false, provHead('warn', '加密方式', '不确定'), ...maybe, provEvidence('没解出来。' + localNote(locals) + '。页面里的函数试了 ' + Math.min(cands.length, 16) + ' 个候选，都没解出明文：' + tries.slice(0, 6).join('；'), { hide: true }), ...place);
     return;
   }
   const h = hit as NonNullable<typeof hit>;

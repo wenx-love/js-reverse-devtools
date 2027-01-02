@@ -20,6 +20,8 @@ export interface EncodedField {
   value: string;
   /** 按形状推测 */
   guess: string;
+  /** 2027-01-02：它在一段写成字符串的 JSON 里（"data": "{\"list\": …}"），路径不能直接从返回内容里取到 */
+  inner?: true;
 }
 
 export interface PayloadInfo {
@@ -29,6 +31,8 @@ export interface PayloadInfo {
   encoded: EncodedField[];
   /** 是一把密钥（公钥、私钥）的部分：看着也像密文，但不用解，不放进 encoded（key-text.ts）。没有就不带 */
   keys?: KeyField[];
+  /** JSON 外面包着一层：jQuery12345({…}) 这样的回调，或者开头有防直接引用的 )]}' */
+  wrapped?: true;
 }
 
 const WHOLE = '(正文)';
@@ -57,29 +61,42 @@ export function looksEncoded(v: string): boolean {
   return true;
 }
 
-/** 给返回内容分类，找出看起来加密的部分 */
+/** JSON 外面包着的一层去掉：回调函数（JSONP）、防直接引用的开头。没有包着、里面不是 JSON 的 null */
+function unwrapped(s: string): string | null {
+  const guard = /^(?:\)\]\}'?,?|while\s*\(1\);|for\s*\(;;\);)\s*/.exec(s);
+  if (guard) return s.slice(guard[0].length);
+  const open = /^(?:\/\*[^*]*\*\/)?\s*(?:typeof [\w$.]+ === ?'function' && )?[A-Za-z_$][\w$.]{0,120}\s*\(\s*(?=[[{])/.exec(s);
+  const end = open && /\)\s*;?\s*$/.exec(s.slice(-40));
+  return open && end ? s.slice(open[0].length, s.length - 40 < 0 ? end.index : s.length - 40 + end.index) : null;
+}
+/** 一个返回内容最多挑这么多段：列表里每项都有一个的，数够了才看得出是编号 */
+const ENCODED_MAX = 200;
+/** 给返回内容分类，找出字符像加密、编码过的部分。是不是真的密文、要不要解，见 response-kind.ts */
 export function classifyPayload(text: string): PayloadInfo {
   const s = text.trim();
   if (!s) return { kind: 'empty', encoded: [] };
+  if (!/^[[{"]/.test(s)) { const in0 = unwrapped(s), got = in0 === null ? null : classifyPayload(in0); if (got?.kind === 'json') return { ...got, wrapped: true }; }
   if (s.startsWith('{') || s.startsWith('[')) {
     try {
       const json = JSON.parse(s);
       const encoded: EncodedField[] = [], keys: KeyField[] = [];
-      const walk = (v: unknown, path: string, depth: number) => {
-        if (depth > 6 || encoded.length >= 20) return;
+      const walk = (v: unknown, path: string, depth: number, inner = false) => {
+        if (depth > 8 || encoded.length >= ENCODED_MAX) return;
         if (typeof v === 'string') {
           const key = keys.length < 20 ? keyTextOf(v) : null;
           if (key) { keys.push({ ...key, path: path || WHOLE }); return; }
-          if (looksEncoded(v)) encoded.push({ path: path || WHOLE, value: v, guess: guessByShape(v) ?? '编码过的数据' });
+          if (looksEncoded(v)) encoded.push({ path: path || WHOLE, value: v, guess: guessByShape(v) ?? '编码过的数据', ...(inner ? { inner: true as const } : {}) });
+          // 写成字符串的 JSON：里面再看一遍
+          else if (v.length > 30 && /^\s*[[{]/.test(v)) { let in1: unknown; try { in1 = JSON.parse(v); } catch { return; } if (in1 && typeof in1 === 'object') walk(in1, path, depth + 1, true); }
           return;
         }
-        if (Array.isArray(v)) { v.slice(0, 50).forEach((x, i) => walk(x, path + '[' + i + ']', depth + 1)); return; }
+        if (Array.isArray(v)) { v.slice(0, 50).forEach((x, i) => walk(x, path + '[' + i + ']', depth + 1, inner)); return; }
         if (!v || typeof v !== 'object') return;
         // 模和指数分开写的公钥：模单独看就是一段够长的 Base64、十六进制
         const split = splitKeyOf(v as Record<string, unknown>);
         for (const [k, x] of Object.entries(v)) {
           const at = path ? path + '.' + k : k;
-          if (split?.name === k) keys.push({ ...split.key, path: at }); else walk(x, at, depth + 1);
+          if (split?.name === k) keys.push({ ...split.key, path: at }); else walk(x, at, depth + 1, inner);
         }
       };
       walk(json, '', 0);

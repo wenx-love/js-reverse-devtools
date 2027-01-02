@@ -585,6 +585,18 @@ async function handlePanelCommand(
         break;
       }
 
+      case 'network-peek-body': {
+        // 2027-01-02 请求列表里标「要解密」（panel/request-marks.ts）：和点开看的返回内容（network-response-body，排队、一次一个）分开走，不挡着用户点的
+        try {
+          const r: any = await cdp.sendCommand(msg.tabId, 'Network.getResponseBody', { requestId: msg.netRequestId });
+          const body = String(r?.body ?? '');
+          port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: body.length <= 2_000_000, data: body.length <= 2_000_000 ? { body, base64Encoded: !!r?.base64Encoded } : null });
+        } catch (e: any) {
+          port.postMessage({ type: 'breakpoint-response', requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });
+        }
+        break;
+      }
+
       case 'network-get-post-data': {
         // 2026-12-10 用户（右键复制成 Python / fetch 请求）：正文超过 32 KB 时面板只存了前一部分，复制时向浏览器要整个正文（4 MB 以内）
         try {

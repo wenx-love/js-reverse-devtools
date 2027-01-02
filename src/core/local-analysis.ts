@@ -23,7 +23,8 @@ import { searchCipher, decodeOnly, type SecretSource, type CipherHit, type Ciphe
 import { hexBytes } from './algo-kit.js';
 import { aesBoxes, detectCryptoConstants, hashCandidates, type CryptoFinding } from './crypto-detect.js';
 import { earlierValues, recomputeDigest, variantsFromFindings, formulaText, formulaValues, formulaInput, type Atom, type DigestKind } from './field-verdict.js';
-import { decryptCandidates, outsideRefsFor, type DecryptCandidate, type OutsideRef } from './response-decode.js';
+import { classifyPayload, decryptCandidates, outsideRefsFor, type DecryptCandidate, type OutsideRef } from './response-decode.js';
+import { judgePayload, type JudgedPayload } from './response-kind.js';
 import { exportStatic, type ExportStatic } from './export-static.js';
 import { planFunctionExport, type ExportPlan, type ExportReject, type ExportValues } from './function-export.js';
 import { shapeCandidates, type ShapeCandidate } from './shape-candidates.js';
@@ -94,6 +95,8 @@ export type LocalJob =
   | { job: 'outside-refs'; code: string; items: { start: number; end: number }[] }
   /** 只是编码、没有加密的：解码（可以再有一层压缩）之后的文本 */
   | { job: 'decode-only'; value: string }
+  /** 返回内容里像编码过的各段、每一段是什么、要不要解密（response-kind.ts）。大的在 Worker 里做 */
+  | { job: 'judge-payload'; text: string }
   /** 切出 at 所在的函数与它的依赖（沙箱里解密用） */
   | { job: 'export-plan'; code: string; at: number; as?: string }
   /** 2026-12-26 「复现代码」：这几个位置所在的函数要用外面的哪些名字（live-text.ts） */
@@ -241,7 +244,7 @@ const rsaOpened = (r: RsaCallDecrypt | null, texts: string[]): RsaOpened | null 
 };
 /** field-scan 的结果。gain：还原视图比原文多得出什么（要等还原视图）；null 时 writers 是原文里的写入位置 */
 export interface FieldScan { gain: ViewGain; writers: FieldWriter[] | null }
-export type LocalResult = ValueCall[] | NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
+export type LocalResult = ValueCall[] | NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | JudgedPayload | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
@@ -460,6 +463,7 @@ function runJob(j: LocalJob): LocalResult {
       return outsideRefsFor(astOf(j.code) as any, j.code, j.items);
     case 'decode-only':
       return decodeOnly(j.value);
+    case 'judge-payload': { const info = classifyPayload(j.text); return { info, ...judgePayload(info.encoded, j.text) } satisfies JudgedPayload; }
     case 'live-fns': return fnTexts(astOf(j.code) as any, j.code, j.items);
     case 'export-plan':
       return planFunctionExport(j.code, j.at, j.as);

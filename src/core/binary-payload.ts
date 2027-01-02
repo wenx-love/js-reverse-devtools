@@ -114,6 +114,18 @@ export function utf8TextOf(b: Bytes): string | null {
   return ctl * 50 <= s.length ? s : null;
 }
 
+/**
+ * Content-Type 说是文字、却不是 UTF-8 的：老网站的 GBK，或者夹着几个坏字节的脚本（2027-01-02 量真实网站时，阿里验证码的一个 .js 被当成了二进制密文）。
+ * 密文也会被标成 text/html：按 GBK 解得通、控制字符很少的才算
+ */
+export function legacyTextOf(b: Bytes, mime: string): string | null {
+  if (!/javascript|json|html|css|xml|^text\//i.test(mime)) return null;
+  const fine = (s: string, bad: RegExp): boolean => (s.match(bad) ?? []).length * 50 <= s.length;
+  try { const s = new TextDecoder('gb18030', { fatal: true }).decode(b); if (fine(s, /[\x00-\x08\x0b\x0c\x0e-\x1f\ue000-\uf8ff]/g)) return s; } catch { /* 不是 GBK */ }
+  const s = new TextDecoder('utf-8').decode(b);
+  return fine(s, /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g) ? s : null;
+}
+
 /** 开头可读的那一段（格式的标记，例如 "HS_CRYPT_V3"）有几个字节 */
 function readableHead(b: Bytes): number {
   let n = 0;

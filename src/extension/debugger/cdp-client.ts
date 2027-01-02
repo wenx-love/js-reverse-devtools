@@ -830,6 +830,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       emit(tabId, { type: 'debugger-event', event: { kind: 'network-response', requestId: String(p.requestId), status, mimeType: String(p.response.mimeType || ''), ...(cached ? { cached: true } : {}) } });
     }
   } else if (method === 'Network.loadingFinished') {
+    const id = String((params as any)?.requestId ?? '');
+    if (/^(?:XHR|Fetch|Script|Other)$/.test(reqMetaOf(tabId).get(id)?.type ?? '')) emit(tabId, { type: 'debugger-event', event: { kind: 'network-done', requestId: id, size: Number((params as any)?.encodedDataLength) || 0 } });
     if (!sid) rounds.finished(tabId, String((params as any)?.requestId ?? ''), Number((params as any)?.encodedDataLength) || 0);
     socketFeedOf(tabId, sid).finished(String((params as any)?.requestId ?? ''));
   } else if (method === 'Network.loadingFailed') {
