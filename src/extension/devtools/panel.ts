@@ -15,6 +15,7 @@ import './layout.js';
 import { initManualPanel } from './manual-panel.js';
 import { initVmPanel } from './vm-panel.js';
 import { initWasmPanel } from './wasm-panel.js';
+import { showWasmJs } from './panel/wasm-js-window.js';
 import { buildCallReader } from '../../core/vm-trace.js';
 import { getScriptAst } from '../../core/capture-validation.js';
 import { lineStartOffsets } from '../../core/generator.js';
@@ -510,6 +511,7 @@ session.vmPanel = initVmPanel({
 // 2026-12-04 路线第 7 项：「WASM」页
 session.wasmPanel = initWasmPanel({
   calls: (sid) => session.vmPanel?.wasmCalls(sid) ?? [],
+  toJs: (mod, name, calls) => { void showWasmJs(mod, name, calls); },
   showVmPane: () => { (document.querySelector('.dock-tab[data-pane="vm"]') as HTMLElement | null)?.click(); },
   log: (level, message) => rtLog(level, message),
 });

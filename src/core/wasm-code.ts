@@ -80,7 +80,23 @@ class R {
     this.p += n;
     return s;
   }
-  limits(): void { const flag = this.byte(); this.u32(); if (flag & 1) this.u32(); }
+  limits(): { min: number; max: number | null } { const flag = this.byte(), min = this.u32(); return { min, max: flag & 1 ? this.u32() : null }; }
+  /** 内存读写的立即数：返回偏移 */
+  memArg(): number { const align = this.u32(); if (align & 0x40) this.u32(); return this.u32(); }
+  /** 跳过这条指令的立即数 */
+  skip(op: number): void { skipImmediates(this, op); }
+  /** 常量表达式的值：一条常量指令的，写成 JS 的写法；别的（读页面给的全局变量……）null */
+  constValue(): string | null {
+    const from = this.p, op = this.byte();
+    let v: string | null = null;
+    if (op === 0x41) v = String(this.sleb(32));
+    else if (op === 0x42) v = this.sleb(64) + 'n';
+    else if (op === 0x43 || op === 0x44) { const d = new DataView(this.b.buffer, this.b.byteOffset + this.p, 8 - (op === 0x43 ? 4 : 0)); v = String(op === 0x43 ? d.getFloat32(0, true) : d.getFloat64(0, true)); this.p += op === 0x43 ? 4 : 8; }
+    if (v !== null && this.b[this.p] === 0x0b) { this.p++; return v; }
+    this.p = from;
+    this.skipConstExpr();
+    return null;
+  }
   skipConstExpr(): void {
     for (let guard = 0; guard < 64; guard++) {
       const op = this.byte();
@@ -96,7 +112,7 @@ class R {
 }
 
 /** 块类型：0x40（空）、一个字节的值类型、(ref null? 堆类型)、或类型下标（s33） */
-function skipBlockType(r: R): void {
+export function skipBlockType(r: R): void {
   const x = r.b[r.p];
   if (x === 0x63 || x === 0x64) { r.p++; r.skipLeb(); return; }
   if (x >= 0x40 && x <= 0x7f) { r.p++; return; }
@@ -178,17 +194,35 @@ function scanExits(b: Uint8Array, entry: number, end: number): { exits: number[]
 
 interface Body { start: number; entry: number; end: number; locals: string[] }
 
+/** core/wasm-js.ts 翻译用的：整个模块的结构 */
+export type WasmModule = Parsed;
+export { R as BytesReader };
+export const readModule = (bytes: Uint8Array): WasmModule => parseModule(bytes);
+
 interface Parsed {
   types: { params: string[]; results: string[] }[]; funcType: number[]; imported: number; exports: { name: string; index: number }[]; bodies: Body[];
   /** 导入的函数的名字（按函数下标） */
   importNames: string[];
   /** 数据段：在模块里的字节范围、写到内存的地址（主动段的偏移是 i32 常量时） */
   data: { start: number; end: number; address: number | null }[];
+  /** 放进函数表的函数（call_indirect 从这里面挑）；认不全时少几个 */
+  elems: number[];
+  /** 在函数表的第几个（地址写死的那几段） */
+  elemAt: { at: number; f: number }[];
+  /** 导入的函数：哪个模块的哪个名字（按函数下标） */
+  importList: { module: string; name: string }[];
+  /** 内存有几页（导入的也算） */
+  memory: { min: number; max: number | null } | null;
+  /** 全局变量（导入的在前）：value 是初始值的 JS 写法，由页面给的 null */
+  globals: { type: string; value: string | null }[];
+  start: number | null;
+  /** 表（导入的在前）：放什么、一开始多大 */
+  tables: { type: string; min: number }[];
 }
 
 function parseModule(b: Uint8Array): Parsed {
   if (b.length < 8 || b[0] !== 0x00 || b[1] !== 0x61 || b[2] !== 0x73 || b[3] !== 0x6d) throw new Error('不是 WASM 模块（开头不是 \\0asm）');
-  const out: Parsed = { types: [], funcType: [], imported: 0, exports: [], bodies: [], importNames: [], data: [] };
+  const out: Parsed = { types: [], funcType: [], imported: 0, exports: [], bodies: [], importNames: [], data: [], elems: [], elemAt: [], importList: [], memory: null, globals: [], start: null, tables: [] };
   const r = new R(b, 8);
   while (r.p < b.length) {
     const id = r.byte();
@@ -209,19 +243,28 @@ function parseModule(b: Uint8Array): Parsed {
     } else if (id === 2) {
       const n = s.vec();
       for (let i = 0; i < n; i++) {
-        s.name();
-        const nm = s.name();
+        const from = s.name(), nm = s.name();
         const k = s.byte();
-        if (k === 0) { out.funcType.push(s.u32()); out.imported++; out.importNames.push(nm); }
-        else if (k === 1) { s.byte(); s.limits(); }
-        else if (k === 2) s.limits();
-        else if (k === 3) { s.byte(); s.byte(); }
+        if (k === 0) { out.funcType.push(s.u32()); out.imported++; out.importNames.push(nm); out.importList.push({ module: from, name: nm }); }
+        else if (k === 1) { const type = valType(s.byte()); out.tables.push({ type, min: s.limits().min }); }
+        else if (k === 2) out.memory ??= s.limits();
+        else if (k === 3) { out.globals.push({ type: valType(s.byte()), value: null }); s.byte(); }
         else if (k === 4) { s.byte(); s.u32(); }
         else throw new Error('不认识的导入种类 ' + k);
       }
     } else if (id === 3) {
       const n = s.vec();
       for (let i = 0; i < n; i++) out.funcType.push(s.u32());
+    } else if (id === 4) {
+      // 表的几种新写法（带初始值、类型写成两个字节的）读不懂就算了，只有用到它的函数翻不了
+      try { const n = s.vec(); for (let i = 0; i < n; i++) { const type = valType(s.byte()); if (type !== 'funcref' && type !== 'externref') break; out.tables.push({ type, min: s.limits().min }); } } catch { /* 少几个 */ }
+    } else if (id === 5) {
+      if (s.vec()) out.memory ??= s.limits();
+    } else if (id === 6) {
+      const n = s.vec();
+      for (let i = 0; i < n; i++) { const type = valType(s.byte()); s.byte(); out.globals.push({ type, value: s.constValue() }); }
+    } else if (id === 8) {
+      out.start = s.u32();
     } else if (id === 7) {
       const n = s.vec();
       for (let i = 0; i < n; i++) {
@@ -230,6 +273,23 @@ function parseModule(b: Uint8Array): Parsed {
         const index = s.u32();
         if (k === 0 && out.exports.length < MAX_EXPORTS) out.exports.push({ name, index });
       }
+    } else if (id === 9) {
+      // 元素段的几种写法（标志的三位：被动 / 声明、带表下标、写成表达式）；看不懂的不要，后面的段照读
+      try {
+        const n = s.vec();
+        for (let i = 0; i < n; i++) {
+          const flag = s.u32(), passive = (flag & 1) === 1, exprs = (flag & 4) === 4;
+          if (!passive && flag & 2) s.u32();
+          const base = passive ? null : s.constValue();
+          if (passive || flag & 2) s.byte();
+          const cnt = s.vec(), put = (k: number, f: number): void => { out.elems.push(f); if (base !== null) out.elemAt.push({ at: Number(base) + k, f }); };
+          for (let k = 0; k < cnt; k++) {
+            if (!exprs) { put(k, s.u32()); continue; }
+            if (s.b[s.p] === 0xd2) { const save = s.p; s.p++; put(k, s.u32()); s.p = save; }
+            s.skipConstExpr();
+          }
+        }
+      } catch { /* 少几个没关系 */ }
     } else if (id === 10) {
       const n = s.vec();
       for (let i = 0; i < n; i++) {
@@ -329,6 +389,54 @@ export function wasmCallGraph(bytes: Uint8Array): WasmCallGraph {
     open.push(o);
   }
   return { imported: m.imported, importNames: m.importNames, exports: m.exports, callees, open };
+}
+
+/**
+ * 2027-01-02（core/wasm-algos.ts 认算法用）：每个函数里写着的整数常量（按无符号存）、内存读写的偏移、直接调用的函数；数据段在哪、写到内存的哪里。
+ * open：有间接调用、或者指令没认全
+ */
+export interface WasmScan {
+  imported: number;
+  exports: { name: string; index: number }[];
+  bodies: { consts: Set<number>; consts64: Set<bigint>; offsets: Set<number>; calls: number[]; /** 间接调用可能调到的（函数表里参数、返回值类型一样的）；太多的不给 */ maybe: number[]; /** 紧挨着异或的常量（x ^ 54） */ xors: Set<number>; open: boolean }[];
+  data: { start: number; end: number; address: number | null }[];
+}
+export function scanModule(bytes: Uint8Array): WasmScan {
+  const m = parseModule(bytes), sig = (i: number): string => JSON.stringify(m.types[i] ?? i), byType = new Map<string, number[]>();
+  for (const f of new Set(m.elems)) { const k = sig(m.funcType[f]), l = byType.get(k); if (l) l.push(f); else byType.set(k, [f]); }
+  const bodies = m.bodies.map((body): WasmScan['bodies'][number] => {
+    const f = { consts: new Set<number>(), consts64: new Set<bigint>(), offsets: new Set<number>(), xors: new Set<number>(), open: false }, calls = new Set<number>(), maybe = new Set<number>();
+    if (body.end - body.entry > MAX_SCAN_BODY) return { ...f, calls: [], maybe: [], open: true };
+    const r = new R(bytes, body.entry, body.end);
+    /** 前一条指令是常量时的值（64 位、128 位的取低 4 个字节） */
+    let near: number | null = null, last: number | null = null;
+    try {
+      while (r.p < body.end) {
+        const op = r.byte();
+        last = near; near = null;
+        if (op === 0x10 || op === 0x12) calls.add(r.u32());
+        else if (op === 0x11 || op === 0x13) { f.open = true; const l = byType.get(sig(r.u32())) ?? []; r.u32(); if (l.length <= 16) for (const x of l) maybe.add(x); }
+        else if (op === 0x41) { near = Number(r.sleb(32)) >>> 0; f.consts.add(near); }
+        else if (op === 0x42) { const v = BigInt.asUintN(64, r.sleb(64)); near = Number(v & 0xffffffffn); f.consts64.add(v); }
+        else if (op === 0xfd && bytes[r.p] === 12) {
+          // v128.const：16 个字节一样的（HMAC 的 0x36…、0x5c… 一次异或 16 个字节）当成 4 个字节的常量记
+          r.p++;
+          const v = bytes.subarray(r.p, r.p + 16);
+          if (v.every((x) => x === v[0])) { near = (v[0] * 0x01010101) >>> 0; f.consts.add(near); }
+          r.p += 16;
+        } else if (op >= 0x28 && op <= 0x3e) { const align = r.u32(); if (align & 0x40) r.u32(); f.offsets.add(r.u32()); }
+        else if (op === 0x1f) { skipBlockType(r); const n = r.vec(); for (let i = 0; i < n; i++) { const k = r.byte(); if (k < 2) r.u32(); r.u32(); } }
+        else {
+          // v128.xor 是 0xfd 51；两个常量一前一后压进来、后面才异或的也有，只看紧挨着的
+          if ((op === 0x73 || op === 0x85 || (op === 0xfd && bytes[r.p] === 81)) && last !== null) f.xors.add(last);
+          if (op === 0x14 || op === 0x15) f.open = true;
+          skipImmediates(r, op);
+        }
+      }
+    } catch { f.open = true; }
+    return { ...f, calls: [...calls], maybe: [...maybe] };
+  });
+  return { imported: m.imported, exports: m.exports, bodies, data: m.data };
 }
 
 /** 从函数 from 沿直接调用走到的导入（导入的函数下标）；open：路上有间接调用或没认全的函数（可能还调用了别的） */

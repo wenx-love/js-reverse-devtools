@@ -13,6 +13,8 @@ import { digestCalls, type DigestCall } from './digest-inputs.js';
 import { digestStdOf, type DigestStd } from './digest-pipeline.js';
 import { stringShapes, type StringShape } from './string-shapes.js';
 import { signShapes, type SignCode, type SignShape } from './sign-shapes.js';
+import { wasmAlgos, type WasmAlgos } from './wasm-algos.js';
+import { wasmToJs, type WasmJs } from './wasm-js.js';
 import { detectCharArith, type CharArithConst, type CharArithMatch, type CharArithSample } from './char-arith.js';
 import { decryptSites, withText, nearRanges, secretLiterals, numberLiterals, declaredSources, fnRangeAt, callOffsets, moduleRanges, type DecryptSite } from './decrypt-sites.js';
 import { callerChain, moduleAt, type ChainImport, type ChainResult } from './call-chain.js';
@@ -75,6 +77,10 @@ export type LocalJob =
   | { job: 'cipher'; value: string; sources: SecretSource[]; maxMs: number; /** 标准的解不开时再按这些改过的 S 盒试 AES */ sboxes?: string[]; /** 同一个请求里看得见的东西 */ known?: KnownText }
   /** 脚本里摘要算法的常量（标准的、改过的），和名字像标准摘要的函数 */
   | { job: 'crypto'; code: string }
+  /** 2027-01-02：WASM 模块里认出的算法（大的模块要一两秒，放在这里算） */
+  | { job: 'wasm-algos'; bytes: Uint8Array }
+  /** 一个导出函数翻成 JS */
+  | { job: 'wasm-js'; bytes: Uint8Array; name: string }
   /** 这些位置和名字像摘要、签名的调用所在的模块里的字面量（可能是盐、密钥） */
   | { job: 'salts'; code: string; offsets: number[]; hashCall: string }
   /** 2026-12-25（zfcg 的 sign）：同一个「附近」里把字面量和别的值拼在一起的地方（core/string-shapes.ts） */
@@ -244,7 +250,7 @@ const rsaOpened = (r: RsaCallDecrypt | null, texts: string[]): RsaOpened | null 
 };
 /** field-scan 的结果。gain：还原视图比原文多得出什么（要等还原视图）；null 时 writers 是原文里的写入位置 */
 export interface FieldScan { gain: ViewGain; writers: FieldWriter[] | null }
-export type LocalResult = ValueCall[] | NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | JudgedPayload | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
+export type LocalResult = WasmAlgos | WasmJs | { no: string } | ValueCall[] | NearLiterals | CharArithMatch | SourceMapResult | StringShape[] | RecordScan | KeyUses | CipherCall | DigestCall[] | XorLead | FieldScan | ViewGain | ExportStatic | Sm2SignMatch | VmInterpreterSpot[] | VmReturnChainSpot | RsaKeyDecrypt | RsaOpened | RsaKeySpot[] | Sm2KeySpot[] | Sm2KeyUse[][] | Sm2Verified | UuidSource[] | UuidGen[] | SitesResult | ChainResult | RsaVerdict | { start: number; end: number; how: 'der' | 'hex' } | ({ start: number; end: number } | null)[] | (FnAt | null)[] | CipherResult | CryptoResult | SecretSource[] | DigestResult | DecryptCandidate[] | OutsideRef[] | { steps: string[]; text: string } | null | ExportPlan | ExportReject | FieldWriter[] | RelatedResult | CryptoEntry[] | CallSearch | TextPart[] | (string[] | null)[] | (TraceFn | null)[] | { start: number; end: number }[] | (string | null)[] | ValueFlow | SearchResult | (WrittenExpr | null)[] | JudgedPayload | PassKind[] | ('same' | 'changed' | 'unknown')[] | ('made' | 'copied' | 'unknown')[] | boolean;
 
 const traverse = (typeof _traverse === 'function' ? _traverse : (_traverse as any).default) as typeof _traverse;
 
@@ -420,6 +426,8 @@ function runJob(j: LocalJob): LocalResult {
       }
       return { findings: detectCryptoConstants(ast as any), cands };
     }
+    case 'wasm-algos': return wasmAlgos(j.bytes);
+    case 'wasm-js': return wasmToJs(j.bytes, j.name);
     case 'digest-inputs':
       return digestCalls(astOf(j.code) as any, j.code, j.offsets, new RegExp(j.hashCall, 'i'));
     case 'salts': {

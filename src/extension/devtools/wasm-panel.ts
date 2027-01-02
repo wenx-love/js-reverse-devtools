@@ -11,8 +11,13 @@
  *   - 不显示段的大小；SHA-256 和编译器（producers 段）放在模块名字的提示里；字节相同的模块只列一次，写实例化了几次；
  *   - 函数、内存、导入合成一行；导出只列页面会调用的函数（像签名、加解密的标出），内存、函数表、全局变量和编译器加的运行时函数
  *     （stackSave、_initialize……）收在「另外 N 个」里，点开再看；导入少的直接列出，多的收起来
+ *
+ * 2027-01-02 用户：「顺把WASM也升级一下」：导出叫 a、b、j 的，光看名字不知道哪个在算签名。按模块里的常量认出用了哪些算法（core/wasm-algos.ts），
+ * 模块下面写一行，每个导出函数后面写它会用到哪几种；函数名后面的「翻成 JS」把它翻成能直接运行的代码（core/wasm-js.ts）
  */
 import { inspectWasm, sigText, type WasmModuleInfo } from '../../core/wasm-inspect.js';
+import { wasmAlgos, type WasmAlgos } from '../../core/wasm-algos.js';
+import { localTry } from './panel/local-worker.js';
 import { wasmFrameUrl } from '../debugger/wasm-frames.js';
 
 export interface WasmCall {
@@ -28,10 +33,12 @@ export interface WasmPanelCtx {
   /** 记录到的这个模块的导出函数调用 */
   calls(moduleScriptId: string): WasmCall[];
   showVmPane(): void;
+  /** 「翻成 JS」的窗口（panel/wasm-js-window.ts）：由 panel.ts 接进来，这里引用它会绕成一圈 */
+  toJs(mod: { name: string; bytes: Uint8Array }, exportName: string, calls: readonly WasmCall[]): void;
   log(level: 'info' | 'warn' | 'error', message: string): void;
 }
 
-interface Mod { scriptId: string; url: string; length: number; bytes: Uint8Array | null; info: WasmModuleInfo | null; error: string | null; sha256: string | null; /** 字节相同、先列出来的那个模块（这个不再单独列） */ sameAs: Mod | null }
+interface Mod { scriptId: string; url: string; length: number; bytes: Uint8Array | null; info: WasmModuleInfo | null; error: string | null; sha256: string | null; algos: WasmAlgos | null; /** 字节相同、先列出来的那个模块（这个不再单独列） */ sameAs: Mod | null }
 
 /** 编译器加的运行时函数和变量（Emscripten、wasm-bindgen、WASI）：页面的业务代码一般不直接调用，列在「另外 N 个」里 */
 const RUNTIME_EXPORT = /^(?:_initialize|_start|__wasm_call_ctors|__indirect_function_table|stackSave|stackRestore|stackAlloc|stackGetCurrent|emscripten_\w+|_emscripten_\w+|__errno_location|__stdio_exit|fflush|__data_end|__heap_base|__dso_handle|__stack_pointer|__wbindgen_\w+|__wbg_\w+)$/;
@@ -85,8 +92,20 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
     if (signer) line.title = '名字像签名、加解密';
     line.append(el('span', 'wasm-name', e.name + (e.internalName ? '（内部名 ' + e.internalName + '）' : '')),
       el('span', 'wasm-sig', '  ' + (e.kind === 'func' ? sigText(e.type) : KIND_TEXT[e.kind] ?? e.kind)));
-    const calls = ctx.calls(m.scriptId).filter((c) => c.exportName === e.name).length;
-    if (calls) line.appendChild(el('span', 'wasm-calls', '  · 记录到 ' + calls + ' 次调用'));
+    const uses = e.kind === 'func' ? m.algos?.byExport.get(e.name) : undefined, maybe = e.kind === 'func' ? m.algos?.maybe.get(e.name) : undefined;
+    if (uses || maybe) {
+      const tag = el('span', 'wasm-algos', '  ' + (uses ?? []).join('、') + (maybe ? (uses ? '，' : '') + '可能还有 ' + maybe.join('、') : ''));
+      tag.title = '顺着它调用的函数，会用到这些算法（按模块里的常量认的）' + (maybe ? '；「可能」的是经过函数表间接调用的' : '');
+      line.appendChild(tag);
+    }
+    const calls = ctx.calls(m.scriptId).filter((c) => c.exportName === e.name);
+    if (calls.length) line.appendChild(el('span', 'wasm-calls', '  · 记录到 ' + calls.length + ' 次调用'));
+    if (e.kind === 'func' && m.bytes) {
+      const go = el('button', 'wasm-tojs', '翻成 JS');
+      go.title = '把这个函数（连同它调用的函数、用到的数据）翻成能直接用 node 运行的 JS，并和原来的模块对着跑一遍。不在页面里执行';
+      go.addEventListener('click', () => ctx.toJs({ name: fileBase(m), bytes: m.bytes! }, e.name, ctx.calls(m.scriptId).filter((c) => c.exportName === e.name)));
+      line.insertBefore(go, line.children[2] ?? null);
+    }
     return line;
   }
 
@@ -140,6 +159,15 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
         if (!info.imports.length) facts.push('不需要页面提供导入');
         if (info.start !== null) facts.push('实例化时先执行函数 ' + info.start);
         box.appendChild(el('div', 'wasm-facts', facts.join(' · ')));
+        if (m.algos?.algos.length) {
+          const row = el('div', 'wasm-facts', '用到的算法：');
+          m.algos.algos.forEach((a, i) => {
+            const x = el('span', 'wasm-algo' + (a.changed ? ' changed' : ''), a.name);
+            x.title = a.detail;
+            row.append(...(i ? ['、'] : []), x);
+          });
+          box.appendChild(row);
+        }
         // 导出：页面会调用的函数列出来，其余的收起来
         const main = info.exports.filter((e) => e.kind === 'func' && !RUNTIME_EXPORT.test(e.name));
         const rest = info.exports.filter((e) => !main.includes(e));
@@ -164,7 +192,7 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
 
   return {
     async onModule(ev: { scriptId: string; url: string; length: number; bytecode?: string; bytesError?: string }): Promise<void> {
-      const m: Mod = { scriptId: ev.scriptId, url: ev.url, length: ev.length, bytes: null, info: null, error: ev.bytesError ?? null, sha256: null, sameAs: null };
+      const m: Mod = { scriptId: ev.scriptId, url: ev.url, length: ev.length, bytes: null, info: null, error: ev.bytesError ?? null, sha256: null, algos: null, sameAs: null };
       if (ev.bytecode) {
         try {
           const bin = atob(ev.bytecode);
@@ -178,6 +206,11 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
           // 同一 scriptId 重复上报时不能把旧项当成另一份模块，否则新项会被标成 sameAs 并覆盖旧项，modules() 反而为空
           for (const o of mods.values()) if (o.scriptId !== m.scriptId && o.sha256 === m.sha256 && !o.sameAs) { m.sameAs = o; break; }
           m.info = inspectWasm(bytes);
+          // 认算法：小的当场认（几十毫秒），大的放到 Worker 里，好了再补上
+          if (!m.sameAs) {
+            if (bytes.length <= 1_000_000) { try { m.algos = wasmAlgos(bytes); } catch { /* 结构特别的认不出，别的照列 */ } }
+            else void localTry<WasmAlgos>({ job: 'wasm-algos', bytes }, 'map', 'WASM：认算法出错').then((a) => { if (a && mods.get(m.scriptId) === m) { m.algos = a; render(); } });
+          }
         } catch (e: any) {
           m.error = '读结构失败：' + String(e?.message ?? e);
         }
@@ -199,6 +232,11 @@ export function initWasmPanel(ctx: WasmPanelCtx) {
     /** 2026-12-07 gdtv：有字节的模块（字节相同的只给先列出来的那个）：找哪个导出函数构造了请求头（字段溯源） */
     modules(): { scriptId: string; url: string; name: string; bytes: Uint8Array }[] {
       return [...mods.values()].filter((m) => m.bytes && !m.sameAs).map((m) => ({ scriptId: m.scriptId, url: m.url, name: short(m), bytes: m.bytes! }));
+    },
+    /** 这个导出函数会用到哪些算法（按模块里的常量认的）；没认出来的空数组 */
+    algosOf(scriptId: string, exportName: string): { sure: string[]; maybe: string[] } {
+      const a = mods.get(scriptId)?.algos;
+      return { sure: a?.byExport.get(exportName) ?? [], maybe: a?.maybe.get(exportName) ?? [] };
     },
     /** 页面里有几个 WASM 模块 */
     count(): number { return mods.size; },

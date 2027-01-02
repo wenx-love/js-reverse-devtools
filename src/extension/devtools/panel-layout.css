@@ -805,6 +805,11 @@ tr.code-row.jump-line td.line-code { background: rgba(59, 130, 246, 0.16); trans
 .wasm-line { font-family: Consolas, Menlo, monospace; padding: 1px 0 1px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #303030; }
 .wasm-line .wasm-sig { color: #7a7a86; }
 .wasm-line .wasm-calls { color: #2f6f3e; font-family: inherit; }
+.wasm-line .wasm-algos { color: #1f6feb; font-family: inherit; }
+.wasm-tojs { margin-left: 10px; padding: 0 6px; border: 1px solid #d0d0d8; border-radius: 3px; background: #ffffff; color: #1f6feb; font-size: 11px; line-height: 16px; cursor: pointer; }
+.wasm-tojs:hover { background: #eef4ff; border-color: #1f6feb; }
+.wasm-algo { color: #1f6feb; cursor: help; }
+.wasm-algo.changed { color: #b35900; }
 .wasm-line.signer .wasm-name { font-weight: 600; color: #8a5a00; }
 .wasm-line.signer::before { content: '●'; color: #d08a00; font-size: 8px; margin: 0 4px 0 -10px; vertical-align: 1px; }
 .wasm-more { margin-top: 4px; }

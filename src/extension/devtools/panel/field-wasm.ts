@@ -115,6 +115,8 @@ export function wasmWriterLines(r: NetworkRequestInfo, f: WireField, w: WasmLead
       + (w.b.container === 'setRequestHeader' ? ' 会直接调用 setRequestHeader' : ' 会构造一个 ' + w.b.container + ' 返回给 JS') + (w.b.clock ? '，还会读当前时间（' + w.b.clock + '）' : '')
       + '，可能是它写的' }));
   }
+  const algos = session.wasmPanel?.algosOf(w.mod.scriptId, w.b.exportName);
+  if (algos && (algos.sure.length || algos.maybe.length)) out.push(provHead('info', '它里面的算法', algos.sure.join('、') + (algos.maybe.length ? (algos.sure.length ? '，' : '') + '可能还有 ' + algos.maybe.join('、') : ''), { tip: '顺着 ' + w.b.exportName + ' 调用的函数，按模块里的常量（MD5 的加数、SHA-256 的 K 表、AES 的 S 盒……）认的' }));
   out.push(...wasmCallRows(w));
   if (!w.link) {
     if (callRec.active) out.push(provLine('info', '正在记录加密调用：' + recomputeHint(r, f) + '。' + w.b.exportName + ' 返回时模块内存里有这个字段的值，就能确定是它写的'));
