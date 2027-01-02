@@ -204,7 +204,7 @@ export function definesGlobal(src: string, names: string[]): boolean { return de
 export function isInlineScript(sc: Script): boolean { return !!sc.url && ((sc.startLine ?? 0) > 0 || (sc.startColumn ?? 0) > 0); }
 /** 脚本里的第几行（从 1 开始）在页面上是第几行：内联脚本加上它在文档里的起始行（和「源代码」面板里这个 HTML 的行号一样） */
 export function pageLine(sc: Script, line: number): number { return isInlineScript(sc) ? line + (sc.startLine ?? 0) : line; }
-export const CLEAR_SITE_LABEL = '清理这个网站的缓存';
+export const CLEAR_SITE_LABEL = '清理';
 /**
  * 同一份还原视图（src/core/restored-view.ts）：每次都从不可变原文重新计算
  * 「本脚本的已验证运行时替换 + 可证明的静态化简」。「还原」与「应用已验证替换」共用这里，

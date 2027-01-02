@@ -81,7 +81,7 @@ export function reqSection(title: string, tip?: string, count?: number): { box: 
   box.className = 'req-section';
   const h = document.createElement('div');
   h.className = 'req-section-title';
-  h.textContent = title;
+  const word = document.createElement('span'); word.className = 'req-section-word'; word.textContent = title; h.appendChild(word);
   if (count !== undefined) { const c = document.createElement('span'); c.className = 'req-count'; c.textContent = String(count); h.appendChild(c); }
   if (tip) h.title = tip;
   const body = document.createElement('div');
