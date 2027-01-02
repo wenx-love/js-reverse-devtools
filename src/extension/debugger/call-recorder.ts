@@ -348,6 +348,8 @@ const ARM_LOGS = 3;
 const NOISE_WINDOW_MS = 10_000;
 const NOISE_HITS = 24;
 const PAUSE_BUDGET = 150;
+/** 返回值进了要找的那个请求的函数（见 keep）：比别的猜的函数多停这么多倍才撤 */
+const KEPT_TIMES = 5;
 /** 按总次数撤的函数这段时间里至少停了几次（停得少的不撤：发一次请求时经过的那一串函数各停一两次） */
 const BUDGET_MIN_HITS = 10;
 /**
@@ -848,6 +850,8 @@ export class CallRecorder {
   private coresIn = new WeakMap<CallRecordRow, Map<number, number>>();
   private recent = new Map<number, number[]>();
   private muted = new Set<number>();
+  /** 返回值进了要找的那个请求的（见 keep） */
+  private kept = new Set<number>();
   /** 算法内部的函数在别的已记录函数里面被调用的次数 */
   private nested = new Map<number, number>();
   /** 已经求过它调用的函数的 */
@@ -1176,6 +1180,7 @@ export class CallRecorder {
     this.open.clear();
     this.recent.clear();
     this.muted.clear();
+    this.kept.clear();
     this.nested.clear();
     this.resolved.clear();
     this.dull.clear();
@@ -1576,6 +1581,39 @@ export class CallRecorder {
   async add(points: CallRecordPoint[]): Promise<{ base: number; points: { ok: boolean; entry?: boolean; ret?: boolean; error?: string }[] }> {
     const plan = this.plan;
     return this.active && plan ? this.during(this.addTo(plan, points)) : { base: -1, points: [] };
+  }
+
+  /**
+   * 这几个函数所在的脚本不会再执行了（网页每次翻页换一份，面板说的）：撤掉断点，POINTS_MAX 的名额也空出来。不算「不再记录」，不用告诉面板。
+   * 正在执行、还没返回的那几次照样交出去
+   */
+  forget(points: number[]): void {
+    for (const i of points) {
+      if (!this.active || !this.plan?.points[i] || this.gone.has(i)) continue;
+      this.letGo(i);
+      if (!this.muted.has(i)) this.unarm(i, null);
+      this.gone.add(i);
+      this.kept.add(i); // 晚到的「留着」不再把它下回来
+    }
+  }
+
+  /**
+   * 2027-01-02：返回值进了要找的那个请求的（面板对过的）：就是要找的函数。猜的函数停得密、停得深会撤掉（见 noteNoise、noteDeep），一次翻页发十几个请求的、
+   * 在很深的调用里算签名的，第一次记到以后就撤了，再翻页一次也不停。这些不按那几条撤，已经撤了的下回来；真的太多（KEPT_TIMES 倍）还是撤，撤了不再下回来
+   */
+  async keep(points: number[]): Promise<void> {
+    for (const i of points) {
+      const p = this.plan?.points[i], doc = this.docs;
+      if (!this.active || !p || this.kept.has(i)) continue;
+      this.kept.add(i);
+      if (!this.muted.delete(i)) continue;
+      // 按位置下的：脚本还在的话照样下得上
+      this.gone.delete(i);
+      const r = await this.during(this.arm(i, p, doc)).catch(() => null);
+      if (!this.active || doc !== this.docs) return;
+      if (!r?.ok) { this.muted.add(i); if (this.byLocation(i)) this.gone.add(i); }
+      else this.hooks.log('info', '记录加密调用：' + p.label + ' 的返回值进了你选的请求，接着记录它');
+    }
   }
 
   private async addTo(plan: CallRecordPlan, points: CallRecordPoint[]): ReturnType<CallRecorder['add']> {
@@ -2715,7 +2753,7 @@ export class CallRecorder {
     for (const i of points) this.stallHits.set(i, (this.stallHits.get(i) ?? 0) + 1);
     if (now - this.probe.sent < STALL_MS || this.stallPauses < STALL_PAUSES) return;
     const sec = ((now - this.probe.sent) / 1000).toFixed(1);
-    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS && !this.muted.has(i)).map(([i]) => i);
+    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS * (this.kept.has(i) ? KEPT_TIMES : 1) && !this.muted.has(i)).map(([i]) => i);
     // 在途的那次探测不再理会：下一次停下时重新开始数
     this.probe = null;
     this.stallPauses = 0;
@@ -2979,7 +3017,7 @@ export class CallRecorder {
       const l = recent(i);
       l.push(now);
       this.noise.set(i, l);
-      if (l.length < NOISE_HITS) continue;
+      if (l.length < NOISE_HITS * (this.kept.has(i) ? KEPT_TIMES : 1)) continue;
       this.noise.delete(i);
       this.unarm(i, 'hot');
       this.hooks.log('info', '记录加密调用：' + plan.points[i].label + ' ' + NOISE_WINDOW_MS / 1000 + ' 秒里停了 ' + l.length + ' 次（页面一直在调用它，多半是广告、上报之类的代码），不再记录它，免得拖慢页面');
@@ -2993,7 +3031,7 @@ export class CallRecorder {
       const l = recent(i);
       if (!l.length || this.muted.has(i)) { this.noise.delete(i); continue; }
       this.noise.set(i, l);
-      if (l.length >= BUDGET_MIN_HITS) off.push([i, l.length]);
+      if (l.length >= BUDGET_MIN_HITS && !this.kept.has(i)) off.push([i, l.length]);
     }
     if (!off.length) return;
     off.sort((a, b) => b[1] - a[1]);
@@ -3010,7 +3048,7 @@ export class CallRecorder {
     const task = this.probe ? this.probe.gen : -1 - ++this.looseTasks;
     let seedOwn: Set<string> | null = null;
     for (const i of new Set(points)) {
-      if (!this.guessed(i) || this.muted.has(i)) continue;
+      if (!this.guessed(i) || this.muted.has(i) || this.kept.has(i)) continue;
       const k = scriptKeyOf(plan.points[i]);
       seedOwn ??= new Set(plan.points.slice(0, this.initial).filter((p) => p.kind === 'traced').map(scriptKeyOf));
       if (seedOwn.has(k)) continue;
@@ -3019,7 +3057,7 @@ export class CallRecorder {
       l.push({ t: now, task, i });
       this.scriptNoise.set(k, l);
       // 停得最多的几个可能已经单独撤掉了（见 noteNoise）：判断时照样算上，不然剩下的不够数，还要零零散散停好几秒
-      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j));
+      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j) && !this.kept.has(j));
       const tasks = new Set(l.map((x) => x.task)).size;
       const spread = tasks >= SCRIPT_NOISE_TASKS && seen.length >= SCRIPT_NOISE_FNS;
       const batch = tasks >= SCRIPT_BATCH_TASKS && l.length >= tasks * SCRIPT_BATCH_PER_TASK && seen.length >= SCRIPT_BATCH_FNS;
@@ -3040,7 +3078,7 @@ export class CallRecorder {
     const plan = this.plan;
     if (!this.active || !plan) return;
     for (const i of new Set(points)) {
-      if (this.muted.has(i) || !this.guessed(i)) continue;
+      if (this.muted.has(i) || !this.guessed(i) || this.kept.has(i)) continue;
       this.muteNow(i, 'deep');
       this.hooks.log('info', '记录加密调用：' + plan.points[i].label + ' 在 ' + depth + ' 层深的调用里停下：调用栈越深，页面每停一次等得越久、占的内存越多，读完这一次就不再记录它');
     }
@@ -3122,7 +3160,7 @@ export class CallRecorder {
     this.primsOff = true;
     if (this.primOpen.length || this.pbps.size) void this.disarmPrims();
     let n = 0;
-    for (let i = 0; i < plan.points.length; i++) if (this.guessed(i) && !this.muted.has(i)) { this.muteNow(i, 'heap'); n++; }
+    for (let i = 0; i < plan.points.length; i++) if (this.guessed(i) && !this.muted.has(i) && !this.kept.has(i)) { this.muteNow(i, 'heap'); n++; }
     this.hooks.log('warn', '记录加密调用：页面的内存比这个页面记录期间最少的时候多了 ' + grown + ' MB：'
       + (n ? '撤掉 ' + n + ' 个猜的函数，' : '') + '不再盯浏览器自带的函数，只记写字段的函数和认出的加密函数；多到 ' + HEAP_HARD_MB + ' MB 就停止记录');
   }
@@ -3572,8 +3610,8 @@ export class CallRecorder {
     this.retired.add(id);
   }
 
-  private unarm(index: number, why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap'): void {
-    this.hooks.emit({ kind: 'call-record-muted', point: index, why });
+  private unarm(index: number, why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' | null): void {
+    if (why) this.hooks.emit({ kind: 'call-record-muted', point: index, why });
     this.muted.add(index);
     this.quiet.delete(index);
     this.turns.forget(index);

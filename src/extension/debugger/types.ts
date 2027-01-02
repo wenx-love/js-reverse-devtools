@@ -476,6 +476,10 @@ export type PanelCommand =
   | { type: 'call-record-open'; tabId: number; id: number; find: CallRecordFind }
   /** 2026-12-14 《加密位置从值出发》：往上找到的函数（point）调用的函数，面板从代码里列出来的表达式（后台在它下一次停下时求） */
   | { type: 'call-record-resolve'; tabId: number; point: number; resolve: string[] }
+  /** 2027-01-02：这几个函数所在的脚本，网页又来了更新的几份，这一份不会再执行了：不用再记 */
+  | { type: 'call-record-drop'; tabId: number; points: number[] }
+  /** 2027-01-02：这几个函数的返回值进了要找的那个请求：不再当成噪音撤掉，撤了的下回来 */
+  | { type: 'call-record-keep'; tabId: number; points: number[] }
   | { type: 'call-record-stop'; tabId: number }
   /** 2026-12-06 同花顺：现在 XMLHttpRequest 的方法、fetch 是不是页面换上去的函数（定义位置），不用记录也能问 */
   | { type: 'call-record-hooks'; tabId: number; id: number; target?: number }

@@ -43,7 +43,8 @@ export function watchesFor(r: NetworkRequestInfo): CallRecordWatch[] {
   let path = '';
   try { path = new URL(r.url).pathname; } catch { path = ''; }
   // 页面给的可能是相对地址（idp/login、../idp/login）：去掉开头的斜杠再找；太短的（/a）不限
-  const tail = path.replace(/^\/+/, '');
+  // 2027-01-02：页码、编号写在路径里的（api/list/2），下一页就不一样了：取不含那一段的最长一截
+  const tail = path.split(/\/\d+(?=\/|$)/).map((x) => x.replace(/^\/+/, '')).sort((a, b) => b.length - a.length)[0];
   const urls = tail.length >= 3 ? { urls: [tail] } : {};
   const out: CallRecordWatch[] = [{ what: 'xhr-open', ...urls }, { what: 'fetch', ...urls }];
   const hs = names('header'), cs = names('cookie');

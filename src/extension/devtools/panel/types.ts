@@ -18,6 +18,8 @@ export interface Script {
   startColumn?: number;
   /** 在「文件」列表里写的名字（内联脚本写着从第几行起）；没有的写地址里的文件名 */
   label?: string;
+  /** 网页运行中自己插进来的内联脚本（几份共用网页的地址）、blob 地址的（每次的地址都不一样）：断点按内容的哈希下，不按地址 */
+  byHash?: true;
   /** 这份代码是从哪个脚本的字节码翻出来的（vm-bytecode.ts 造的）：不在文件列表里，也不在页面里；它的位置在右栏的「字节码还原」里 */
   vmOf?: Script;
 }

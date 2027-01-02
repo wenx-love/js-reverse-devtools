@@ -13,6 +13,7 @@ import { recordWireRequest } from './restored-view.js';
 import { offerSourceMap } from './mapped-view.js';
 import { addScript, analyzeAndMerge, carryOn, markTarget, pausedScriptListed, resetForNewDocument } from './script-flow.js';
 import { frameScriptOffset } from './field-origin.js';
+import { freshScript } from './recording-store.js';
 import { revealPause } from './jump.js';
 import { listChallengeScripts } from './requests.js';
 import { targetWord } from './targets.js';
@@ -203,6 +204,7 @@ export function handleScriptDiscovered(script: DiscoveredScript): void {
   }
 
   if (existingScript) markTarget(existingScript);
+  freshScript();
   // 响应头里写的 source map 地址，调试器报了才知道
   if (existingScript && existingScript === session.activeScript && script.sourceMapURL) offerSourceMap(existingScript);
 

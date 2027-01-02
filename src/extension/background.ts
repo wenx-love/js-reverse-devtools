@@ -858,6 +858,16 @@ async function handlePanelCommand(
         break;
       }
 
+      case 'call-record-keep': {
+        callRecorders.get(msg.tabId)?.keep(Array.isArray(msg.points) ? msg.points.map(Number) : []);
+        break;
+      }
+
+      case 'call-record-drop': {
+        callRecorders.get(msg.tabId)?.drop(Array.isArray(msg.points) ? msg.points.map(Number) : []);
+        break;
+      }
+
       case 'call-record-hooks': {
         let data: any;
         try { data = { success: true, hooks: await getOrCreateRecorder(msg.tabId).hooksNow(msg.target) }; }

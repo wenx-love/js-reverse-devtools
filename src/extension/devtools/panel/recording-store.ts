@@ -49,7 +49,9 @@ export const callRec = { active: false, starting: false, points: 0, scripts: 0, 
   /** 2026-12-06 spa14：记录着的 WASM 导出函数（写给人看的） */
   wasm: '',
   /** 按哪一次页面加载找的函数（session.docStartedAt）、那个网页的地址；cut：找的时候网页换了；followed：换了网页、自动按新网页重新开始的时间，用户自己点过开始以后是 0 */
-  doc: 0, page: '', cut: false, followed: 0 };
+  doc: 0, page: '', cut: false, followed: 0,
+  /** 2027-01-02：开始记录时选中的是哪个请求（地址） */
+  want: '' };
 /** 原文里像是有加密函数的脚本才去解析（CryptoJS 的属性名，摘要、加密、签名的名字，摘要的初始值和 HMAC 的填充常量） */
 /**
  * 记录加密调用时在多大的脚本里找加密函数（在 Worker 里找）。2026-12-06 国家医保局：解返回内容的 SM4 在 3,442,270 个字符的
@@ -194,7 +196,7 @@ export function seedsElsewhere(r: NetworkRequestInfo): boolean {
 export const recKeyTo = new Map<string, number>();
 export const recAdds = new Map<number, (data: any) => void>();
 /** 一个函数在刷新前后都认得出来的记号（有地址的脚本按地址） */
-export const recKey = (sc: Script, d: DiscoveredScript, bodyStart: number): string => (/^https?:/.test(sc.url) ? sc.url : 'id:' + d.scriptId) + '#' + bodyStart;
+export const recKey = (sc: Script, d: DiscoveredScript, bodyStart: number): string => (/^https?:/.test(sc.url) && !sc.byHash ? sc.url : 'id:' + d.scriptId) + '#' + bodyStart;
 /**
  * 2026-12-16：返回值没有记到的：async 函数返回的 Promise、太长的、没等到返回的（抛了异常；从 for…of、try/finally 里返回的，V8 在那里停不下来）。请求里的值可能就是它返回的，
  * 不说成「算它的函数没有记录」。返回了别的东西的（没有返回值、布尔、对象）不算
@@ -242,8 +244,8 @@ export const mixedUp = (a: CallRecordRow): CallRecordRow[] => (a.waits && a.in !
  * 下断点的位置：有地址的按地址（刷新后 V8 在新加载的同一个脚本里重新放上）；2026-12-15 eval 出来的脚本按 CDP 的哈希（同样的代码再 eval 一次也停得到），都没有的按脚本编号
  */
 export function pointWhere(sc: Script, d: DiscoveredScript): { url: string } | { hash: string } | Record<string, never> {
-  if (/^https?:/.test(sc.url)) return { url: sc.url };
-  const hash = sc.url ? undefined : cdpHashOf.get(d.scriptId);
+  if (/^https?:/.test(sc.url) && !sc.byHash) return { url: sc.url };
+  const hash = sc.url && !sc.byHash ? undefined : cdpHashOf.get(d.scriptId);
   return hash ? { hash } : {};
 }
 export function tracedPoint(sc: Script, d: DiscoveredScript, fn: TraceFn, label: string): { key: string; point: CallRecordPoint } | null {
@@ -350,9 +352,12 @@ export function inRequests(ret: { s?: string; h?: string }, vals: { exact: Set<s
   if (s.length <= 65536 && !/[^\u0000-\u00ff]/.test(s) && bytesForms(Array.from(s, (ch) => ch.charCodeAt(0).toString(16).padStart(2, '0')).join('')).some((x) => vals.exact.has(x))) return true;
   return s.length >= 16 && s.length <= 200_000 && vals.long.some((v) => v.includes(s) || s.includes(v));
 }
-/** 找出要记录的函数（认出的加密函数，加上最近看的那个字段的写入位置所在的函数），让后台在它们的入口和返回处开始记录 */
-/** 记录时最多加几份不在脚本列表里、eval 出来的脚本（见 startCallRecording） */
+/** 记录时不在「文件」列表里的脚本（eval 出来的、写在网页里的），每一种最多看几份（见 call-recording.ts 的 looseScripts） */
 export const EVAL_PLAN_MAX = 3;
+/** 网页又加载、又生成了脚本：记录着的时候接着看里面有没有要记的（call-recording.ts 的 joinSoon） */
+let freshHook: (() => void) | null = null;
+export function onFreshScript(f: () => void): void { freshHook = f; }
+export function freshScript(): void { if (callRec.active) freshHook?.(); }
 /** 记录开始或记录中选中文件时，在现有 Worker 里生成右栏。调用记录里的返回值不能当作固定顺序。 */
 export function restoreRecordingDispatch(sc: Script): void {
   if (viewInFlight.has(sc) || !/\bswitch\s*\(\s*[\w$]+\s*\[\s*[\w$]+\s*\+\+\s*\]\s*\)/.test(sc.source)) return;

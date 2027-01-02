@@ -7,10 +7,10 @@ import { type ValidationScript } from '../../../core/capture-validation.js';
 import type { Script } from './types.js';
 import { decCandidatesEl } from './dom.js';
 import { session } from './session.js';
-import { UNLISTED_CHARS, UNLISTED_MAX, allCandidates, discoveredScripts, isInlineDiscovered, scripts, tinySource, unlistedScriptOf } from './script-store.js';
+import { UNLISTED_CHARS, UNLISTED_MAX, allCandidates, discoveredScripts, isAddedDiscovered, isInlineDiscovered, scripts, tinySource, unlistedScriptOf } from './script-store.js';
 
 /**
- * 不在列表里、有源码的页面脚本：页面 HTML 里的内联脚本、eval / new Function 生成的（新的在前）。内容相同的只给一个。
+ * 不在列表里、有源码的页面脚本：页面 HTML 里的内联脚本、网页运行中插进来的、eval / new Function 生成的（新的在前）。内容相同的只给一个。
  * similar：只差几个字面量的 eval 脚本（每次调用都 eval 一次的库）按长度和开头当成同一个，只给最新的
  */
 export function unlistedScripts(similar = false): Script[] {
@@ -32,7 +32,7 @@ export function unlistedScripts(similar = false): Script[] {
     const d = all[i];
     if (retiredScriptIds.has(d.scriptId) || typeof d.source !== 'string') continue;
     // 有地址、不是内联的（网络里收到的外部文件）不在这里管
-    if (d.url && !isInlineDiscovered(d)) continue;
+    if (d.url && !isInlineDiscovered(d) && !isAddedDiscovered(d)) continue;
     take(d.scriptId, d.url, d.source, d.startLine ?? 0, d.startColumn ?? 0);
   }
   for (const [id, src] of [...tinySource].reverse()) if (!discoveredScripts.has(id) && !retiredScriptIds.has(id)) take(id, '', src, 0, 0);

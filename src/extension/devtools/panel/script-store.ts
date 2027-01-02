@@ -184,11 +184,16 @@ export function renameUnlisted(to: (id: string) => string): void {
   for (const id of [...tinyTried]) if (to(id) !== id) tinyTried.delete(id);
 }
 export const isInlineDiscovered = (d: DiscoveredScript): boolean => !!d.url && ((d.startLine ?? 0) > 0 || (d.startColumn ?? 0) > 0);
+/**
+ * 2027-01-02：网页运行中自己加进来的脚本：document.createElement('script') 直接写内容的（地址是网页的，从第 0 行起），blob 地址的（Worker 也常这样）。
+ * 网络里收不到它们，原来哪里都不看：签名函数在里面的，记录加密调用一次也记不到
+ */
+export const isAddedDiscovered = (d: DiscoveredScript): boolean => !!d.url && !isInlineDiscovered(d) && (/^(?:blob|data):/i.test(d.url) || (!!session.documentIdentity && d.url.split('#')[0] === session.documentIdentity.href.split('#')[0]));
 export function unlistedScriptOf(id: string, url: string, src: string, startLine: number, startColumn: number): Script {
   const kept = unlistedObj.get(id);
   if (kept && kept.source === src) return kept;
   const inline = !!url && (startLine > 0 || startColumn > 0);
-  const sc: Script = { url, source: src, size: src.length, ...(url ? {} : { scriptId: id }), ...(inline ? { startLine, startColumn } : {}) };
+  const sc: Script = { url, source: src, size: src.length, ...(url ? {} : { scriptId: id }), ...(inline ? { startLine, startColumn } : url ? { byHash: true as const } : {}) };
   unlistedObj.set(id, sc);
   unlistedIdOf.set(sc, id);
   return sc;

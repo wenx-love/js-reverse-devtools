@@ -24,7 +24,7 @@ import { tryDecodeWithoutPause } from './runtime-script.js';
 import { applyPauseMark, pauseScrolled } from './pause-rows.js';
 import { renderCodeWithLineNumbers } from './code-panes.js';
 import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, ensureRestoredView, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, verifiedValues, viewInFlight } from './restored-view.js';
-import { callRec, restoreRecordingDispatch, scanAheadSoon, wasmDataTokenCache, wasmMemTokens } from './recording-store.js';
+import { callRec, freshScript, restoreRecordingDispatch, scanAheadSoon, wasmDataTokenCache, wasmMemTokens } from './recording-store.js';
 import { formatOriginal, scriptLi } from './jump.js';
 import { offerSourceMap } from './mapped-view.js';
 import { isGoneId, narrowTarget, pickCopy, scriptTarget, targetTitle, targetWord } from './targets.js';
@@ -224,6 +224,7 @@ function listScript(script: Script, labelText?: string): HTMLLIElement {
   if (!scripts.includes(script)) scripts.push(script);
   if (labelText) script.label = labelText;
   scanAheadSoon();
+  freshScript();
   scriptCountEl.textContent = String(scripts.length);
   const li = document.createElement('li');
   // 2026-12-01 政采云：eval / new Function 动态执行的脚本没有地址，按 DevTools 的叫法显示成 VM 编号

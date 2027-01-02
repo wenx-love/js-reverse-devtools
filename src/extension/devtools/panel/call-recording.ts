@@ -6,19 +6,19 @@ import { cipherName, type SecretSource } from '../../../core/cipher-search.js';
 import { type CallSearch, skipsWhenFar, type TraceFn } from '../../../core/crypto-calls.js';
 import type { RecordScan } from '../../../core/local-analysis.js';
 import { type CipherResult } from '../../../core/local-analysis.js';
-import type { CallRecordRow, CallRecordFound, CallRecordClimbed, CallRecordPlan, CallRecordPoint, CallRecordWatch } from '../../debugger/types.js';
+import type { CallRecordRow, CallRecordFound, CallRecordClimbed, CallRecordPlan, CallRecordPoint, CallRecordWatch, DiscoveredScript } from '../../debugger/types.js';
 import type { ChainArm, Script, TraceSeed } from './types.js';
 import { inspectedTabId } from './dom.js';
-import { shortUrl } from './text.js';
+import { hostOf, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
-import { docUrls, parsedAt, scripts } from './script-store.js';
+import { docUrls, isInlineScript, parsedAt, scripts } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
 import { actionLink, provLine, whyUnsure } from './detail-lines.js';
 import { type LocalOwner, localLanes, localTry, stopLocalWorker } from './local-worker.js';
 import { cdpPosOf, runtimeOf } from './breakpoints.js';
-import { CALL_POINTS_MAX, CRYPTO_CALLS_MAX, type CallRecordEvent, EVAL_PLAN_MAX, NATIVE_CALLS_MAX, ONE_SCRIPT_MAX, PRIM_CALLS_MAX, SHAPE_PER_SCRIPT, SHAPE_POINTS_MAX, TRACE_DEPTH_MAX, TRACE_POINTS_MAX, addWasmMem, askedFns, callRec, cryptoCalls, inRequests, moveBack, nativeCalls, nativeSeedAsked, pauseNotice, pauseWhyText, pointWhere, primCalls, recAdds, recChannel, recKey, recKeyTo, recPoints, requestPlace, restoreRecordingDispatch, scanBy, scanForRecord, scanWants, stopCallRecording, tracedPoint } from './recording-store.js';
-import { frameScriptOffset, modifiedFindings } from './field-origin.js';
+import { CALL_POINTS_MAX, CRYPTO_CALLS_MAX, type CallRecordEvent, EVAL_PLAN_MAX, NATIVE_CALLS_MAX, ONE_SCRIPT_MAX, PRIM_CALLS_MAX, SHAPE_PER_SCRIPT, SHAPE_POINTS_MAX, TRACE_DEPTH_MAX, TRACE_POINTS_MAX, addWasmMem, askedFns, callRec, cryptoCalls, inRequests, moveBack, nativeCalls, nativeSeedAsked, onFreshScript, pauseNotice, pauseWhyText, pointWhere, primCalls, recAdds, recChannel, recKey, recKeyTo, recPoints, requestPlace, restoreRecordingDispatch, scanBy, scanForRecord, scanWants, stopCallRecording, tracedPoint } from './recording-store.js';
+import { frameScriptOffset, modifiedFindings, requestValuesOf } from './field-origin.js';
 import { recentRequestValues, requests } from './requests.js';
 import { listFrameScripts } from './page-scripts.js';
 import { WATCH_TEXT, scriptLabel, watchText, watchesFor } from './native-calls.js';
@@ -105,6 +105,8 @@ export function onCallRecordEvent(ev: CallRecordEvent): void {
 const plannedScripts = new Set<string>();
 const scriptMarks = (sc: Script): string[] => [...(sc.url ? [sc.url] : []), sc.url.split(/[?#]/)[0] + '|' + sc.source.length];
 const samePath = (a: string, b: string): boolean => !!a && a.split(/[?#]/)[0] === b.split(/[?#]/)[0];
+/** 页码、编号写在路径里的（/list/2、/list/3）：别的都一样的也算同一个接口 */
+const samePlace = (a: string, b: string): boolean => a.split(/[?#]/)[0].replace(/\d+/g, '0') === b.split(/[?#]/)[0].replace(/\d+/g, '0');
 const pageHref = (): string => session.documentIdentity?.href ?? '';
 /** 换了网页自动重新开始以后，还什么都没记到 */
 const justFollowed = (): boolean => callRec.followed > 0 && ![...cryptoCalls, ...nativeCalls].some((c) => c.time > callRec.followed);
@@ -206,12 +208,7 @@ async function armChildren(index: number): Promise<void> {
   if (!send.length || !callRec.active || !session.rtPort) return;
   for (const k of send) recKeyTo.set(k.key, -1);
   callRec.traced += send.length;
-  const id = ++session.recAddSeq;
-  const data = await new Promise<any>((resolve) => {
-    recAdds.set(id, resolve);
-    window.setTimeout(() => { if (recAdds.delete(id)) resolve(null); }, 30_000);
-    try { session.rtPort!.postMessage({ type: 'call-record-add', tabId: inspectedTabId, id, points: send.map((k) => k.point) }); } catch { recAdds.delete(id); resolve(null); }
-  });
+  const data = await askAdd(send.map((k) => k.point));
   const base = Number(data?.base ?? -1);
   if (recPoints[index] !== meta) return;
   if (!data?.success || base < 0) {
@@ -235,12 +232,7 @@ async function armSeeds(list: { key: string; point: CallRecordPoint }[], field: 
   const send = list.filter((k) => !recKeyTo.has(k.key)).slice(0, Math.max(0, TRACE_POINTS_MAX - callRec.traced));
   if (!send.length || !callRec.active || !session.rtPort) return;
   for (const k of send) recKeyTo.set(k.key, -1);
-  const id = ++session.recAddSeq;
-  const data = await new Promise<any>((resolve) => {
-    recAdds.set(id, resolve);
-    window.setTimeout(() => { if (recAdds.delete(id)) resolve(null); }, 30_000);
-    try { session.rtPort!.postMessage({ type: 'call-record-add', tabId: inspectedTabId, id, points: send.map((k) => k.point) }); } catch { recAdds.delete(id); resolve(null); }
-  });
+  const data = await askAdd(send.map((k) => k.point));
   const base = Number(data?.base ?? -1);
   if (!data?.success || base < 0) {
     for (const k of send) if (recKeyTo.get(k.key) === -1) recKeyTo.delete(k.key);
@@ -287,11 +279,28 @@ async function seedFromNative(row: CallRecordRow): Promise<void> {
     if (tp) await armSeeds([tp], field);
   }
 }
+/** 告诉过后台要留着的（见 tellKept） */
+const keptTold = new Set<number>();
+/**
+ * 2027-01-02：按写法猜的函数，返回值进了选中的那个接口的请求：就是要找的，告诉后台别当成噪音撤掉（call-recorder.ts 的 keep）。
+ * 只看这一个接口的请求：安全、上报脚本自己的请求里也有它们函数的返回值，那些照样该撤
+ */
+function tellKept(): void {
+  if (!callRec.active || !callRec.want) return;
+  const sent = requests.slice(-40).filter((r) => r.time >= callRec.startedAt && (samePath(r.url, callRec.want) || samePlace(r.url, callRec.want)));
+  const rows = sent.length ? cryptoCalls.slice(-300).filter((c) => c.ret && c.time >= callRec.startedAt && !keptTold.has(c.point) && /^(?:shape|traced)$/.test(recPoints[c.point]?.kind ?? '')) : [];
+  if (!rows.length) return;
+  const exact = new Set(sent.flatMap(requestValuesOf)), vals = { exact, lower: new Set([...exact].map((v) => v.toLowerCase())), long: [...exact].filter((v) => v.length >= 16 && v.length <= 262144) };
+  const points = [...new Set(rows.filter((c) => inRequests(c.ret!, vals)).map((c) => c.point))];
+  if (!points.length) return;
+  for (const i of points) { keptTold.add(i); if (recPoints[i]) recPoints[i].muted = undefined; }
+  try { session.rtPort?.postMessage({ type: 'call-record-keep', tabId: inspectedTabId, points }); } catch { /* 后台断开时记录已经没了 */ }
+}
 let expandTimer = 0;
 /** 攒 300 毫秒再看一次（记录、请求一批批地来） */
 export function scheduleExpand(): void {
   if (expandTimer || !callRec.active) return;
-  expandTimer = window.setTimeout(() => { expandTimer = 0; expandOnPath(); }, 300);
+  expandTimer = window.setTimeout(() => { expandTimer = 0; tellKept(); expandOnPath(); }, 300);
 }
 /**
  * 往里追到的函数里，返回值出现在请求里的：把它调用的函数也加进来记录。
@@ -344,6 +353,162 @@ export function expandOnPath(): void {
     })();
   }
 }
+interface Planned { point: CallRecordPoint; key: string; depth: number; pre?: CallRecordFound[]; chain?: ChainArm[]; score?: number; sc?: Script; /** 函数体在原文的哪一段 */ body?: [number, number]; asked?: true }
+/** 一个脚本里认出的加密函数 */
+function entriesIn(sc: Script, d: DiscoveredScript, got: RecordScan): Planned[] {
+  const out: Planned[] = [];
+  // 名字像加密 / 签名的函数不一定是标准算法：它调用的函数也列出来，返回值对上了可以接着往里追
+  const named = got.entries.filter((e) => e.kind === 'named');
+  const inner = got.inner;
+  for (const e of got.entries) {
+    const start = cdpPosOf(sc, e.bodyStart, d), end = cdpPosOf(sc, e.end, d);
+    if (!start || !end) continue;
+    const fn = e.kind === 'named' ? inner[named.indexOf(e)] ?? null : null;
+    const resolve = fn && fn.bodyStart === e.bodyStart && fn.callees.length ? { resolve: fn.callees } : {};
+    out.push({ key: recKey(sc, d, e.bodyStart), depth: e.kind === 'named' ? 1 : -1, sc, body: [e.bodyStart, e.end], point: { label: e.label + '（' + scriptLabel(sc) + '）', kind: e.kind, what: e.what, scriptId: d.scriptId, ...pointWhere(sc, d), start, end, ...resolve } });
+  }
+  return out;
+}
+/** 一个脚本里按代码写法挑出的做计算的函数（不看名字）；known：已经有了的不要 */
+function shapesIn(sc: Script, d: DiscoveredScript, got: RecordScan, known: Set<string>): Planned[] {
+  const out: Planned[] = [];
+  for (const c of got.shapes) {
+    const k = recKey(sc, d, c.bodyStart);
+    if (known.has(k)) continue;
+    const start = cdpPosOf(sc, c.bodyStart, d), end = cdpPosOf(sc, c.end, d);
+    if (!start || !end) continue;
+    known.add(k);
+    out.push({ key: k, depth: -1, score: c.score, sc, body: [c.bodyStart, c.end], point: { label: c.label + '（' + scriptLabel(sc) + '）', kind: 'shape', what: 'fn', scriptId: d.scriptId, ...pointWhere(sc, d), start, end } });
+  }
+  return out;
+}
+/**
+ * 不在「文件」列表里的脚本里要看的：eval、new Function 生成的，写在网页里的，网页运行中插进来的。认得出加密函数的在前，每一种最多 EVAL_PLAN_MAX 份。
+ * 2026-12-18 用户（猿人学 match/1）：「记录加密调用必须能命中 eval 生成的自定义 MD5」。页面每次请求都重新 eval 一份（不在脚本列表里），
+ * 只差几个字面量的按一份算，取最新的那份里的加密函数；后台停在 eval 那一处，跟进以后每次新 eval 出来的（call-recorder.ts 的 evalSites）。
+ * 2027-01-02：原来只看 eval 出来的、认得出加密函数的；签名函数名字认不出来的，点了记录以后翻页一次也记不到（scripts/p77-page-turns.ts）
+ */
+function looseScripts(): Script[] {
+  const all = unlistedScripts(true).filter((x) => !!runtimeOf(x) && !!scanWants(x));
+  const some = (page: boolean, entries: boolean): Script[] => all.filter((x) => !!x.url === page && !!scanWants(x)!.entries === entries).slice(0, EVAL_PLAN_MAX);
+  return [...some(false, true), ...some(true, true), ...some(false, false), ...some(true, false)];
+}
+
+// ── 2027-01-02 记录着的时候网页又加载、又生成的脚本 ──
+// 用户：「点了记录加密调用，然后点下一页，这时候插件会自动下断点没问题，但是我又点下一页插件什么都不触发，但是请求里会显示有一个新的请求」。
+// 一类网站每次翻页以后换一份签名代码（地址后面的参数、函数名、常量都变），下一次翻页用的是新的那份：函数只在点「记录加密调用」的那一刻找过一遍，
+// 第一次翻页还记得到，第二次起一次也没有。现在新来的脚本在后台分析一遍，里面的函数加进来；同一份换过好几版的，旧的那几版撤掉断点，不越积越多
+
+/**
+ * 脚本来了以后攒这么久一起看；一次记录里最多看这么多份；一份里最多加几个认出的加密函数、几个按写法挑的；同一份脚本留最近几版，
+ * 加进来的一共留多少个函数（最早的先撤；后台一共记 400 个，满了新的就加不进去）
+ */
+const JOIN_WAIT_MS = 150, JOIN_SCRIPTS = 80, JOIN_ENTRIES = 30, JOIN_SHAPES = 12, JOIN_VERSIONS = 3, JOIN_POINTS = 200;
+/** 看过的脚本；eval 出来的按长度、开头记（只差几个字面量的算同一份，由后台跟进），和里面记着的函数的原文 */
+let joinSeen = new WeakSet<Script>();
+const joinTexts = new Map<string, string[]>();
+/** 加进来的各份，新的在后：在哪里（地址去掉参数；没有地址的都算一处）、长度、有哪几种函数、是第几个 */
+let joinAdded: { where: string; size: number; kinds: string; points: number[] }[] = [];
+/** 和选中的请求有关的脚本（开始记录时定的）：地址去掉参数 */
+const joinNear = new Set<string>();
+let joinTimer = 0, joining = false, joinCount = 0, joinLogs = 0, joinSealed = false;
+const pathOf = (url: string): string => url.split(/[?#]/)[0];
+/** 和网页同一个主机的脚本 */
+const ownHost = (sc: Script): boolean => /^https?:/.test(sc.url) && hostOf(sc.url) === hostOf(pageHref());
+const looseKey = (sc: Script): string => sc.source.length + '\n' + sc.source.slice(0, 200);
+const fnText = (x: Planned): string => (x.sc && x.body ? x.sc.source.slice(...x.body) : '');
+/** 开始记录了。seen：找函数那一刻已经有的脚本，都算看过（没挑上的也是）；从那以后、等后台下断点的时候来的，接着就看。sent：记着的函数 */
+function joinBegin(seen: WeakSet<Script>, sent: Planned[], near: Set<Script>, sealed: boolean): void {
+  joinSeen = seen;
+  joinTexts.clear();
+  joinAdded = [];
+  joinNear.clear();
+  for (const sc of near) if (sc.url) joinNear.add(pathOf(sc.url));
+  for (const x of sent) if (x.sc && !x.sc.url) { const k = looseKey(x.sc); joinTexts.set(k, [...(joinTexts.get(k) ?? []), fnText(x)]); }
+  joinCount = joinLogs = 0;
+  joinSealed = sealed;
+  joinSoon();
+}
+export function joinSoon(): void {
+  if (!callRec.active || joinTimer) return;
+  joinTimer = window.setTimeout(() => { joinTimer = 0; void joinFresh(); }, JOIN_WAIT_MS);
+}
+onFreshScript(joinSoon);
+/** 新来的脚本，新的在前 */
+function freshScripts(): Script[] {
+  const loose = unlistedScripts(true).filter((x) => !joinSeen.has(x)), listed = scripts.filter((x) => !joinSeen.has(x)).reverse(), out: Script[] = [];
+  for (const sc of [...loose, ...listed]) {
+    if (!runtimeOf(sc)) continue; // 调试器还没报到：报到了再来
+    joinSeen.add(sc);
+    if (!scanWants(sc)) continue;
+    // 只差几个字面量、记着的函数原样都在里面的：后台在 eval 那一处跟进了（见 looseScripts），再加就记两遍
+    const had = sc.url ? undefined : joinTexts.get(looseKey(sc));
+    if (had?.length && had.every((x) => x && sc.source.includes(x))) continue;
+    out.push(sc);
+  }
+  return out;
+}
+async function joinFresh(): Promise<void> {
+  // 换了网页的按新网页重新来（followPage），不在这里加
+  if (joining || !callRec.active || callRec.starting || callRec.doc !== session.docStartedAt) return;
+  joining = true;
+  const began = callRec.startedAt, on = (): boolean => callRec.active && callRec.startedAt === began && callRec.doc === session.docStartedAt;
+  try {
+    for (let list = freshScripts(); list.length && on(); list = freshScripts()) {
+      for (const sc of list) {
+        if (joinCount >= JOIN_SCRIPTS || !on()) return;
+        joinCount++;
+        for (const m of scriptMarks(sc)) plannedScripts.add(m);
+        const got = await scanForRecord(sc, 'rec'), d = runtimeOf(sc);
+        if (!got || !d || !on()) continue;
+        const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known = new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
+        const shapes = shapesIn(sc, d, got, known).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all = [...entries, ...shapes];
+        if (all.length) await joinPoints(sc, all, entries.length, on);
+      }
+    }
+  } finally { joining = false; }
+}
+async function joinPoints(sc: Script, all: Planned[], entries: number, on: () => boolean): Promise<void> {
+  const far = !!sc.url && !sc.byHash && joinNear.size > 0 && !joinNear.has(pathOf(sc.url)) && !isInlineScript(sc) && !ownHost(sc);
+  for (const x of all) recKeyTo.set(x.key, -1);
+  const data = await askAdd(all.map((x) => (far && skipsWhenFar(x.point, joinSealed) ? { ...x.point, far: true } : x.point))), base = Number(data?.base ?? -1);
+  if (!on()) return;
+  if (!data?.success || base < 0) { for (const x of all) if (recKeyTo.get(x.key) === -1) recKeyTo.delete(x.key); return; }
+  const points: number[] = [];
+  all.forEach((x, j) => {
+    const ok = !!data.points?.[j]?.ok;
+    recPoints[base + j] = { label: x.point.label, kind: x.point.kind, ok, depth: x.depth, key: x.key, armedAt: Date.now(), kids: [], unlisted: 0, ...(x.point.url ? { url: x.point.url } : {}) };
+    recKeyTo.set(x.key, base + j);
+    if (ok) { points.push(base + j); if (j < entries) callRec.points++; else callRec.shapes++; }
+  });
+  if (!points.length) return;
+  if (entries) callRec.scripts++;
+  if (!sc.url) joinTexts.set(looseKey(sc), all.map(fnText));
+  // 同一份的旧版：长度差不多、函数的个数和种类都一样、比它早来的，只留最近几版
+  const now = { where: sc.url && !sc.byHash ? pathOf(sc.url) : sc.url ? '(插进网页的)' : '(eval)', size: sc.source.length, kinds: all.map((x) => x.point.kind).join(' '), points };
+  joinAdded.push(now);
+  const same = joinAdded.filter((v) => v.where === now.where && v.kinds === now.kinds && Math.abs(v.size - now.size) <= now.size * 0.15), old = same.slice(0, Math.max(0, same.length - JOIN_VERSIONS));
+  let total = joinAdded.filter((v) => !old.includes(v)).reduce((n, v) => n + v.points.length, 0);
+  for (const v of joinAdded) { if (total <= JOIN_POINTS) break; if (v !== now && !old.includes(v)) { old.push(v); total -= v.points.length; } }
+  joinAdded = joinAdded.filter((v) => !old.includes(v));
+  const gone = old.flatMap((v) => v.points);
+  if (gone.length) {
+    for (const i of gone) { const m = recPoints[i]; if (!m) continue; if (m.kind === 'shape') callRec.shapes--; else callRec.points--; if (recKeyTo.get(m.key) === i) recKeyTo.delete(m.key); m.ok = false; }
+    try { session.rtPort?.postMessage({ type: 'call-record-drop', tabId: inspectedTabId, points: gone }); } catch { /* 后台断开时记录已经没了 */ }
+  }
+  if (joinLogs++ < 10) rtLog('info', '记录加密调用：网页新' + (sc.url && !sc.byHash ? '加载了 ' + shortUrl(sc.url) : '生成了一段脚本（' + sc.source.length + ' 个字符）') + '，里面的 ' + points.length + ' 个函数也记录' + (gone.length ? '；更早的那一版不再执行，' + gone.length + ' 个撤掉' : ''));
+  updateCallRecBar();
+}
+/** 让后台在记录中途再加几个函数。null：后台没有答复 */
+function askAdd(points: CallRecordPoint[]): Promise<any> {
+  const id = ++session.recAddSeq;
+  return new Promise((resolve) => {
+    recAdds.set(id, resolve);
+    window.setTimeout(() => { if (recAdds.delete(id)) resolve(null); }, 30_000);
+    try { session.rtPort!.postMessage({ type: 'call-record-add', tabId: inspectedTabId, id, points }); } catch { recAdds.delete(id); resolve(null); }
+  });
+}
+
 /** follow：换了网页自动重新开始的（followPage），不是用户点的 */
 export async function startCallRecording(follow = false): Promise<void> {
   if (callRec.starting || callRec.active) return;
@@ -357,7 +522,6 @@ export async function startCallRecording(follow = false): Promise<void> {
   callRec.tooOften = [];
   updateCallRecBar();
   try {
-    interface Planned { point: CallRecordPoint; key: string; depth: number; pre?: CallRecordFound[]; chain?: ChainArm[]; score?: number; sc?: Script; asked?: true }
     const say = (text: string): void => { callRec.note = text; updateCallRecBar(); };
     const selReq = selectedRequest();
     // 2027-01-01 实测：脚本写在网页里的，不在「文件」列表里，点过字段才加进来（listFrameScripts）；没点字段就开始记录的，它里面的函数一个也没下断点，翻页一次都记不到。
@@ -398,10 +562,8 @@ export async function startCallRecording(follow = false): Promise<void> {
     // ② 认出的加密函数
     const points: Planned[] = [];
     let withEntries = 0;
-    const list = scripts.filter((sc) => !!runtimeOf(sc) && !!scanWants(sc));
-    // 2026-12-18 用户（猿人学 match/1）：「记录加密调用必须能命中 eval 生成的自定义 MD5」。页面每次请求都重新 eval 一份（不在脚本列表里），
-    // 只差几个字面量的按一份算，取最新的那份里的加密函数；后台停在 eval 那一处，跟进以后每次新 eval 出来的（call-recorder.ts 的 evalSites）
-    for (const sc of unlistedScripts(true).filter((x) => !x.url && !!runtimeOf(x) && !!scanWants(x)?.entries).slice(0, EVAL_PLAN_MAX)) list.push(sc);
+    const seen = new WeakSet<Script>([...scripts, ...unlistedScripts(true)]), list = scripts.filter((sc) => !!runtimeOf(sc) && !!scanWants(sc));
+    list.push(...looseScripts());
     const scans = new Map<Script, RecordScan>();
     const todo = list.filter((sc) => { const hit = scanBy.get(scanWants(sc)!.key); if (hit) scans.set(sc, hit); return !hit; }).sort((a, b) => b.source.length - a.source.length);
     if (todo.length) {
@@ -422,19 +584,9 @@ export async function startCallRecording(follow = false): Promise<void> {
     for (const sc of list) {
       const d = runtimeOf(sc), got = scans.get(sc);
       if (!d || !got) continue;
-      const entries = got.entries;
-      if (!entries.length) continue;
+      if (!got.entries.length) continue;
       withEntries++;
-      // 名字像加密 / 签名的函数不一定是标准算法：它调用的函数也列出来，返回值对上了可以接着往里追
-      const named = entries.filter((e) => e.kind === 'named');
-      const inner = got.inner;
-      for (const e of entries) {
-        const start = cdpPosOf(sc, e.bodyStart, d), end = cdpPosOf(sc, e.end, d);
-        if (!start || !end) continue;
-        const fn = e.kind === 'named' ? inner[named.indexOf(e)] ?? null : null;
-        const resolve = fn && fn.bodyStart === e.bodyStart && fn.callees.length ? { resolve: fn.callees } : {};
-        points.push({ key: recKey(sc, d, e.bodyStart), depth: e.kind === 'named' ? 1 : -1, sc, point: { label: e.label + '（' + scriptLabel(sc) + '）', kind: e.kind, what: e.what, scriptId: d.scriptId, ...pointWhere(sc, d), start, end, ...resolve } });
-      }
+      points.push(...entriesIn(sc, d, got));
     }
     // 2026-12-25 用户（mashangpa 第 8 题的 OOOoOo）：「我重新记录加密调用还是显示这句话」。点过「复现代码」的，名字和写法认不出是加密函数也记
     for (const a of askedFns) {
@@ -448,16 +600,8 @@ export async function startCallRecording(follow = false): Promise<void> {
     const shapes: Planned[] = [];
     const knownKeys = new Set(points.map((x) => x.key));
     for (const sc of list) {
-      const d = runtimeOf(sc);
-      if (!d) continue;
-      for (const c of scans.get(sc)?.shapes ?? []) {
-        const k = recKey(sc, d, c.bodyStart);
-        if (knownKeys.has(k)) continue;
-        const start = cdpPosOf(sc, c.bodyStart, d), end = cdpPosOf(sc, c.end, d);
-        if (!start || !end) continue;
-        knownKeys.add(k);
-        shapes.push({ key: k, depth: -1, score: c.score, sc, point: { label: c.label + '（' + scriptLabel(sc) + '）', kind: 'shape', what: 'fn', scriptId: d.scriptId, ...pointWhere(sc, d), start, end } });
-      }
+      const d = runtimeOf(sc), got = scans.get(sc);
+      if (d && got) shapes.push(...shapesIn(sc, d, got, knownKeys));
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     // ③ 盯浏览器自带的函数：最近点的是请求参数、请求头、Cookie，源码里又没找到写它的位置（瑞数那种：页面换掉了 XMLHttpRequest 的方法，名字是运行时算的）
@@ -488,9 +632,13 @@ export async function startCallRecording(follow = false): Promise<void> {
     const now = (sc: Script): Script => (scripts.includes(sc) ? sc : scripts.find((x) => x.url === sc.url && x.source === sc.source) ?? sc);
     const near = new Set<Script>([...seedScs, ...(sf?.scan ?? [])].map(now));
     for (const fr of selReq?.frames ?? []) { const at = frameScriptOffset(fr); if (at) near.add(at.sc); }
+    if (near.size) for (const sc of list) if (sc.url && (sc.byHash || isInlineScript(sc))) near.add(sc);
+    // 2027-01-02：和网页同一个主机的脚本（签名常常单独放一个文件，发请求时它已经返回了，不在调用栈上）：点了以后在回调、定时器里算的也要停得到，不算无关的。
+    // 安全、广告、上报这些几乎都在别的主机上。按写法挑的排在 near 的后面，每个脚本照样最多 SHAPE_PER_SCRIPT 个
+    const beside = (sc: Script | undefined): boolean => !!sc && ownHost(sc);
     const nearShapes = shapeList.filter((x) => !!x.sc && near.has(x.sc));
     const perScript = new Map<Script | undefined, number>();
-    const farShapes = seeds.length ? [] : shapeList.filter((x) => !(x.sc && near.has(x.sc)) && perScript.set(x.sc, (perScript.get(x.sc) ?? 0) + 1).get(x.sc)! <= SHAPE_PER_SCRIPT);
+    const others = shapeList.filter((x) => !(x.sc && near.has(x.sc))), farShapes = seeds.length ? [] : [...others.filter((x) => beside(x.sc)), ...others.filter((x) => !beside(x.sc))].filter((x) => perScript.set(x.sc, (perScript.get(x.sc) ?? 0) + 1).get(x.sc)! <= SHAPE_PER_SCRIPT);
     const shapeOrder = [...nearShapes, ...farShapes];
     const room = Math.max(0, CALL_POINTS_MAX - seeds.length);
     let shapeTake = Math.min(shapeOrder.length, SHAPE_POINTS_MAX, room);
@@ -501,7 +649,7 @@ export async function startCallRecording(follow = false): Promise<void> {
     const sent = all.slice(0, CALL_POINTS_MAX);
     // 2026-12-18 lark：和这次请求无关的脚本里的（见 CallRecordPoint.far）：用户正在按键、按鼠标时不停
     const sealed = !!selReq && selReq.requestId === session.reqSealed;
-    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) && skipsWhenFar(x.point, sealed) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}), ...(selReq?.target ? { target: selReq.target.n } : {}), ...(selReq ? { want: selReq.url } : {}) };
+    const plan: CallRecordPlan = { points: sent.map((x) => (near.size && x.sc && !near.has(x.sc) && !beside(x.sc) && skipsWhenFar(x.point, sealed) ? { ...x.point, far: true } : x.point)), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 60_000, ...(watches.length ? { watches } : {}), ...(selReq?.target ? { target: selReq.target.n } : {}), ...(selReq ? { want: selReq.url } : {}) };
     say(plan.points.length ? '正在 ' + plan.points.length + ' 个函数上下断点…' : watches.length ? '正在浏览器自带的 ' + watchText(watches) + ' 上下断点…' : '正在 WASM 导出函数上下断点…');
     const data = await new Promise<any>((resolve) => {
       callRecReply = resolve;
@@ -536,6 +684,9 @@ export async function startCallRecording(follow = false): Promise<void> {
     const seedOk = sent.filter((x, i) => x.point.kind === 'traced' && armed[i]?.ok).length;
     const shapeOk = sent.filter((x, i) => x.point.kind === 'shape' && armed[i]?.ok).length;
     callRec.active = true;
+    joinBegin(seen, sent, near, sealed);
+    keptTold.clear();
+    callRec.want = selReq?.url ?? '';
     callRec.doc = doc;
     callRec.page = page;
     callRec.cut = doc !== session.docStartedAt;

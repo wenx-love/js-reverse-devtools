@@ -192,6 +192,9 @@ export class RecorderGroup {
   setResolve(index: number, resolve: string[]): void {
     for (const s of this.sides) { const i = s.map.indexOf(index); if (i >= 0) s.rec.setResolve(i, resolve); }
   }
+  /** 这几个函数不用再记了、一定要留着（见 types.ts 的 call-record-drop、call-record-keep） */
+  drop(points: number[]): void { for (const s of this.sides) s.rec.forget(points.map((p) => s.map.indexOf(p)).filter((i) => i >= 0)); }
+  keep(points: number[]): void { for (const s of this.sides) void s.rec.keep(points.map((p) => s.map.indexOf(p)).filter((i) => i >= 0)); }
   openWith(find: CallRecordFind): CallRecordRow[] { return this.sides.flatMap((s) => s.rec.openWith(find).map((r) => this.row(s, r))); }
   hooksNow(n = 0): Promise<CallRecordHooked[]> { const s = this.side(n); return s.sid === null ? Promise.resolve([]) : s.rec.hooksNow(); }
 
