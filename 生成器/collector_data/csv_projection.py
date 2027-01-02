@@ -1,11 +1,12 @@
 """本地结果核对：把源记录投影为旧版 CSV 的列与文本，不修改原记录。"""
 from .schema import Diagnostic
-from .writers.csv_file import clean_cell, flatten_row
+from .writers.csv_file import clean_cell, flatten_row, parent_columns
 
 
 def compare_csv(source: list[dict], csv_rows: list[dict], name: str) -> Diagnostic:
     """调用方先核对行数和非空。整份文件必须能用同一种清洗规则解释。"""
     headers = set(csv_rows[0])
+    folded = parent_columns(headers) - headers
     seen = set()
     raw_ok = clean_ok = True
     for line, (original, actual) in enumerate(zip(source, csv_rows, strict=True), 1):
@@ -13,6 +14,11 @@ def compare_csv(source: list[dict], csv_rows: list[dict], name: str) -> Diagnost
             expected = {k: '' if v is None else str(v) for k, v in flatten_row(original, clean_html=False).items()}
         except ValueError:
             return Diagnostic('export_columns', f'主结果第 {line} 条含有无法展开为 CSV 的列。')
+        # 别的记录里已按子列展开的字段，这条是空值时保存不单独成列
+        for key in expected.keys() & folded:
+            if clean_cell(expected[key]) == '':
+                raw_ok = raw_ok and expected[key] == ''
+                del expected[key]
         if not expected.keys() <= headers:
             return Diagnostic('export_columns', f'{name} 缺少第 {line} 条记录对应的列，请核对导出字段。')
         seen.update(expected)

@@ -1,0 +1,456 @@
+{
+ "url": "https://www.chengdu.gov.cn/gkml/jgjj/detail-list/column-index-1.shtml?page=1",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://www.chengdu.gov.cn/4pUrbNyi8V8b/c6kyxbMtCYAI.96768c1.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "azSsQE5NvspcO",
+  "script": "azSsQE5NvspcP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/jgjj/detail-list/column-index-1.shtml",
+   "paramNames": [
+    "page"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/css/index.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/css/newcss/commonMainF.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/css/newcss/commonMainL.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/4pUrbNyi8V8b/c6kyxbMtCYAI.96768c1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/hm.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/jquery-1.12.3-min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/base.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/scrollBar.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/index.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/common-fs.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/search-common.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/yhzx.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/aes.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/search.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/stat.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/page.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/event.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/commonFunction.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/newEvent.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/css/newcss/commonHeader.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/open.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/gh.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "gov.govwza.cn",
+   "path": "/dist/aria.js",
+   "paramNames": [
+    "appid"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/newHead.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/newMain.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/css/newcss/commonFooter.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/footer_icon.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/footer_gywm.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/dzjg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/oldflie/jiucuo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/newFoot.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/phpstat/count/10000063/10000063.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/js/newBody.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "hm.baidu.com",
+   "path": "/hm.gif",
+   "paramNames": [
+    "cc",
+    "ck",
+    "cl",
+    "ds",
+    "vl",
+    "et",
+    "ja",
+    "ln",
+    "lo",
+    "lt",
+    "rnd",
+    "si",
+    "su",
+    "v",
+    "lv",
+    "sn",
+    "r",
+    "ww",
+    "ct",
+    "u",
+    "tt"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/banner.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/index_9.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/suosuo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/index_5.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/gkml/images/index_4.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Fetch",
+   "host": "ipapi.co",
+   "path": "/json/",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.chengdu.gov.cn",
+   "path": "/phpstat//logcount.php",
+   "paramNames": [
+    "WS",
+    "RD",
+    "SWS",
+    "SWSID",
+    "SWSPID",
+    "JSVER",
+    "TDT",
+    "UC",
+    "LUC",
+    "VUC",
+    "FS",
+    "RF",
+    "PS",
+    "PU",
+    "PT",
+    "PER",
+    "PC",
+    "PI",
+    "LM",
+    "LG",
+    "CL",
+    "CK",
+    "SS",
+    "SCW",
+    "SCH",
+    "SSH",
+    "FT",
+    "LT",
+    "DL",
+    "FL",
+    "CKT",
+    "JV",
+    "AL",
+    "SY",
+    "BR",
+    "TZ",
+    "AU",
+    "UN",
+    "UID",
+    "URT",
+    "UA",
+    "US",
+    "TID",
+    "MT",
+    "FMSRC",
+    "MSRC",
+    "MSCH",
+    "EDM",
+    "RC",
+    "SHPIC"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "burp",
+   "path": "/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "mitm",
+   "path": "/static/favicon.ico",
+   "paramNames": [
+    "1798788059462"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "www.chengdu.gov.cn",
+  "path": "/gkml/jgjj/detail-list/column-index-1.shtml",
+  "paramNames": [
+   "page"
+  ],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "Upgrade-Insecure-Requests",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "azSsQE5NvspcO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [
+   {
+    "url": "https://www.chengdu.gov.cn/gkml/js/newHead.js"
+   },
+   {
+    "url": "https://www.chengdu.gov.cn/gkml/js/newMain.js"
+   },
+   {
+    "url": "https://www.chengdu.gov.cn/gkml/js/newBody.js"
+   }
+  ],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

@@ -8,17 +8,25 @@ import socket
 import ssl
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import load_collector
 import 生成采集器 as g
+import collector_ui.app as app_module
+from collector_analysis.request_template import _base_ajax_defaults_from_js
+from collector_analysis.scripts import _meta_script_urls
+from collector_data.runtime.network import LegacyServerAdapter
+from collector_data.runtime.results import ResultFiles
+from collector_project.selftest import _selftest_failure_is_final
 
 
 class SafetyTests(unittest.TestCase):
@@ -83,7 +91,7 @@ class SafetyTests(unittest.TestCase):
                 'responseFormat:"JSON",channel:g.lily.PC_pb_tranCenter,version:g.lily.stander_version};'
                 'if(s.data){g.extend(s.data,r)}else{s.data=r}'
                 'g.extend(g.lily,{CONFIG_SESSION_ID:"",CONFIG_RANDOM_ID:"",PC_pb_tranCenter:"1101",stander_version:"stanver"});')
-        self.assertEqual(g._base_ajax_defaults_from_js(self.source, meta, [('core.js', core)]), {
+        self.assertEqual(_base_ajax_defaults_from_js(self.source, meta, [('core.js', core)]), {
             'EMP_SID': '', 'RANDOM_ID': '', 'responseFormat': 'JSON', 'channel': '1101', 'version': 'stanver'})
         mod = ("$('#list').table({url:'queryBankNoteMes.do',parameter:"
                "{\"currentBusinessCode\":\"00140000\",\"turnPageBeginPos\":\"0\",\"turnPageShowNum\":\"5\","
@@ -91,7 +99,7 @@ class SafetyTests(unittest.TestCase):
         tpl = g.body_template_from_js(self.source, meta, '/perbank/queryBankNoteMes.do', extra_sources=[('mod.js', mod)])
         self.assertEqual(tpl, {'currentBusinessCode': '00140000', 'turnPageBeginPos': '0',
                                'turnPageShowNum': '5', 'session_customerId': '', 'session_branchId': ''})
-        urls = g._meta_script_urls({
+        urls = _meta_script_urls({
             'url': 'https://example.invalid/',
             'stage2': {'dropped': [{'url': 'https://static.example.invalid/js/sm/smUtils.js?v=1'}]},
             'observedRequests': [{'host': 'static.example.invalid', 'path': '/js/sm/smUtils.js'}],
@@ -129,7 +137,7 @@ class SafetyTests(unittest.TestCase):
         for signature in ['_CIPHER_STATE = {}', 'class _CompatSSLAdapter: pass']:
             with self.subTest(signature=signature):
                 (self.code / 'common.py').write_text(signature, encoding='utf-8')
-                with patch.object(importlib.util, 'spec_from_file_location') as loader, patch.object(g.time, 'sleep') as wait:
+                with patch.object(importlib.util, 'spec_from_file_location') as loader, patch.object(time, 'sleep') as wait:
                     result = g.selftest_with_variants(self.out)
                 self.assertFalse(result['ok'])
                 self.assertTrue(result.get('blocked'))
@@ -141,7 +149,7 @@ class SafetyTests(unittest.TestCase):
                     self.assertNotEqual(g._cli(['--run', str(self.out)]), 0)
                 run.assert_not_called()
                 app = SimpleNamespace(_task=None, generated=self.out, view=Mock(runnable=True), log=Mock())
-                with patch.object(g, 'ScriptTask') as launch:
+                with patch.object(app_module, 'ScriptTask') as launch:
                     g.App.on_run(app)
                 launch.assert_not_called()
                 app.view.set_runnable.assert_called_once_with(False)
@@ -153,29 +161,19 @@ class SafetyTests(unittest.TestCase):
         g.generate(self.source, self.out, info=info)
         self.assertEqual(g._project_safety_error(self.code), '')
 
-        def module(name, path):
-            spec = importlib.util.spec_from_file_location(name, path)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
-
-        with patch.dict(sys.modules, {'iv8': ModuleType('iv8')}):
-            common = module('common', self.code / 'common.py')
-            sys.modules['common'] = common
-            collect = module('sample_collect', self.code / '翻页获取数据.py')
-        return common, collect
+        return load_collector(self.out, output_formats=['json'])
 
     def test_saved_count_check_is_separate_from_range_completion(self):
-        _, collect = self.ordinary_project()
-        collect.OUTPUT_FORMATS = ['json']
+        config = self.ordinary_project().config
         rows = [{'id': 1}, {'id': 2}]
         for completed, total, status in [(False, 2, 'pending'), (True, None, 'unknown'),
                                          (True, 4, 'different'), (True, 2, 'equal')]:
             with self.subTest(completed=completed, total=total):
                 log = io.StringIO()
+                progress = SimpleNamespace(status='', metadata=lambda: {'completed': completed})
                 with contextlib.redirect_stdout(log):
-                    self.assertEqual(collect.write_result(rows, total, 1, completed=completed), [])
-                saved = json.loads(collect.OUTPUT_FILE.read_text('utf-8'))
+                    self.assertEqual(ResultFiles(config).save(rows, total, 1, progress), [])
+                saved = json.loads(config.result_file.read_text('utf-8'))
                 self.assertIs(saved['completed'], completed)
                 self.assertEqual(saved['countCheck'], status)
                 self.assertEqual(saved['rows'], rows)
@@ -185,15 +183,12 @@ class SafetyTests(unittest.TestCase):
                     self.assertIn('未核验逐条完整性', log.getvalue())
 
     def test_tls_verifies_certificates_and_allows_legacy_server_handshake(self):
-        common, _ = self.ordinary_project()
-        with requests.Session() as session:
-            default_adapter = session.get_adapter('https://example.invalid/')
-            session.verify = False
-            common.configure_session(session)
+        network = self.ordinary_project().network
+        with network.session() as session:
             self.assertIs(session.verify, True)
+            self.assertIs(session.trust_env, False)
             adapter = session.get_adapter('https://example.invalid/')
-            self.assertIsNot(adapter, default_adapter)
-            self.assertIsInstance(adapter, common._LegacyServerConnectAdapter)
+            self.assertIsInstance(adapter, LegacyServerAdapter)
             ctx = adapter.poolmanager.connection_pool_kw.get('ssl_context')
             self.assertIsInstance(ctx, ssl.SSLContext)
             self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
@@ -202,14 +197,14 @@ class SafetyTests(unittest.TestCase):
             for reason in ['UNSAFE_LEGACY_RENEGOTIATION_DISABLED', 'CERTIFICATE_VERIFY_FAILED']:
                 with self.subTest(reason=reason):
                     err = requests.exceptions.SSLError(reason + ' https://example.invalid/?secret=do-not-log')
-                    with patch.object(session, 'request', side_effect=err) as send, patch.object(common.time, 'sleep') as wait:
+                    with patch.object(session, 'request', side_effect=err) as send, patch('time.sleep') as wait:
                         with self.assertRaisesRegex(RuntimeError, 'TLS_POLICY_BLOCKED') as caught:
-                            common.http_request(session, 'GET', 'https://example.invalid/')
+                            network.get(session, 'https://example.invalid/')
                     self.assertEqual(send.call_count, 1)
                     wait.assert_not_called()
                     self.assertNotIn('do-not-log', str(caught.exception))
                     result = {'ok': False, 'detail': str(caught.exception)}
-                    self.assertTrue(g._selftest_failure_is_final(result))
+                    self.assertTrue(_selftest_failure_is_final(result))
                     self.assertIn('TLS', g.selftest_failure_tip(result))
 
 

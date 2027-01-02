@@ -1,0 +1,313 @@
+{
+ "url": "https://www.fangdi.com.cn/service/bulletin_list.html?typea=fed912e9f9c37617&name=%E5%8D%AF%E7%99%B8%E9%9C%87%E5%A3%AC",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://www.fangdi.com.cn/jhKGIvczkKbR/8WwVutQAyu6q.0515a6f.js",
+ "entry": "_$bz",
+ "cookiePair": {
+  "server": "UA1L1zGonajvO",
+  "script": "UA1L1zGonajvP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "XJlCTRRM"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.fangdi.com.cn",
+   "path": "/service/bulletin_list.html",
+   "paramNames": [
+    "typea",
+    "name"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/layui/css/layui.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/css/style.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/plugins/idangerous.swiper2.7.6.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/fonts/iconfont.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/jhKGIvczkKbR/jNafbsZdWo4R.0515a6f.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/layui/lay/dest/layui.all.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/scripts/jquery-3.7.1.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/scripts/jquery-migrate-3.5.2.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/plugins/idangerous.swiper2.7.6.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/plugins/idangerous.swiper.progress.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/scripts/constant.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.fangdi.com.cn",
+   "path": "/scripts/bulletinlist.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/layui/css/modules/laydate/laydate.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/layui/css/modules/layer/default/layer.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.fangdi.com.cn",
+   "path": "/layui/css/modules/code.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "www.fangdi.com.cn",
+   "path": "/fonts/iconfont.woff",
+   "paramNames": [
+    "t"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.fangdi.com.cn",
+   "path": "/service/getDictionary.action",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "XJlCTRRM"
+   ],
+   "bodyNames": [
+    "tableName",
+    "order"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.fangdi.com.cn",
+   "path": "/service/getZcfgDictionary.action",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "XJlCTRRM"
+   ],
+   "bodyNames": [
+    "tableName",
+    "order"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.fangdi.com.cn",
+   "path": "/service/getNewsList.action",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "XJlCTRRM"
+   ],
+   "bodyNames": [
+    "title",
+    "currentPage",
+    "typea",
+    "typeb"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/logo.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/962269top.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/bei.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "dcs.conac.cn",
+   "path": "/image/blue.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/head_bg2.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.fangdi.com.cn",
+   "path": "/img/head_bg.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "www.fangdi.com.cn",
+  "path": "/service/getNewsList.action",
+  "contentType": "application/x-www-form-urlencoded",
+  "paramNames": [
+   "XJlCTRRM"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "X-Requested-With",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "title",
+   "currentPage",
+   "typea",
+   "typeb"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "UA1L1zGonajvO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://www.fangdi.com.cn/service/bulletin_list.html?typea=fed912e9f9c37617&name=%E5%8D%AF%E7%99%B8%E9%9C%87%E5%A3%AC",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [
+   {
+    "name": "JSESSIONID"
+   },
+   {
+    "name": "e5c777bf-df51-4240-90a0-c7ba04a4b424"
+   }
+  ],
+  "newCookies": [
+   {
+    "name": "UA1L1zGonajvP"
+   }
+  ]
+ }
+}

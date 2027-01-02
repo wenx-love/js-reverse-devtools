@@ -1,26 +1,18 @@
 # -*- coding: utf-8 -*-
 """离线验证：扫描/生成时的通用预判输出（不带站点硬编码）。"""
-import importlib.util
-import json
+import atexit
 import pathlib
 import sys
 import tempfile
 import time
-import atexit
 
-repo = pathlib.Path(r"D:\我的资料库\Desktop\collector-repo")
-sys.path.insert(0, str(repo))
-import 生成采集器 as gen
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
+from load_project import generator_source
 from samples import sample
+import 生成采集器 as gen
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 eps = sample("eps.cntaiping.com")
 ecp = sample("ecp.sgcc.com.cn")
-credit = sample("www.creditchina.gov.cn")
-missing = [p for p in (eps, ecp, credit) if not (p / "round.json").is_file()]
-if missing:
-    print("SKIP: 缺少样本目录", *missing)
-    raise SystemExit(0)
 
 lines = gen.preflight_lines(gen.analyze_round(eps))
 print("=== eps preflight ===")
@@ -37,15 +29,13 @@ assert any("请求模板已识别" in x for x in lines), lines
 assert any("分页字段 index / size，每页 20 条" in x for x in lines), lines
 assert not any("瑞数 XHR 加密" in x for x in lines), lines
 
-lines = gen.preflight_lines(gen.analyze_round(credit))
-print("=== credit preflight ===")
-for x in lines:
-    print(" ", x)
-if (json.loads((credit / "round.json").read_text(encoding="utf-8")).get("clickedRequest") or {}).get("type") == "Document":
-    assert any("分页在页面链接里" in x for x in lines), lines      # 导出点开的是页面文档：静态列表页
-else:
-    assert any("分页字段 page / pageSize，每页 10 条" in x for x in lines), lines
+lines = gen.preflight_lines(gen.analyze_round(sample("www.creditchina.gov.cn")))
+assert any("分页字段 page / pageSize，每页 10 条" in x for x in lines), lines
 assert any("图形验证码接口" in x for x in lines), lines
+lines = gen.preflight_lines(gen.analyze_round(sample("www.creditchina.gov.cn-政策法规")))
+assert any("分页在页面链接里" in x for x in lines), lines      # 导出时点开的是页面文档：静态列表页
+# 静态政策法规页的脚本里 checkVerify 只剩在注释里，页面并不会弹验证码
+assert not any("图形验证码接口" in x for x in lines), lines
 
 # 通用降级提示
 f = gen.preflight_lines({"apiUrl": "https://x.test/api", "httpMethod": "POST", "wrappedXhr": True,
@@ -54,7 +44,7 @@ f = gen.preflight_lines({"apiUrl": "https://x.test/api", "httpMethod": "POST", "
 print("=== wrapped no template ===")
 for x in f:
     print(" ", x)
-assert any("没从页面 JS 找到请求结构" in x and "BODY_TEMPLATE" in x for x in f), f
+assert any("没从页面 JS 找到请求结构" in x and "config.json 里填 bodyTemplate" in x for x in f), f
 f = gen.preflight_lines({"apiUrl": "https://x.test/api", "httpMethod": "POST", "bodyTemplate": {"pageNo": 1},
                          "paging": {"page": ["pageNo"]}, "hasSamples": False})
 assert any("没有 observedSamples" in x for x in f), f
@@ -62,7 +52,7 @@ f = gen.preflight_lines({})
 assert any("没认出业务接口" in x for x in f), f
 
 # 源码里不能有站点专用硬编码（域名只允许出现在注释里）
-src = (repo / "生成采集器.py").read_text(encoding="utf-8")
+src = generator_source()
 code_lines = [ln for ln in src.splitlines() if not ln.lstrip().startswith("#")]
 for dom in ("cntaiping", "sgcc", "creditchina", "chinaunicom", "singlewindow"):
     hits = [ln.strip() for ln in code_lines if dom in ln and "KNOWN_SITES" not in ln]
@@ -98,12 +88,12 @@ app.out_var.set(str(out))
 app.end_var.set("")
 
 
-def fake_selftest(project):
+def fake_selftest(project, **_):
     return {"ok": True, "how": "json", "detail": "10 条", "maxPages": 1246}
 
 
-orig = gen.selftest_with_variants
-gen.selftest_with_variants = fake_selftest
+orig = app.run_selftest
+app.run_selftest = fake_selftest
 try:
     app.on_generate()
     end = time.monotonic() + 20
@@ -112,7 +102,7 @@ try:
         time.sleep(0.01)
     assert not app._gen_busy, "generate did not finish"
 finally:
-    gen.selftest_with_variants = orig
+    app.run_selftest = orig
 lg = app.text.get("1.0", "end-1c")
 print("=== generate log (preflight part) ===")
 for line in lg.splitlines():

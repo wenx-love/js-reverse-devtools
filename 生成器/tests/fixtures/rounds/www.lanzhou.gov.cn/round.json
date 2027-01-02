@@ -1,0 +1,77 @@
+{
+ "url": "https://www.lanzhou.gov.cn/col/col15367/index.html",
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "entry": null,
+ "ts": {
+  "nsd": 1
+ },
+ "cookiePair": {
+  "server": "4hP44ZykCTt5O",
+  "script": "4hP44ZykCTt5P"
+ },
+ "seedCookies": [
+  {
+   "name": "4hP44ZykCTt5O"
+  }
+ ],
+ "reproContract": 5,
+ "stage1": {
+  "html": "412.html",
+  "scripts": []
+ },
+ "stage2": {
+  "state": "ok",
+  "html": "200.html",
+  "scripts": [
+   {
+    "file": "003_jquery.jpage.js",
+    "url": "https://www.lanzhou.gov.cn/script/jquery.jpage.js"
+   }
+  ]
+ },
+ "observedRequests": [
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.lanzhou.gov.cn",
+   "path": "/module/web/jpage/dataproxy.jsp",
+   "paramNames": [
+    "startrecord",
+    "endrecord",
+    "perpage"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "www.lanzhou.gov.cn",
+  "path": "/module/web/jpage/dataproxy.jsp",
+  "contentType": "application/x-www-form-urlencoded; charset=UTF-8",
+  "paramNames": [
+   "startrecord",
+   "endrecord",
+   "perpage"
+  ],
+  "bodyNames": [
+   "col",
+   "appid",
+   "webid",
+   "path",
+   "columnid",
+   "sourceContentType",
+   "unitid",
+   "webname",
+   "permissiontype"
+  ],
+  "headerNames": [
+   "Content-Type",
+   "X-Requested-With"
+  ]
+ }
+}

@@ -1,0 +1,752 @@
+{
+ "url": "https://pss-system.cponline.cnipa.gov.cn/popularTools:3",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://pss-system.cponline.cnipa.gov.cn/Cqp9IWdSEoMI/BOCe0i6GJHj0.1058d2a.js",
+ "entry": "_$__",
+ "cookiePair": {
+  "server": "dX1xbeyMT58WO",
+  "script": "dX1xbeyMT58WP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "hHp4Kgam"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/popularTools:3",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/app.4b2e2461.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-vendors.105dd810.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/app.385a7132.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-vendors.cfff0971.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/Cqp9IWdSEoMI/d8y2r5aICjmZ.1058d2a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/Disclaimer.6192cb04.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/about.4031bd44.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/analyse.dafe2f4b.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/askQuestion.f6d9d945.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/askQuestionDetail.c67bfe7d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/blogroll.347ed541.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-06105ddf.f495d260.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-14f1b029.90eb8d0e.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-21ead0ac.ee73cc70.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-24453852.e47fb0d0.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-3d6105d0.88d3b2f8.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-3d8c212c.cd68e4de.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-419be3ee.2ac1b2ab.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-4b7635ba.0fa306ba.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-51b832aa.bcff9a78.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-552fe353.cc438759.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-5c063168.3b15bef7.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-62c42590.5152001b.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-6dcc7034.87fcbdeb.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-7a5082ed.29f7f888.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-7e131c75.867b457e.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-bcc9d246.aa23606d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/chunk-e9545f0e.070c5b46.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/dataRange.2656e99b.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/imgTools.31668e20.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/inform.b8b74bcc.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/informDetail.62a237f0.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/library.278ea8d7.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/medicineSearch.085e54ee.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/move.b35a93f6.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/navigationSearch.d209e935.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/navigationSearchDetail.0eb68703.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/notice.2ff436ea.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/popularTools.05fd508a.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/raiseQuestion.6fbc7a3b.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/servicesLocal.4fa54a77.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/userMenu.4d15139e.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/Disclaimer.8fd0e957.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/about.e9217370.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/analyse.1db68efe.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/askQuestion.635e5aa4.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/askQuestionDetail.a6c939fe.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/blogroll.c108e40d.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-06105ddf.07372e83.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-14f1b029.41831f04.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-21ead0ac.fcbbc50f.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-24453852.b79d2500.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-2d0c8862.7beb126a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-2d0d61d0.68684bfd.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-2f326668.3c0e77b7.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-3d6105d0.e7e4c9b5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-3d8c212c.3edbb06b.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-419be3ee.054355c1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-4b7635ba.14514179.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-51b832aa.c4e31fdd.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-552fe353.dc2450e9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-5c063168.e53c3b9c.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-62c42590.7546dcc8.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-6dcc7034.eb9a8edc.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-7a5082ed.d2938ca7.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-7e131c75.061acf7a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-bcc9d246.ea44f607.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/chunk-e9545f0e.71f529be.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/dataRange.f1d0af8b.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/imgTools.70b48097.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/inform.0390f1bd.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/informDetail.b69326d4.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/library.dbbac0a5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/medicineSearch.3f9e3aff.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/move.686149c1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/navigationSearch.c377c930.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/navigationSearchDetail.348af783.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/notice.033a97bb.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/popularTools.e46af7f5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/raiseQuestion.4088f9b3.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/servicesLocal.6f499c75.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/userMenu.96566be1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/css/popularTools.05fd508a.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/js/popularTools.e46af7f5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/fonts/element-icons.535877f5.woff",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/img/logo.6d8e2bac.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfwzgl.www.gov.cn",
+   "path": "/exposure/images/jiucuo.png",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cnipa.gov.cn",
+   "path": "/picture/0/2004271032321929259.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cnipa.gov.cn",
+   "path": "/picture/0/2006012349113019652.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/api/userCenter/info",
+   "paramNames": [
+    "hHp4Kgam"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/api/pubsearch-app-portal/portal/notice/popupNotice",
+   "paramNames": [
+    "hHp4Kgam"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/api/pubsearch-app-tools/tools/countrycode/countryCodes",
+   "contentType": "application/json",
+   "paramNames": [
+    "hHp4Kgam"
+   ],
+   "bodyNames": [
+    "param",
+    "pagination",
+    "interfaceId"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "pss-system.cponline.cnipa.gov.cn",
+   "path": "/favicon.ico",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "pss-system.cponline.cnipa.gov.cn",
+  "path": "/api/pubsearch-app-tools/tools/countrycode/countryCodes",
+  "contentType": "application/json",
+  "paramNames": [
+   "hHp4Kgam"
+  ],
+  "headerNames": [
+   "Accept",
+   "Authorization",
+   "Content-Type",
+   "DNT",
+   "EncryptAesKey",
+   "Referer",
+   "User-Agent",
+   "hHp4Kgam",
+   "language",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "param",
+   "pagination",
+   "interfaceId"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "dX1xbeyMT58WO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://pss-system.cponline.cnipa.gov.cn/popularTools:3",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "dX1xbeyMT58WP"
+   }
+  ]
+ }
+}

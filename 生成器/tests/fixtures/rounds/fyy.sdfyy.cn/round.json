@@ -1,0 +1,137 @@
+{
+ "url": "https://fyy.sdfyy.cn/Article/lists/category/67/p/3.html",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://fyy.sdfyy.cn/UahOThOJNTYz/agt4ScqYZ6Cv.96768c1.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "D7lKfeUbFdyxO",
+  "script": "D7lKfeUbFdyxP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Article/lists/category/67/p/3.html",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/css/header.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/css/list.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/css/footer.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "fyy.sdfyy.cn",
+   "path": "/UahOThOJNTYz/agt4ScqYZ6Cv.96768c1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Uploads/Picture/2017-01-19/58807685ccbc8.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/images/index/list.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/static/jquery-1.10.2.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/images/index/left-bk.gif",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/images/index/right-bk.gif",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "fyy.sdfyy.cn",
+   "path": "/Public/Home/images/index/suda.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "fyy.sdfyy.cn",
+  "path": "/Article/lists/category/67/p/3.html",
+  "paramNames": [],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "Upgrade-Insecure-Requests",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "Path"
+  },
+  {
+   "name": "D7lKfeUbFdyxO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

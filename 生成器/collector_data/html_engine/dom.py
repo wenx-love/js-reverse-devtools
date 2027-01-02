@@ -67,7 +67,34 @@ def html_find_date(text):
 def html_is_date_only(text):
     t = (text or "").strip()
     return bool(t) and html_find_date(t) == t
-_HTML_HINT_BAD = _html_re.compile(
+
+
+_HTML_CLOCK_RE = _html_re.compile(r"\d{1,2}[:：]\d{2}(?:[:：]\d{2})?")
+_HTML_PUNCT_RE = _html_re.compile(r"[\s\[\]【】()（）<>《》:：|｜/\\·•—–\-,，.、]+")
+_HTML_DATE_LABEL_RE = _html_re.compile(r"(?:发布|发文|成文|更新|公开|公示|印发|刊登|发表|录入)?(?:日期|时间|于)?")
+_HTML_SOURCE_LABEL_RE = _html_re.compile(r"(?:来源|发布机构|发布单位|发文机关)\s*[:：]\s*([^\s|｜,，;；\[\]【】()（）]+)")
+_HTML_NOT_SOURCE_RE = _html_re.compile(r"日期|时间|浏览|点击|阅读|次数|查看|详情|更多|发布于|^\d+$")
+
+
+def html_meta_source(text):
+    """短小信息行里的来源：「来源：某某」，或「某某 | 日期」；认不出返回空串。"""
+    if len(text) > 80:
+        return ""
+    m = _HTML_SOURCE_LABEL_RE.search(text)
+    if m:
+        value = m.group(1)
+    else:
+        parts = [p.strip() for p in _html_re.split(r"[|｜]", text) if p.strip()]
+        others = [p for p in parts if not html_is_date_only(_HTML_CLOCK_RE.sub("", p))]
+        if len(parts) != 2 or len(others) != 1:
+            return ""
+        value = others[0]
+    if not 2 <= len(value) <= 30 or html_find_date(value) or _HTML_NOT_SOURCE_RE.search(value):
+        return ""
+    return value
+
+
+_HTML_HINT_BAD =_html_re.compile(
     r"(?:^|[-_ ])(?:nav|menu|header|footer|breadcrumb|crumb|pagination|pager|paging|sidebar|banner|copyright|advert|ads?|hotword|hot-word|related|recommend|rank)(?:$|[-_ ])",
     _html_re.I)
 
@@ -159,6 +186,34 @@ def html_text_of(node, max_nodes=8000):
         if block:
             out.append(" ")
     return _html_re.sub(r"\s+", " ", "".join(out)).strip()
+
+
+def html_record_date(node, title=""):
+    """一条记录自己的日期。摘要、标题里也常写日期（通过、施行日期），所以单独摆着的优先：
+    只有日期（含“发布时间：日期”）> 短小的一行（来源|日期）> 正文句子和标题；同一档取靠前的。
+    文字节点里没有完整日期（年月日拆在几个标签里）时，按整条文字找。"""
+    best, best_level = "", 3
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if not isinstance(n, str):
+            if n.tag not in _HTML_SKIP_TEXT:
+                stack.extend(reversed(n.children))
+            continue
+        text = _html_re.sub(r"\s+", " ", n).strip()
+        date = html_find_date(text)
+        if not date:
+            continue
+        rest = _HTML_PUNCT_RE.sub("", _HTML_CLOCK_RE.sub("", text.replace(date, "", 1)))
+        if text != title and _HTML_DATE_LABEL_RE.fullmatch(rest):
+            level = 0
+        elif text != title and len(text) <= 40 and not _html_re.search(r"[。！？；!?;]", text):
+            level = 1
+        else:
+            level = 2
+        if level < best_level:
+            best, best_level = date, level
+    return best or html_find_date(html_text_of(node))
 
 
 def html_best_anchor(node):
@@ -260,6 +315,20 @@ def html_first_match(node, sig):
         if d is not node and html_matches_sig(d, sig):
             return d
     return None
+
+
+def html_record_source(node, sig, title=""):
+    """按来源行规格取来源：同一种标签里第一个抽得出来源、又不含标题的元素。"""
+    for d in html_iter_elements(node):
+        if d is node or not html_matches_sig(d, sig):
+            continue
+        text = html_text_of(d)
+        if title and title in text:
+            continue
+        source = html_meta_source(text)
+        if source:
+            return source
+    return ""
 
 
 def _html_has_scope(node, scope):

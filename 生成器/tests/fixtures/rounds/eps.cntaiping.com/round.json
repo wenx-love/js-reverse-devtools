@@ -1,0 +1,363 @@
+{
+ "url": "https://eps.cntaiping.com/cms/default/webfile/2ywgg1/index.html",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://eps.cntaiping.com/ebidding/cREfNTju1sFE/lFpr9Ofn18NL.124e67c.js",
+ "entry": "_$_Y",
+ "cookiePair": {
+  "server": "Ct89H15dSkkhO",
+  "script": "Ct89H15dSkkhP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/webfile/2ywgg1/index.html",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/ebidding/cREfNTju1sFE/0qMezoxfiL2m.124e67c.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/logo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/weCode.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/logo-footer.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/css/dl-base.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/css/base2.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/css/pagination.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/css/page.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/css/font-awesome.min.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jquery.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jQuery.blockUI.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jquery.SuperSlide.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/search.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jquery.page.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jquery.form.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/bidding.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/easy.ajax.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/pagination.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/status.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jedate/jquery.jedate.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jedate/skin/jedate.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/js/jedate/test/jeDate-test.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "at.alicdn.com",
+   "path": "/t/font_2057696_oufcx8a9u4l.woff",
+   "paramNames": [
+    "t"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "at.alicdn.com",
+   "path": "/t/font_2057696_oufcx8a9u4l.ttf",
+   "paramNames": [
+    "t"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/in-banner.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/search@2x.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/footer-bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/fonts/fontawesome-webfont.woff2",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/api/dynamicData/queryContentPage",
+   "contentType": "application/json",
+   "paramNames": [
+    "2xbv55Jb"
+   ],
+   "bodyNames": [
+    "1xMnGSpN"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/arrow-right-up-line2.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "burp",
+   "path": "/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "eps.cntaiping.com",
+   "path": "/cms/default/templates/staticRes/default/images/favicon.ico",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "eps.cntaiping.com",
+  "path": "/cms/api/dynamicData/queryContentPage",
+  "contentType": "application/json",
+  "paramNames": [
+   "2xbv55Jb"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "Response-Type",
+   "User-Agent",
+   "X-Requested-With",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "1xMnGSpN"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "Ct89H15dSkkhO"
+  },
+  {
+   "name": "SF_cookie_207"
+  },
+  {
+   "name": "SF_cookie_124"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://eps.cntaiping.com/cms/default/webfile/2ywgg1/index.html",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [
+   {
+    "file": "009_bidding.js",
+    "url": "https://eps.cntaiping.com/cms/default/templates/staticRes/default/js/bidding.js?v=0.9864928411721288"
+   }
+  ],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "Ct89H15dSkkhP"
+   }
+  ]
+ }
+}

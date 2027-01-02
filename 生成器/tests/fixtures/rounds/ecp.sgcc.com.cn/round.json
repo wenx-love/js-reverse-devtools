@@ -1,0 +1,397 @@
+{
+ "url": "https://ecp.sgcc.com.cn/ecp2.0/portal/",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://ecp.sgcc.com.cn/wN8QR01HsLbZ/acRLbC1q9RHN.d07207d.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "PW9ydXnjjO8XO",
+  "script": "PW9ydXnjjO8XP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "lh6RWoWu"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/css/dx.common.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/css/iconfont.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/wN8QR01HsLbZ/acRLbC1q9RHN.d07207d.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/jquery.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/encrytrans.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/EcpSecureRandom.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/jquery.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/SM.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/config.202612241809.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/ecp-ie/js/browser.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/checkBrowser.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/viewer.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/l10n.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/pdf.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/pdfview.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/debugger.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/js/pdfjs/pdf.worker.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/styles.db39ab2a216be0b70c64.bundle.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/inline.5268cc1443dcbdd8a923.bundle.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/polyfills.2f934a3d53923395423d.bundle.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/main.cf7dfb3e3bb2d2b424bf.bundle.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/0.fb6f88b295b698368ea1.chunk.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/2.0181a9805ecc8ee1111e.chunk.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/customService/index.js",
+   "paramNames": [
+    "_"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/customService/images/service2.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/css/dx.light.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/4.985514edfe599df0e170.chunk.js",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/searchList",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ],
+   "bodyNames": [
+    "index",
+    "size",
+    "searchValue",
+    "keyWord"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/firstPage/loadQwjsList",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/getIscLoginUrl",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/firstPage/getList/1",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/firstPage/noticepic",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/ecpwcmcore//index/firstPage/geturlItems",
+   "contentType": "application/json",
+   "paramNames": [
+    "lh6RWoWu"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/logo.f16c4642db4bab0d3ce0.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/yanjinchuli.f9004a6e0d08357e1e6e.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ecp.sgcc.com.cn",
+   "path": "/ecp2.0/portal/assets/images/top.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "ecp.sgcc.com.cn",
+  "path": "/ecp2.0/ecpwcmcore//index/searchList",
+  "contentType": "application/json",
+  "paramNames": [
+   "lh6RWoWu"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "index",
+   "size",
+   "searchValue",
+   "keyWord"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "PW9ydXnjjO8XO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [
+   {
+    "file": "017_main.cf7dfb3e3bb2d2b424bf.bundle.js",
+    "url": "https://ecp.sgcc.com.cn/ecp2.0/portal/main.cf7dfb3e3bb2d2b424bf.bundle.js"
+   },
+   {
+    "file": "021_4.985514edfe599df0e170.chunk.js",
+    "url": "https://ecp.sgcc.com.cn/ecp2.0/portal/4.985514edfe599df0e170.chunk.js"
+   }
+  ],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

@@ -7,6 +7,7 @@ PAGE_ERRORS = {
     'repeated_pages': '本页记录与之前的页面重复，没有新增记录。',
     'unexpected_empty': '仍有后续记录或页数未到，当前页却为空。',
     'no_list': '没有解析出预期的记录列表。',
+    'unexpected_html': '接口应返回 JSON，实际返回了网页（请求参数和页面发的不一致，或被站点拦下）。',
     'invalid_row': '存在非对象记录或没有有效内容的记录。',
     'page_gap': '页码不连续，不能确认中间页已保存。',
     'count_conflict': '已保存条数与声明总数矛盾。',

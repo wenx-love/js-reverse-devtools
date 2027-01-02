@@ -6,7 +6,7 @@ import tempfile
 import time
 
 
-REPO = Path(r'D:\我的资料库\Desktop\collector-repo')
+REPO = Path(__file__).resolve().parents[1]
 
 
 def check():

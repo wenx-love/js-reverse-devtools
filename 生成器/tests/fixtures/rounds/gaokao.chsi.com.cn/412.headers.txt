@@ -1,0 +1,6 @@
+HTTP/1.1 412 Precondition Failed
+Content-Type: text/html; charset=utf-8
+Set-Cookie: suybqnoq_kt=<fccgugqz qihst=64 puu233=a1139359a8455dde885989c7bdf52cab38c2aca41d28828a3e93fe7385c749ef>; Path=/; HttpOnly
+Set-Cookie: tcn_kt=<fccgugqz qihst=62 puu233=ce833a4d398addfda61f3b8d2b7ee79b7625fada4ba7e2a84885e75ccd8d358b>;path=/;HttpOnly;Max-Age=1800
+Set-Cookie: ipzCHqzPIjckD=<fccgugqz qihst=88 puu233=1528d8f6b8ab7481c4ef11929cf3c53afdbb6d8f654e46471ff1161b6b241131>; Path=/; expires=Mon, 29 Dec 2036 14:00:16 GMT; Secure; HttpOnly
+Set-Cookie: BFAJJP53=<fccgugqz qihst=81 puu233=cc7466a18d75a7b34a23753aca4e964eabedf272d213fa6da45ba2f84978b827>; path=/; Httponly; Secure

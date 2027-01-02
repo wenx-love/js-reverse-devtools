@@ -1,12 +1,7 @@
-# -*- coding: utf-8 -*-
-"""接口返回内容里哪是记录列表、总条数、总页数、有没有下一页、下一页游标。
-
-生成时把标记行以下的代码原样内联进 翻页获取数据.py；这里可以直接 import 测试。
-"""
+"""接口返回内容里哪是记录列表、总条数、总页数、有没有下一页、下一页游标。分析导出件时也用这套规则。"""
 import json
 import re
 
-# ---- 以下内联进生成的脚本 ----
 ROW_KEYS = ("rows", "list", "items", "records", "content", "result", "resultlist", "datas", "data", "root")
 
 
@@ -30,39 +25,69 @@ def pick_protocol_error(payload):
     return ""
 
 
-def pick_rows(payload):
-    """递归找“行列表”：先看常见键名（可嵌套、可为 JSON 字符串），没有就取最大的带对象元素的 list。
-    errors/error 分支不是业务数据，跳过。"""
-    if isinstance(payload, list):
-        return payload
-    candidates = []
+def _json_text(value):
+    """嵌在响应里的 JSON 字符串解开；不是的原样返回。"""
+    if isinstance(value, str) and value.lstrip()[:1] in ("[", "{"):
+        try:
+            return json.loads(value)
+        except (ValueError, RecursionError):
+            pass
+    return value
 
-    def walk(obj, depth=0):
-        if depth > 5 or not isinstance(obj, dict):
+
+def _row_lists(payload):
+    """响应里像“行列表”的列表，按出现顺序：(有常见键名的对象列表, 其余的)，每项是 (条数, 路径, 列表)。
+    errors/error 分支不是业务数据，跳过；也不进数组，记录里面嵌的列表不算。"""
+    named, others = [], []
+
+    def walk(obj, path):
+        if len(path) > 5 or not isinstance(obj, dict):
             return
         for k, v in obj.items():
             kl = str(k).lower()
             if kl in ("errors", "error"):
                 continue
-            if isinstance(v, str) and v.lstrip()[:1] in "[{":
-                try:
-                    v = json.loads(v)
-                except Exception:
-                    continue
+            v = _json_text(v)
             if isinstance(v, list):
-                if v and any(isinstance(x, dict) for x in v):
-                    candidates.append((2 if kl in ROW_KEYS else 0, len(v), v))
-                elif v and kl in ROW_KEYS:
-                    candidates.append((1, len(v), v))
+                objects = any(isinstance(x, dict) for x in v)
+                if objects and kl in ROW_KEYS:
+                    named.append((len(v), path + [k], v))
+                elif objects or (v and kl in ROW_KEYS):   # 常见键名下只有标量的，如图片站的编号数组
+                    others.append((len(v), path + [k], v))
             elif isinstance(v, dict):
-                walk(v, depth + 1)
+                walk(v, path + [k])
 
-    walk(payload)
-    if not candidates:
-        return []
-    named = [c for c in candidates if c[0] >= 2]
-    pool = named or candidates
-    return max(pool, key=lambda c: c[1])[2]
+    walk(payload, [])
+    return named, others
+
+
+def object_lists(payload):
+    """响应里的全部对象列表：[(路径, 条数)]。给人核对记录列表有没有认错用。"""
+    return [(path, count) for group in _row_lists(payload) for count, path, rows in group
+            if any(isinstance(x, dict) for x in rows)]
+
+
+def find_rows(payload):
+    """认出“行列表”，返回（它在响应里的路径, 列表）：先看常见键名（可嵌套、可为 JSON 字符串），
+    没有就取最大的带对象元素的 list。整个响应就是列表时路径为空；没有返回 ([], [])。"""
+    if isinstance(payload, list):
+        return [], payload
+    named, others = _row_lists(payload)
+    return max(named or others, key=lambda c: c[0], default=(0, [], []))[1:]
+
+
+def rows_at(payload, path):
+    """按路径取列表（途中的 JSON 字符串照样解开）；那里没有列表时返回 None。"""
+    value = _json_text(payload)
+    for key in path:
+        if isinstance(value, dict) and key in value:
+            value = value[key]
+        elif isinstance(value, list) and str(key).isdigit() and int(key) < len(value):
+            value = value[int(key)]
+        else:
+            return None
+        value = _json_text(value)
+    return value if isinstance(value, list) else None
 
 
 TOTAL_KEYS = ("totalcount", "total", "totalelements", "totalsize", "recordstotal",
@@ -151,7 +176,8 @@ CURSOR_OUT_KEYS = ("nextcursor", "next_cursor", "scrollid", "scroll_id", "search
                    "nexttoken", "continuationtoken", "marker", "nextmark", "cursor")
 
 
-def _num_or_none(v):
+def number(v):
+    """数字或数字文字（可带千分位）→ 整数，别的返回 None。"""
     if isinstance(v, bool):
         return None
     if isinstance(v, (int, float)):
@@ -173,7 +199,7 @@ def pick_total_pages(payload):
         for k, v in obj.items():
             kl = re.sub(r"[^a-z0-9]", "", str(k).lower())
             if kl in prio:
-                n = _num_or_none(v)
+                n = number(v)
                 if n is not None and n > 0:
                     found.append((prio[kl], depth, n))
             if isinstance(v, dict):
@@ -241,9 +267,3 @@ def pick_cursor_value(payload):
         return None
     found.sort(key=lambda x: x[0])
     return found[0][1]
-
-
-def pick_total(payload, rows_len):
-    """递归找总数；没找到时退回本页条数（保持旧接口）。"""
-    val = pick_total_found(payload)
-    return val if val is not None else rows_len

@@ -1,18 +1,14 @@
 # -*- coding: utf-8 -*-
 """静态列表从中间页导出时，采集要先回到第 1 页。合成导出件和假页面，不访问网络。"""
-import contextlib
-import importlib.util
-import io
 import json
 from pathlib import Path
 import sys
 import tempfile
-from types import ModuleType
 import unittest
-from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import load_collector, Reply, run, saved as read_saved  # noqa: E402
 import 生成采集器 as g  # noqa: E402
 from html_list import html_pagination_links  # noqa: E402
 
@@ -43,18 +39,6 @@ def page_html(n, pager):
                f'<span class="current">{n}</span>{after}</div>')
     return ('<!DOCTYPE html><html><head><meta charset="utf-8"><title>列表</title></head><body>'
             f'<ul class="news">{rows}</ul>{bar}</body></html>')
-
-
-class Response:
-    def __init__(self, text, url):
-        self.text, self.content, self.url = text, text.encode("utf-8"), url
-        self.status_code, self.encoding = 200, "utf-8"
-        self.headers = {"content-type": "text/html; charset=utf-8"}
-
-
-@contextlib.contextmanager
-def fake_prepare():
-    yield {"ctx": None, "session": object(), "href": BASE, "defaults": {}, "data2": {"html": ""}}
 
 
 class LinkTests(unittest.TestCase):
@@ -91,39 +75,16 @@ class CollectTests(unittest.TestCase):
         (source / "200.html").write_text(page_html(captured, pager), encoding="utf-8")
         out = Path(tmp.name) / "out"
         g.generate(source, out, info=g.analyze_round(source))
-        code = out / "运行代码"
-        sys.modules.pop("common", None)
-        sys.path.insert(0, str(code))
-        try:
-            with patch.dict(sys.modules, {"iv8": ModuleType("iv8")}):
-                spec = importlib.util.spec_from_file_location("col_local_static_head", str(code / "翻页获取数据.py"))
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-        finally:
-            sys.path.remove(str(code))
-            sys.modules.pop("common", None)
         asked = []
 
-        def fetch(*args, **kwargs):
-            asked.append(captured)
-            return Response(page_html(captured, pager), f"{BASE}{captured}.html")
-
-        def get(session, url, **kwargs):
-            number = int(url.rsplit("/", 1)[1].split(".")[0])
+        def answer(number):
             asked.append(number)
-            return Response(page_html(number, pager), url)
+            return Reply(page_html(number, pager), url=f"{BASE}{number}.html")
 
-        mod.START_PAGE, mod.END_PAGE, mod.PAGE_DELAY, mod._ACTIVE_PAGE_DELAY = start, 0, 0, 0
-        mod.SELFTEST_MODE = selftest
-        if selftest:
-            mod.END_PAGE = start + 1
-        mod.prepare_round, mod._needs_captcha = fake_prepare, lambda response: False
-        mod.fetch_page_with_retry, mod.http_get = fetch, get
-        log = io.StringIO()
-        with contextlib.redirect_stdout(log):
-            rc = mod.main()
-        saved = json.loads(mod.OUTPUT_FILE.read_text(encoding="utf-8")) if mod.OUTPUT_FILE.is_file() else None
-        return rc, saved, asked, log.getvalue()
+        collector = load_collector(out, start_page=start, selftest=selftest, end_page=start + 1 if selftest else 0)
+        collector.network.get = lambda session, url, **_: answer(int(url.rsplit("/", 1)[1].split(".")[0]))
+        rc, log = run(collector, lambda body, url: answer(captured), href=BASE)
+        return rc, read_saved(collector) or None, asked, log
 
     @staticmethod
     def pages_of(saved):

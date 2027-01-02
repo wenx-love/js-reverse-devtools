@@ -1,13 +1,17 @@
 # -*- coding: utf-8 -*-
-import importlib.util, sys, io, json, tempfile, atexit
+"""分页字段识别：精确名字、名字里带 page 的兜底、每页条数和总页数不算页码；各站点样本的页码字段。"""
+import atexit
+import json
+import sys
+import tempfile
 from pathlib import Path
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(r"D:\我的资料库\Desktop\collector-repo")
-sys.path.insert(0, str(REPO))
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
-from samples import sample
-spec = importlib.util.spec_from_file_location("gen", str(REPO / "生成采集器.py"))
-g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
+
+import load_project  # noqa: F401
+from collector_analysis.preflight import _template_page_size
+from samples import all_samples
+import 生成采集器 as g
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 _tmp = tempfile.TemporaryDirectory(prefix="fuzzy-page-")
 atexit.register(_tmp.cleanup)
 base = Path(_tmp.name) / "fuzzy-rounds"
@@ -42,37 +46,26 @@ for name, q, page, size, zb in cases:
     pg = info["paging"]
     print(name, "-> page=", pg["page"], "size=", pg["size"], "mode=", pg["mode"], "zero=", pg["zeroBased"])
     assert pg["page"] == page, (name, pg)
-    if size is not None: assert g._template_page_size(info) == size, (name, pg)
+    if size is not None: assert _template_page_size(info) == size, (name, pg)
     if zb is not None: assert pg["zeroBased"] == zb, (name, pg)
 print("synthetic fuzzy paging tests OK")
 
-# 回归：真实导出件的分页识别保持不变（按域名取最新一份导出）
-real = {
-    "datasearch.nmpa.gov.cn": ["pageNum"],
-    "ec.chng.com.cn": ["start"],
-    "ecp.sgcc.com.cn": ["index"],
-    "eps.cntaiping.com": ["pageNo"],
-    "epub.cnipa.gov.cn": ["pageModel.pageNum"],
-    "ggzyjy.gansu.gov.cn": ["pageNum"],
-    "qikan.cqvip.com": ["searchParamModel", "PageNum"],
-    "www.chinaunicombidding.cn": ["pageNo"],
-    # 2026-12-24 的导出点开的是页面文档本身：静态列表页，按页面链接翻页，不该编出接口页码字段
-    "www.creditchina.gov.cn": None,
+# 各站点样本的页码字段；None 是按页面链接、记录区间翻页的，不该编出接口页码字段
+expected = {
+    "ec.chng.com.cn": ["start"], "ecp.sgcc.com.cn": ["index"], "eps.cntaiping.com": ["pageNo"],
+    "gaokao.chsi.com.cn": ["start"], "ggzyjy.gansu.gov.cn": ["pageNum"], "pbank.psbc.com": None,
+    "pss-system.cponline.cnipa.gov.cn": ["pagination", "page"], "pss-system.cponline.cnipa.gov.cn-查看结果": ["pagination", "page"],
+    "pss-system.cponline.cnipa.gov.cn-国家代码": ["pagination", "page"],
+    "qikan.cqvip.com": ["searchParamModel", "PageNum"], "www.chengdu.gov.cn": ["page"],
+    "www.creditchina.gov.cn": ["page"], "www.creditchina.gov.cn-验证码": ["page"], "www.ems.com.cn": ["page", "pageNo"],
+    "www.fangdi.com.cn": ["currentPage"], "www.nhc.gov.cn": ["page"],
     # 样例请求体里 page=1 恒定、searchRequestVo.pageNum=2 是当时所在页
-    "www.obei.com.cn": ["searchRequestVo", "pageNum"],
-    "www.ouyeel.com": ["criteriaJson", "pageIndex"],
-    "www.singlewindow.cn": ["Data", "pageNo"],
-    "zfcg.jxf.gov.cn": ["currPage"],
+    "www.obei.com.cn": ["searchRequestVo", "pageNum"], "www.ouyeel.com": ["criteriaJson", "pageIndex"],
+    "www.singlewindow.cn": ["Data", "pageNo"], "zfcg.jxf.gov.cn": ["currPage"],
+    "fyy.sdfyy.cn": None, "www.acftu.org": None, "www.cebbank.com": None, "www.chinadegrees.cn": None,
+    "www.creditchina.gov.cn-政策法规": None, "www.lanzhou.gov.cn": None, "wwj.gansu.gov.cn": None, "zbzx.lzjtu.edu.cn": None,
 }
-checked = 0
-for host, expected in real.items():
-    d = sample(host)
-    if not d.exists():
-        print("real", host, "没有导出件，未检查")
-        continue
-    info = g.analyze_round(d)
-    pg = info["paging"]
-    print("real", host, "page=", pg.get("page"))
-    assert pg.get("page") == expected, (host, pg)
-    checked += 1
-print(f"real exports paging regression OK（{checked}/{len(real)}）")
+found = {name: g.analyze_round(path)["paging"].get("page") for name, path in all_samples().items()}
+wrong = {name: (page, expected.get(name, "没写预期")) for name, page in found.items() if page != expected.get(name, "没写预期")}
+assert not wrong, wrong
+print(f"sample paging fields OK（{len(found)} 份）")

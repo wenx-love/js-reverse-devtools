@@ -1,0 +1,56 @@
+{
+ "url": "https://www.acftu.org/gsgg/gsggtzgg/index_1.html?JBO7hFaq=0aB3dE6gH9jK2mN5pQ8rS1tU4vW7xY0zAaB3dE6gH9jK2mN5pQ8rS1tU4vW7xY0zAaB3dE6gH9jK2mN5pQ8rS1tU4vW7xY0zAaB3dE6gH9jK2mN5pQ8rS1tU4vW7xY0zA",
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "entry": null,
+ "ts": {
+  "nsd": 1
+ },
+ "cookiePair": {
+  "server": "Ba1H6HzkLIlUO",
+  "script": "Ba1H6HzkLIlUP"
+ },
+ "seedCookies": [
+  {
+   "name": "Ba1H6HzkLIlUO"
+  }
+ ],
+ "reproContract": 5,
+ "stage1": {
+  "html": "412.html",
+  "scripts": []
+ },
+ "stage2": {
+  "state": "ok",
+  "html": "200.html",
+  "scripts": []
+ },
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.acftu.org",
+   "path": "/gsgg/gsggtzgg/index_1.html",
+   "paramNames": [
+    "JBO7hFaq"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "www.acftu.org",
+  "path": "/gsgg/gsggtzgg/index_1.html",
+  "paramNames": [
+   "JBO7hFaq"
+  ],
+  "headerNames": [
+   "Referer",
+   "User-Agent"
+  ]
+ }
+}

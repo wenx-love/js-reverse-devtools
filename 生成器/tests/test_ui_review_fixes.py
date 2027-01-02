@@ -1,8 +1,5 @@
 # -*- coding: utf-8 -*-
 """审查 P1-07/08/09/10 界面回归：结束页写失败、运行前页码同步、生成中换目录、关窗终止子进程。"""
-import contextlib
-import importlib.util
-import io
 import json
 import subprocess
 import sys
@@ -10,15 +7,12 @@ import tempfile
 import time
 from pathlib import Path
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(r"D:\我的资料库\Desktop\collector-repo")
-sys.path.insert(0, str(REPO))
-_spec = importlib.util.spec_from_file_location("gen_ui_review", str(REPO / "生成采集器.py"))
-g = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(g)
+from load_project import load_collector
+import collector_ui.app as app_module
+from collector_project.generate import prepare_project
+import 生成采集器 as g
 
-REAL_ANALYZE = g._REAL_ANALYZE_ROUND
-REAL_GENERATE = g._REAL_GENERATE
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 def make_gql_export(root: Path) -> Path:
@@ -41,26 +35,21 @@ def make_gql_export(root: Path) -> Path:
     return rd
 
 
-# 让界面生成走进程内（仍调用真实 analyze_round/generate，只是换成不同函数对象），加快 UI 测试
-def fast_analyze(rd):
-    return REAL_ANALYZE(rd)
+# 界面测试里在本进程分析+生成，省掉启动子进程
+def in_process_prepare(round_dir, out_dir, start_page, end_page, on_output, **_):
+    generated = prepare_project(round_dir, out_dir, start_page, end_page, lambda line: on_output(line + "\n"))
+    return {"ok": True, "generated": generated}
 
 
-def fast_generate(*a, **k):
-    return REAL_GENERATE(*a, **k)
-
-
-g.analyze_round = fast_analyze
-g.generate = fast_generate
-
-orig_sv = g.selftest_with_variants
-orig_task_cls = g.ScriptTask
+orig_task_cls = app_module.ScriptTask
 
 root = g.create_root()
 errors = []
 root.report_callback_exception = lambda *exc: errors.append(exc)
 app = g.App(root)
 root.withdraw()
+app.run_prepare = in_process_prepare
+orig_sv = app.run_selftest
 
 
 def pump(until, timeout=15.0):
@@ -83,8 +72,8 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
     rd = make_gql_export(tdp)
     out = tdp / "proj"
 
-    # ── 1) P1-08 生成后改界面页码，运行前必须同步到 config.json 和脚本 ──
-    def fake_ok(project):
+    # ── 1) P1-08 生成后改界面页码，运行前必须同步到项目设置（config.json） ──
+    def fake_ok(project, **_):
         return {"ok": True, "how": "json", "detail": "2 条", "maxPages": 3}
 
     class FakeTask:
@@ -102,8 +91,8 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         def close(self):
             self.closed = True
 
-    g.selftest_with_variants = fake_ok
-    g.ScriptTask = FakeTask
+    app.run_selftest = fake_ok
+    app_module.ScriptTask = FakeTask
     try:
         app.round_var.set(str(rd))
         app.out_var.set(str(out))
@@ -120,6 +109,7 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         script_p = out / "运行代码" / "翻页获取数据.py"
         assert json.loads(cfg_path.read_text(encoding="utf-8"))["endPage"] == 3
         assert app.end_var.get() == "3"
+        script_before = script_p.read_bytes()
         # 用户生成后改了输入框再点运行
         app.start_var.set("2")
         app.end_var.set("4")
@@ -127,8 +117,9 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         assert isinstance(app._task, FakeTask), app._task
         cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
         assert cfg["startPage"] == 2 and cfg["endPage"] == 4, cfg
-        stxt = script_p.read_text(encoding="utf-8")
-        assert "START_PAGE = 2" in stxt and "END_PAGE = 4" in stxt
+        synced = load_collector(out).config
+        assert (synced.start_page, synced.end_page) == (2, 4)
+        assert script_p.read_bytes() == script_before  # 页码只写进 config.json，脚本不改
         # 清理任务轮询
         if app._task_poll is not None:
             root.after_cancel(app._task_poll)
@@ -141,8 +132,8 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
 
         # ── 2) P1-07 结束页写入失败：不得显示成功/启用运行 ──
         out2 = tdp / "proj-fail"
-        orig_set_end = g.set_project_end_page
-        g.set_project_end_page = lambda project_dir, end_page: False
+        orig_set_end = app_module.set_project_end_page
+        app_module.set_project_end_page = lambda project_dir, end_page: False
         try:
             app.round_var.set(str(rd))
             app.out_var.set(str(out2))
@@ -152,7 +143,7 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
             app.on_generate()
             wait_generate()
         finally:
-            g.set_project_end_page = orig_set_end
+            app_module.set_project_end_page = orig_set_end
         lg = app.text.get("1.0", "end-1c")
         assert "结束页同步失败" in lg and app.generated is None and app.view.runnable is False, lg[-800:]
         assert app.view.run_button.instate(["disabled"])
@@ -162,11 +153,11 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         # ── 3) P1-09 生成期间切换导出目录：旧任务取消，不得启用旧项目 ──
         out3 = tdp / "proj-switch"
 
-        def slow_ok_ignore_cancel(project, on_output=None, cancel_event=None):
+        def slow_ok_ignore_cancel(project, on_output=None, cancel_event=None, **_):
             time.sleep(0.35)
             return {"ok": True, "how": "json", "detail": "2 条", "maxPages": 3}
 
-        g.selftest_with_variants = slow_ok_ignore_cancel
+        app.run_selftest = slow_ok_ignore_cancel
         app.round_var.set(str(rd))
         app.out_var.set(str(out3))
         app.end_var.set("")
@@ -187,14 +178,16 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
 
         # ── 4) P2-06 目录定位很慢时 on_generate 仍立即返回；选父目录也能正确定位并完成 ──
         out4 = tdp / "proj-slow-find"
-        orig_find = g.find_round_dir
+        orig_find = app_module.find_round_dir
+        slow_calls = []
 
         def slow_find(folder, stop_event=None):
             time.sleep(0.35)
+            slow_calls.append(folder)
             return orig_find(folder, stop_event=stop_event)
 
-        g.selftest_with_variants = fake_ok
-        g.find_round_dir = slow_find
+        app.run_selftest = fake_ok
+        app_module.find_round_dir = slow_find
         try:
             app.round_var.set(str(tdp))  # 父目录（下面有 gql-round 子目录）
             app.out_var.set(str(out4))
@@ -208,15 +201,16 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
             assert app._gen_busy is True
             wait_generate()
         finally:
-            g.find_round_dir = orig_find
+            app_module.find_round_dir = orig_find
         lg = app.text.get("1.0", "end-1c")
         assert app.generated == out4 and app.view.runnable is True, (app.generated, lg[-800:])
+        assert slow_calls, "慢目录定位的替身没有被调用"
         assert app.round_var.get() == str(rd), app.round_var.get()
         assert "在所选目录下找到导出的这一轮" in lg and "自检通过" in lg
         print("P2-06 async round lookup (+ parent dir): OK")
     finally:
-        g.selftest_with_variants = orig_sv
-        g.ScriptTask = orig_task_cls
+        app.run_selftest = orig_sv
+        app_module.ScriptTask = orig_task_cls
 
 try:
     root.destroy()

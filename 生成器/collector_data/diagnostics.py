@@ -179,6 +179,8 @@ def data_failure_tip(code: str) -> str:
         return '关闭占用文件的程序并检查目录权限。已有主结果时，可单独重建派生文件。'
     if code == 'empty_list':
         return '请核对样本的查询范围，空列表与解析失败是两种情况。'
+    if code == 'unexpected_html':
+        return '请对照页面脚本里发请求的地址，核对 运行代码/site.json 的 bodyTemplate（要改就写进 config.json）；需要登录或被拦截时先处理访问问题。'
     if code == 'repeated_pages':
         return '本页没有新增记录，请核对分页字段、样本范围和去重键。'
     if code in ('missing_sample', 'no_page_evidence'):

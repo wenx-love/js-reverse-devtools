@@ -1,6 +1,4 @@
-"""兼容原 html_list 导入；列表处理在 collector_data.html_engine 中静态定义。"""
-from collector_data.components import html_source
-
+"""网页列表解析的入口，代码在 collector_data/html_engine。"""
 from collector_data.html_engine import (
     html_anchor_for_title,
     html_best_anchor,
@@ -21,9 +19,3 @@ from collector_data.html_engine import (
     html_total_count,
     infer_html_list_spec,
 )
-
-
-def __getattr__(name):
-    if name == 'HTML_LIB':
-        return html_source()
-    raise AttributeError(name)

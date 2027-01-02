@@ -1,27 +1,20 @@
 # -*- coding: utf-8 -*-
 """学信网保送生名单（gaokao.chsi.com.cn）：瑞数加密 query → 页面 Vue data 还原参数；
 start 偏移翻页 + 图片型 JSON（每页名单图片 + ID 字符串数组）下载与 result.json 记录。离线 mock。"""
-import contextlib
-import importlib.util
-import io
 import json
+import py_compile
 import sys
 import tempfile
 from pathlib import Path
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
+
+from load_project import load_collector, Reply, run, saved
+from collector_analysis.preflight import _template_page_size
+from collector_data.runtime.picking import pick_has_next, pick_total_found, pick_total_pages
 from samples import sample
+import 生成采集器 as g
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(r"D:\我的资料库\Desktop\collector-repo")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SAMPLE = sample("gaokao.chsi.com.cn")
-sys.path.insert(0, str(REPO))
-_spec = importlib.util.spec_from_file_location("gen_chsi", str(REPO / "生成采集器.py"))
-g = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(g)
-
-if not (SAMPLE / "round.json").is_file():
-    print("SKIP: 缺少样本目录", SAMPLE)
-    raise SystemExit(0)
 info = g.analyze_round(SAMPLE)
 print("bodyTemplate:", json.dumps(info.get("bodyTemplate"), ensure_ascii=False))
 print("paging:", json.dumps(info.get("paging"), ensure_ascii=False))
@@ -30,7 +23,7 @@ assert info["bodyTemplate"] == {"prizeId": "7625206688", "ssdm": "", "start": 0}
 assert info["bodyFields"] == ["prizeId", "ssdm", "start"]
 assert info.get("paramsFrom") == "js"
 assert info["paging"]["page"] == ["start"] and info["paging"]["mode"] == "offset" and info["paging"]["zeroBased"] is True
-assert g._template_page_size(info) == 10
+assert _template_page_size(info) == 10
 assert info["imageSpec"]["urlPath"] == ["msg", "imageUrl"]
 assert info["imageSpec"]["itemsPath"] == ["msg", "page", "list"]
 assert info["imageSpec"]["itemField"] == "id"
@@ -45,57 +38,15 @@ assert any("总条数 32" in x and "最大页数 4" in x for x in pre)
 with tempfile.TemporaryDirectory(prefix="chsi-gen-") as td:
     out = Path(td) / "proj"
     g.generate(SAMPLE, out, info=info)
-    code = out / "运行代码"
-    collect_text = (code / "翻页获取数据.py").read_text(encoding="utf-8")
-    for line in collect_text.splitlines():
-        if line.startswith(("PAGE_SIZE =", "BODY_TEMPLATE =", "PAGING =", "IMAGE_SPEC =")):
-            print(line[:280])
-    assert "PAGE_SIZE = 10" in collect_text
-    assert "'page': ['start']" in collect_text and "'mode': 'offset'" in collect_text
-    assert "IMAGE_SPEC = {'kind': 'image'" in collect_text
-    cfg = json.loads((code / "config.json").read_text(encoding="utf-8"))
-    assert cfg["imageSpec"]["urlPath"] == ["msg", "imageUrl"]
-    import py_compile
-    py_compile.compile(str(code / "common.py"), doraise=True)
-    py_compile.compile(str(code / "翻页获取数据.py"), doraise=True)
-
-    old_path = list(sys.path)
-    sys.modules.pop("common", None)
-    sys.path.insert(0, str(code))
-    try:
-        cs = importlib.util.spec_from_file_location("collector_chsi", str(code / "翻页获取数据.py"))
-        m = importlib.util.module_from_spec(cs)
-        cs.loader.exec_module(m)
-    finally:
-        sys.path[:] = old_path
-        sys.modules.pop("common", None)
-    m.PAGE_DELAY = 0.0
-    m._ACTIVE_PAGE_DELAY = 0.0
-
-    class Resp:
-        def __init__(self, payload=None, raw=None, ctype="application/json", status=200):
-            if raw is not None:
-                self.content = raw
-                self.text = raw.decode("utf-8", "replace")
-            else:
-                self.content = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.text = self.content.decode("utf-8")
-            self.status_code = status
-            self.headers = {"content-type": ctype}
-            self._payload = payload
-            self.encoding = "utf-8"
-
-        def json(self):
-            return self._payload if self._payload is not None else json.loads(self.text)
-
-    @contextlib.contextmanager
-    def fake_prepare():
-        yield {"ctx": None, "session": object(), "href": "https://gaokao.chsi.com.cn/zsgs/bsszgmd.do",
-               "defaults": {}, "data2": {"html": ""}}
+    py_compile.compile(str(out / "运行代码" / "翻页获取数据.py"), doraise=True)
+    m = load_collector(out)
+    assert m.config.page_size == 10
+    assert m.config.paging["page"] == ["start"] and m.config.paging["mode"] == "offset"
+    assert m.config.image_spec["kind"] == "image" and m.config.image_spec["urlPath"] == ["msg", "imageUrl"]
 
     calls = []
 
-    def fake_fetch(session, ctx, body, referer=None, **kw):
+    def fake_fetch(body, url):
         calls.append(dict(body))
         start = int(body.get("start", 0))
         page = start // 10 + 1
@@ -109,20 +60,14 @@ with tempfile.TemporaryDirectory(prefix="chsi-gen-") as td:
                      "startOfLastPage": 30, "size": 10},
         }, "flag": True}
         assert "msg" in payload and payload["flag"] is True
-        return Resp(payload)
+        return Reply(payload)
 
     def fake_get(session, url, **kw):
         assert "fake/page-" in str(url)
-        return Resp(raw=b"\x89PNG\r\n\x1a\nFAKEIMG" + str(url).encode("utf-8"), ctype="image/png")
+        return Reply(b"\x89PNG\r\n\x1a\nFAKEIMG" + str(url).encode("utf-8"), content_type="image/png")
 
-    m.prepare_round = fake_prepare
-    m.fetch_page_with_retry = fake_fetch
-    m.http_get = fake_get
-    m._needs_captcha = lambda r: False
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc = m.main()
-    log = buf.getvalue()
+    m.network.get = fake_get
+    rc, log = run(m, fake_fetch, href="https://gaokao.chsi.com.cn/zsgs/bsszgmd.do")
     print(log)
     assert rc == 0
     assert calls == [
@@ -132,23 +77,23 @@ with tempfile.TemporaryDirectory(prefix="chsi-gen-") as td:
         {"prizeId": "7625206688", "ssdm": "", "start": 30},
     ], calls
     assert "最大页数： 4" in log and "图片已保存" in log
-    data = json.loads(m.OUTPUT_FILE.read_text(encoding="utf-8"))
+    data = saved(m)
     assert data["totalCount"] == 32 and data["endPage"] == 4 and data["completed"] is True
     assert len(data["rows"]) == 32
     assert data["rows"][0] == {"id": "1000", "page": 1, "imageUrl": "https://t2.chei.com.cn/fake/page-1.jpg",
                                "imageFile": "images/page-1.png"}
     assert data["rows"][-1]["id"] == "1031" and data["rows"][-1]["page"] == 4
-    assert len(m.OUTPUT_JSONL.read_text(encoding="utf-8").splitlines()) == 32
+    assert len(m.config.export_paths["jsonl"].read_text(encoding="utf-8").splitlines()) == 32
     for p in range(1, 5):
-        img = m.OUTPUT_DIR / "images" / f"page-{p}.png"
+        img = m.config.output_dir / "images" / f"page-{p}.png"
         assert img.is_file() and img.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), img
 
     # 响应字段识别：totalPage 优先于 pageCount；nextPageAvailable 作为 hasNext
     sample_payload = {"msg": {"page": {"totalCount": 32, "pageCount": 10, "totalPage": 4,
                                        "nextPageAvailable": False}}}
-    assert m.pick_total_pages(sample_payload) == 4
-    assert m.pick_has_next(sample_payload) is False
-    assert m.pick_total_found(sample_payload) == 32
+    assert pick_total_pages(sample_payload) == 4
+    assert pick_has_next(sample_payload) is False
+    assert pick_total_found(sample_payload) == 32
 
 # 合成页面：普通 jQuery params 对象 + var 默认值也能还原；与文档地址不同的 GET 接口不再误用页面 query
 with tempfile.TemporaryDirectory(prefix="chsi-synth-") as td:

@@ -1,47 +1,29 @@
 # -*- coding: utf-8 -*-
-"""固定真实导出样本回归：analyze_round + preflight_lines 结果与 tests/samples_expected.json 一致。
-离线测试（只读导出件，不发网络请求）。基线更新：python tests/make_samples_snapshot.py。"""
+"""固定样本回归：analyze_round + preflight_lines 的结果与 samples_expected.json 一致；自检失败提示的分类。离线。
+有意改了识别规则时：python tests/make_samples_snapshot.py 重新生成，并核对差异。"""
 import json
 import sys
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-from make_samples_snapshot import EXPECTED, load_gen, snapshot  # noqa: E402
-from samples import SAMPLES, sample  # noqa: E402
+from make_samples_snapshot import EXPECTED, snapshot
+from samples import all_samples
+from collector_project.selftest import selftest_failure_tip
 
-g = load_gen()
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 expected = json.loads(EXPECTED.read_text(encoding="utf-8"))
-missing = []
-bad = []
-checked = 0
-for name, exp in sorted(expected.items()):
-    rd = sample(name)
-    if not rd.is_dir():
-        missing.append(name)
-        continue
-    got = snapshot(g, rd)
-    if got != exp:
-        bad.append((name, got, exp))
-    checked += 1
-    print("OK", name, "apiPath=", (got or {}).get("apiPath"), "paging.page=", ((got or {}).get("paging") or {}).get("page"))
-if missing:
-    print("缺少样本目录（已跳过）：", missing)
-if bad:
-    for name, got, exp in bad:
-        print("DIFF", name)
-        for k in sorted(set(got) | set(exp)):
-            if got.get(k) != exp.get(k):
-                print("  key:", k)
-                print("    got:", json.dumps(got.get(k), ensure_ascii=False)[:600])
-                print("    exp:", json.dumps(exp.get(k), ensure_ascii=False)[:600])
-    raise SystemExit(1)
-if checked == 0:
-    print(f"SKIP: 没有找到任何样本目录（需要 {SAMPLES}），未执行样本回归")
-    raise SystemExit(0)
-print(f"SAMPLES REGRESSION PASSED ({checked}/{len(expected)} 个样本，缺失 {len(missing)} 个)")
+samples = all_samples()
+assert set(samples) == set(expected), f"样本和快照对不上：{sorted(set(samples) ^ set(expected))}"
+changed = 0
+for name, path in samples.items():
+    got, want = snapshot(path), expected[name]
+    for key in sorted(set(got) | set(want)):
+        if got.get(key) != want.get(key):
+            changed += 1
+            print(f"变了 {name} {key}\n    现在: {json.dumps(got.get(key), ensure_ascii=False)[:600]}"
+                  f"\n    快照: {json.dumps(want.get(key), ensure_ascii=False)[:600]}")
+assert not changed, f"{changed} 处和快照不一致"
+print(f"SAMPLES REGRESSION PASSED（{len(samples)} 份）")
 
-# 顺带验证自检失败提示的分类文案
+# 自检失败提示的分类文案
 tips = [
     ({"detail": "接口状态码：401 跳转 https://sso.x/oauth"}, "登录态"),
     ({"log": "接口状态码：403 创宇盾拦截"}, "WAF/限流"),
@@ -51,7 +33,5 @@ tips = [
     ({"detail": "unknown"}, "操作日志"),
 ]
 for st, needle in tips:
-    tip = g.selftest_failure_tip(st)
-    print("tip:", needle, "->", tip)
-    assert needle in tip, (needle, tip)
+    assert needle in selftest_failure_tip(st), (needle, selftest_failure_tip(st))
 print("FAILURE TIPS PASSED")

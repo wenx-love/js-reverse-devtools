@@ -15,6 +15,8 @@ from .dom import (
     html_onclick_url,
     html_is_date_only,
     html_iter_elements,
+    html_record_date,
+    html_record_source,
     html_text_of,
     parse_html_dom,
 )
@@ -22,7 +24,7 @@ from .dom import (
 
 # --- 本地解析实现 ---
 def extract_html_rows(html_text, spec, base_url="", root=None, *, deduplicate=True):
-    """按 HTML_SPEC 从一页 HTML 里提取记录（title/url/date/source/category/summary）；认不出返回空列表。
+    """按列表结构（htmlSpec）从一页 HTML 里提取记录（title/url/date/source/category/summary）；认不出返回空列表。
     root 可传入已解析好的 DOM（和 html_total_count 复用同一棵树）；不要求标题一定是 <a>，支持无 class 表格/列表。"""
     import urllib.parse as _up
     spec = spec or {}
@@ -57,10 +59,13 @@ def extract_html_rows(html_text, spec, base_url="", root=None, *, deduplicate=Tr
             outer.append(n)
     rows = []
     seen = set()
+    titled = False     # 本页有条目靠结构里的标题链接认出来过
+    stray = set()      # 没有标题元素、链接、日期的块（图片卡片之类），有正经条目时去掉
     for n in outer:
         full = html_text_of(n)
         title = url = summary = source = category = ""
         date = ""
+        t_el = hd = None
         cells = _html_direct_cells(n) if n.tag == "tr" else []
         if cells and all(c.tag == "th" for c in cells):
             continue
@@ -92,7 +97,7 @@ def extract_html_rows(html_text, spec, base_url="", root=None, *, deduplicate=Tr
             if not url:
                 row_ba = html_best_anchor(n)
                 url = row_ba[2] if row_ba and row_ba[2] and not _HTML_JUNK_HREF.match(row_ba[2]) else ""
-            date = html_find_date(full)
+            date = html_record_date(n, title)
             others = []
             for idx, ct in enumerate(cell_texts):
                 if idx == title_idx or not ct:
@@ -138,11 +143,15 @@ def extract_html_rows(html_text, spec, base_url="", root=None, *, deduplicate=Tr
             if d_el is not None:
                 date = html_find_date(html_text_of(d_el))
             if not date:
-                date = html_find_date(full)
+                date = html_record_date(n, title)
             sum_el = html_first_match(n, spec.get("summary"))
             summary = html_text_of(sum_el) if sum_el is not None else ""
-            src_el = html_first_match(n, spec.get("source"))
-            source = html_text_of(src_el) if src_el is not None else ""
+            src_sig = spec.get("source")
+            if src_sig and src_sig.get("meta"):
+                source = html_record_source(n, src_sig, title)
+            else:
+                src_el = html_first_match(n, src_sig)
+                source = html_text_of(src_el) if src_el is not None else ""
             lab_el = html_first_match(n, spec.get("label"))
             category = html_text_of(lab_el) if lab_el is not None else ""
         if not url:
@@ -164,4 +173,11 @@ def extract_html_rows(html_text, spec, base_url="", root=None, *, deduplicate=Tr
             seen.add(key)
         rows.append({"title": _html_re.sub(r"\s+", " ", title), "url": url_abs, "date": date,
                      "source": source, "category": category, "summary": summary})
+        if spec.get("title") and len(cells) < 2:
+            if t_el is not None and url_abs:
+                titled = True
+            elif t_el is None and hd is None and not url_abs and not date:
+                stray.add(len(rows) - 1)
+    if titled and stray:
+        rows = [row for i, row in enumerate(rows) if i not in stray]
     return rows

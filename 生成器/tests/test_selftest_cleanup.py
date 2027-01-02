@@ -5,10 +5,12 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import 生成采集器 as gen
+from collector_project.process import _run_selftest_subprocess  # noqa: E402
 
 
 SCRIPT = '''
@@ -27,7 +29,7 @@ def main():
     if mode == 'crash':
         os._exit(17)
     if mode in ('cancel', 'timeout'):
-        time.sleep(30)
+        time.sleep(600)
     return 0
 '''
 
@@ -45,6 +47,7 @@ def check(root):
     written = code / 'written'
     env = dict.fromkeys(('TMPDIR', 'TEMP', 'TMP'), str(scratch))
     with patch.dict(os.environ, env), patch.object(tempfile, 'tempdir', str(scratch)):
+        usual = 0
         for mode in ('ok', 'cancel', 'timeout', 'crash'):
             (code / 'mode').write_text(mode)
             written.unlink(missing_ok=True)
@@ -54,8 +57,11 @@ def check(root):
                 if mode == 'cancel' and 'ready' in text:
                     cancel.set()
 
-            result = gen._run_selftest_subprocess(project, on_output=on_output, cancel_event=cancel,
-                                                  timeout=2 if mode == 'timeout' else 10)
+            # 超时要发生在结果落盘之后：按前面正常跑完用的时间放宽，机器忙时也成立
+            started = time.monotonic()
+            result = _run_selftest_subprocess(project, on_output=on_output, cancel_event=cancel,
+                                              timeout=max(2, 3 * usual) if mode == 'timeout' else 60)
+            usual = time.monotonic() - started if mode == 'ok' else usual
             output = Path(written.read_text(encoding='utf-8'))
             assert output.is_relative_to(scratch) and not output.exists(), (mode, output)
             assert not list(scratch.iterdir()), mode
@@ -69,7 +75,7 @@ def check(root):
         # 独立进程整体崩溃：下次启动清理遗留目录，但跳过其他窗口和同名前缀的无关文件。
         reply = root / 'reply.json'
         cmd = [sys.executable, '-X', 'utf8', gen.__file__, '--selftest', str(project), str(reply)]
-        assert subprocess.run(cmd, timeout=10).returncode == 17
+        assert subprocess.run(cmd, timeout=60).returncode == 17
         orphan = Path(written.read_text(encoding='utf-8'))
         assert orphan.is_file()
         other = scratch / 'collector-selftest-unrelated' / 'work' / 'keep.txt'
@@ -78,7 +84,7 @@ def check(root):
         (code / 'mode').write_text('ok')
         with gen.selftest_workspace() as active:
             (active / 'keep').touch()
-            subprocess.run(cmd, check=True, timeout=10)
+            subprocess.run(cmd, check=True, timeout=60)
             assert (active / 'keep').exists()
         assert not orphan.exists() and other.exists() and reply.exists()
         assert formal.read_bytes() == b'original'

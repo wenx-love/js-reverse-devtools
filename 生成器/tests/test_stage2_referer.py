@@ -1,26 +1,15 @@
 # -*- coding: utf-8 -*-
-"""www.fangdi.com.cn：瑞数第二段页面请求必须带 Referer（浏览器刷新同址导航），
-不带会被 302 到 /index.html；验证生成的 common.fetch_stage2 已带导航请求头。离线 mock。"""
-import importlib.util
-import io
+"""www.fangdi.com.cn：瑞数第二段页面请求必须带 Referer（浏览器刷新同址导航），不带会被 302 到 /index.html。离线。"""
 import sys
 import tempfile
 from pathlib import Path
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
+
+from load_project import load_collector, Reply
 from samples import sample
+import 生成采集器 as g
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(r"D:\我的资料库\Desktop\collector-repo")
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SAMPLE = sample("www.fangdi.com.cn")
-sys.path.insert(0, str(REPO))
-spec = importlib.util.spec_from_file_location("gen_fangdi", str(REPO / "生成采集器.py"))
-g = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(g)
-
-if not (SAMPLE / "round.json").is_file():
-    print("SKIP: 缺少样本目录", SAMPLE)
-    raise SystemExit(0)
-
 info = g.analyze_round(SAMPLE)
 print("bodyTemplate:", info.get("bodyTemplate"), "paging:", info.get("paging"))
 assert info["apiUrl"] == "https://www.fangdi.com.cn/service/getNewsList.action"
@@ -31,49 +20,27 @@ assert info["paging"]["page"] == ["currentPage"] and info["paging"]["mode"] == "
 with tempfile.TemporaryDirectory(prefix="fangdi-ref-") as td:
     out = Path(td) / "proj"
     g.generate(SAMPLE, out, info=info)
-    code = out / "运行代码"
-    common_text = (code / "common.py").read_text(encoding="utf-8")
-    assert "Referer" in common_text and "_nav_headers" in common_text
-    old_path = list(sys.path)
-    sys.modules.pop("common", None)
-    sys.path.insert(0, str(code))
-    try:
-        cs = importlib.util.spec_from_file_location("common_fangdi", str(code / "common.py"))
-        cm = importlib.util.module_from_spec(cs)
-        cs.loader.exec_module(cm)
-    finally:
-        sys.path[:] = old_path
-        sys.modules.pop("common", None)
-
-    class Resp:
-        def __init__(self, status=200, text="", headers=None):
-            self.status_code = status
-            self.text = text
-            self.headers = headers or {}
-
+    parts = load_collector(out)
+    page_url = parts.config.page_url
     calls = []
 
-    def fake_get(session, url, **kw):
-        h = kw.get("headers") or {}
-        calls.append((url, h))
-        if url == cm.PAGE_URL:
-            # 模拟站点行为：缺 Referer 就 302 到首页
-            if not h.get("Referer"):
-                return Resp(302, "", {"Location": "/index.html"})
-            return Resp(200, '<html><head><script r="m" src="/rs.js"></script></head><body>ok</body></html>')
-        if url.endswith("/rs.js"):
-            return Resp(200, "/* rs */")
-        return Resp(404, "")
+    def get(session, url, *, headers=None, **_):
+        calls.append((url, headers or {}))
+        if url == page_url:
+            if not (headers or {}).get("Referer"):   # 模拟站点行为：缺 Referer 就 302 到首页
+                return Reply("", 302)
+            return Reply('<html><head><script r="m" src="/rs.js"></script></head><body>ok</body></html>')
+        return Reply("/* rs */") if url.endswith("/rs.js") else Reply("", 404)
 
-    cm.http_get = fake_get
-    cm.set_session_cookie = lambda *a, **k: None
-    data = cm.fetch_stage2(object(), "P-VALUE", {cm.O_NAME: "O-VALUE"})
-    assert data["status"] == 200 and "ok" in data["html"] and any(u.endswith("/rs.js") for u in data["scripts"])
-    page_call = next(h for u, h in calls if u == cm.PAGE_URL)
-    print("stage2 headers:", page_call)
-    assert page_call.get("Referer") == cm.PAGE_URL
-    assert page_call.get("Sec-Fetch-Dest") == "document" and page_call.get("Sec-Fetch-Mode") == "navigate"
-    # 缺 Referer 的模拟对照：会 302（证明这个头是必需的）
-    assert fake_get(object(), cm.PAGE_URL, headers={}).status_code == 302
+    parts.network.get = get
+    with parts.network.session() as session:
+        page = parts.challenge.second_page(session, "P-VALUE", {parts.config.o_name: "O-VALUE"}, page_url)
+        jar = {c.name: c.value for c in session.cookies}
+    assert page.status == 200 and "ok" in page.html and any(u.endswith("/rs.js") for u in page.scripts)
+    assert jar == {parts.config.p_name: "P-VALUE", parts.config.o_name: "O-VALUE"}, jar
+    sent = next(h for u, h in calls if u == page_url)
+    print("stage2 headers:", sent)
+    assert sent.get("Referer") == page_url
+    assert sent.get("Sec-Fetch-Dest") == "document" and sent.get("Sec-Fetch-Mode") == "navigate"
 
 print("STAGE2 REFERER TEST PASSED")

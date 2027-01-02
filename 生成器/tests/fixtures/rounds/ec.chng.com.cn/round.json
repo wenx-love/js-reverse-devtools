@@ -1,0 +1,213 @@
+{
+ "url": "https://ec.chng.com.cn/channel/home/",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://ec.chng.com.cn/H9Ml1X1DHajj/BmTojS75ExXf.276d3fc.js",
+ "entry": "_$dD",
+ "cookiePair": {
+  "server": "S6J51OuUjLieO",
+  "script": "S6J51OuUjLieP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "kbfJdf1e"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/",
+   "paramNames": [
+    "SlJfApAfmEBp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ec.chng.com.cn",
+   "path": "/H9Ml1X1DHajj/xQkkqDChcADA.276d3fc.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/statics/config_home.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ec.chng.com.cn",
+   "path": "/statics/krpano/tour.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/js/chunk-vendors.c05f047e.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/js/app.f3bcf8c2.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/css/chunk-vendors.eeb5bea2.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/css/app.a27fefd6.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/img/list_banner.e88a104b.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/img/bidding_bg.94566a84.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "ec.chng.com.cn",
+   "path": "/scm-uiaoauth-web/s/business/uiaouth/getMenuList",
+   "paramNames": [
+    "kbfJdf1e"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "ec.chng.com.cn",
+   "path": "/scm-uiaoauth-web/s/business/uiaouth/toFeedback",
+   "paramNames": [
+    "kbfJdf1e"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ec.chng.com.cn",
+   "path": "/channel/home/img/alt.b2364b28.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ec.chng.com.cn",
+   "path": "/scm-uiaoauth-web/s/business/uiaouth/queryAnnouncementByTitle",
+   "contentType": "application/json",
+   "paramNames": [
+    "kbfJdf1e"
+   ],
+   "bodyNames": [
+    "type"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "ec.chng.com.cn",
+   "path": "/statics/favicon.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "ec.chng.com.cn",
+   "path": "/scm-uiaoauth-web/s/business/uiaouth/queryAnnouncementByTitle",
+   "contentType": "application/json",
+   "paramNames": [
+    "kbfJdf1e"
+   ],
+   "bodyNames": [
+    "start",
+    "limit",
+    "type",
+    "search",
+    "ifend"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "ec.chng.com.cn",
+  "path": "/scm-uiaoauth-web/s/business/uiaouth/queryAnnouncementByTitle",
+  "contentType": "application/json",
+  "paramNames": [
+   "kbfJdf1e"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "kbfJdf1e",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "start",
+   "limit",
+   "type",
+   "search",
+   "ifend"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "S6J51OuUjLieO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://ec.chng.com.cn/channel/home/?SlJfApAfmEBp=1798723519402",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "S6J51OuUjLieP"
+   }
+  ]
+ }
+}

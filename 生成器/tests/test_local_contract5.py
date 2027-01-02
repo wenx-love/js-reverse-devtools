@@ -1,17 +1,18 @@
 # -*- coding: utf-8 -*-
 """导出格式版本 5：同一接口两条样例带请求头。合成导出件，不访问网络。约定见 docs/插件对接需求.md。"""
-import importlib.util
 import json
 from pathlib import Path
 import sys
 import tempfile
-from types import ModuleType
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import load_collector  # noqa: E402
 import 生成采集器 as g  # noqa: E402
+from collector_data.runtime.paging import build_body  # noqa: E402
+from collector_data.runtime.results import fingerprint  # noqa: E402
 
 
 def sample(body=None, query=None, headers=None, opened=False, method="POST"):
@@ -56,18 +57,8 @@ class ContractTests(unittest.TestCase):
         """生成项目后，问采集脚本第 N 页实际发什么参数。"""
         out = self.tmp / f"out{self.count}"
         g.generate(folder, out, info=g.analyze_round(folder))
-        code = out / "运行代码"
-        sys.modules.pop("common", None)
-        sys.path.insert(0, str(code))
-        try:
-            with patch.dict(sys.modules, {"iv8": ModuleType("iv8")}):
-                spec = importlib.util.spec_from_file_location("col_contract5", str(code / "翻页获取数据.py"))
-                mod = importlib.util.module_from_spec(spec)
-                spec.loader.exec_module(mod)
-        finally:
-            sys.path.remove(str(code))
-            sys.modules.pop("common", None)
-        return [mod.build_body(page, mod.PAGE_SIZE) for page in pages]
+        config = load_collector(out).config
+        return [build_body(config, page, config.page_size) for page in pages]
 
     def test_field_that_really_changes_beats_the_name_guess(self):
         folder = self.export(sample({"page": 1, "pn": 1, "size": 10}), sample({"page": 1, "pn": 2, "size": 10}))
@@ -76,6 +67,19 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(info["pairPaging"], {"path": ["pn"], "values": [1, 2]})
         self.assertIn("对比两条样例确认分页字段是 pn", "\n".join(g.preflight_lines(info)))
         self.assertEqual([(b["page"], b["pn"]) for b in self.bodies(folder, 1, 3)], [(1, 1), (1, 3)])
+
+    def test_refreshed_timestamp_does_not_change_the_resume_fingerprint(self):
+        folder = self.export(sample({"pageNum": 1, "pageSize": 5, "sign": "abc", "timestamp": 1798000000000}))
+        out = self.tmp / "out-fp"
+        g.generate(folder, out, info=g.analyze_round(folder))
+        config = load_collector(out).config
+        with patch("time.time", return_value=1798000001.0):
+            first = fingerprint(config)
+            self.assertEqual(build_body(config, 1, 5)["timestamp"], 1798000001000)   # 请求里照常刷新
+        with patch("time.time", return_value=1798000999.0):
+            self.assertEqual(fingerprint(config), first)
+        config.body_template["keyword"] = "x"
+        self.assertNotEqual(fingerprint(config), first)
 
     def test_first_page_without_page_parameter(self):
         folder = self.export(sample(query="kind=2", method="GET"), sample(query="kind=2&pageNo=2", method="GET"),

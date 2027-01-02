@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
-"""运行代码（collector_data/runtime）静态检查：生成出来的脚本没有未定义的名字、没有漏填的位置。不访问网络。"""
+"""运行库（collector_data/runtime 和它依赖的几处）：整包复制、静态检查、失败状态怎么传到自检。不访问网络。"""
+import ast
 import builtins
 import contextlib
 import dis
-import importlib.util
 import io
 import json
 from pathlib import Path
-import re
 import sys
 import tempfile
 import unittest
@@ -16,15 +15,21 @@ from unittest.mock import patch
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import generate_small_project  # noqa: E402
 import 生成采集器 as g  # noqa: E402
+from collector_data.components import library_files, library_version, MODULES  # noqa: E402
 from collector_data.runtime import picking  # noqa: E402
+from collector_data.runtime.browser import protect_script  # noqa: E402
+from collector_data.runtime.config import Config, SignOptions  # noqa: E402
+from collector_data.runtime.errors import CollectError, error_code  # noqa: E402
+from fake_site import reply  # noqa: E402
 
 
 class PickingTests(unittest.TestCase):
     def test_rows_prefer_known_keys_even_inside_json_strings(self):
         payload = {"errors": [{"x": 1}] * 3, "extra": [{"a": 1}] * 3, "data": '{"list": [{"id": 1}]}'}
-        self.assertEqual(picking.pick_rows(payload), [{"id": 1}])
+        self.assertEqual(picking.find_rows(payload)[1], [{"id": 1}])
 
     def test_totals_pages_and_next_flags(self):
         payload = {"count": 5, "data": {"totalCount": "1,200", "pageCount": 10, "totalPage": 7, "isLast": "false",
@@ -62,59 +67,74 @@ def undefined_names(source, filename):
     return missing
 
 
-def generate_small_project(tmp):
-    """用一份最小的导出件生成项目，返回项目目录。"""
-    folder = Path(tmp) / "round"
-    folder.mkdir()
-    request = {"method": "POST", "type": "XHR", "host": "x.test", "path": "/api/list",
-               "contentType": "application/json"}
-    sample = {"method": "POST", "path": "/api/list", "body": '{"pageNo": 1, "pageSize": 10}',
-              "response": '{"total": 30, "rows": [{"id": 1}]}'}
-    (folder / "round.json").write_text(json.dumps(
-        {"url": "https://x.test/list.html", "clickedRequest": request}), encoding="utf-8")
-    (folder / "round.secret.json").write_text(json.dumps({"observedSamples": [sample]}), encoding="utf-8")
-    out = Path(tmp) / "out"
-    with contextlib.redirect_stdout(io.StringIO()):
-        g.generate(folder, out)
-    return out
+# 运行库能用的第三方库。requests 之外的都要用到时才导入：没装 iv8、识别库也能跑不需要它们的站
+THIRD_PARTY = {"requests", "urllib3"}
+LAZY_ONLY = {"iv8", "ddddocr", "rapidocr_onnxruntime", "numpy", "PIL", "cv2"}
 
 
-class RuntimeTests(unittest.TestCase):
-    def test_generated_scripts_have_no_undefined_names_or_blanks(self):
+class LibraryTests(unittest.TestCase):
+    def test_project_gets_an_exact_copy(self):
         with tempfile.TemporaryDirectory(prefix="local-runtime-") as tmp:
-            out = generate_small_project(tmp)
-            scripts = sorted((out / "运行代码").glob("*.py"))
-            self.assertEqual([p.name for p in scripts], ["common.py", "翻页获取数据.py"])
-            for path in scripts:
-                source = path.read_text(encoding="utf-8")
-                self.assertEqual(undefined_names(source, str(path)), set(), path.name)
-                blanks = set(re.findall(r"__[A-Z][A-Z0-9_]*__", source)) - {"__CURSOR__"}
-                self.assertEqual(blanks, set(), path.name)
+            code = generate_small_project(tmp) / "运行代码"
+            self.assertEqual(sorted(p.name for p in code.glob("*.py")), ["翻页获取数据.py"])
+            library = code / "collector_lib"
+            copied = {p.relative_to(library).as_posix(): p.read_text("utf-8") for p in library.rglob("*.py")}
+            self.assertEqual(copied, library_files())
+            for name, text in copied.items():
+                if name != "__init__.py":
+                    self.assertEqual(text, (ROOT / "collector_data" / name).read_text("utf-8"), name)
+            self.assertIn(library_version(), copied["__init__.py"])
+            entry = (code / "翻页获取数据.py").read_text("utf-8")
+            self.assertEqual(undefined_names(entry, "entry"), set())
+
+    def test_every_source_file_is_listed(self):
+        # 新加了模块忘了列进 components.MODULES，生成出来的项目会缺文件
+        for folder in ("html_engine", "writers", "runtime"):
+            self.assertEqual(sorted(p.stem for p in (ROOT / "collector_data" / folder).glob("*.py")), sorted(MODULES[folder]))
+
+    def test_modules_have_no_undefined_names(self):
+        for name, source in library_files().items():
+            self.assertEqual(undefined_names(source, name), set(), name)
 
     def test_check_catches_a_missing_import(self):
         broken = "import re\ndef f(url):\n    return url or API_MATCH\n"
         self.assertEqual(undefined_names(broken, "broken.py"), {"API_MATCH"})
 
-    def test_generated_runtime_reports_failure_codes(self):
-        with tempfile.TemporaryDirectory(prefix="local-codes-") as tmp:
-            path = generate_small_project(tmp) / "运行代码" / "common.py"
-            spec = importlib.util.spec_from_file_location("_generated_common", path)
-            common = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(common)
-            self.assertEqual(common.error_code(common.CollectError("xhr_not_captured", "x")), "xhr_not_captured")
-            self.assertEqual(common.error_code(common.requests.exceptions.ReadTimeout()), "network")
-            self.assertEqual(common.error_code(common.requests.exceptions.SSLError()), "tls")
-            self.assertEqual(common.error_code(ValueError("x")), "")
-            with self.assertRaises(common.CollectError) as caught:
-                common.extract_rs_script("<html></html>", "https://x.test/")
-            self.assertEqual(caught.exception.code, "no_challenge_script")
+    def test_library_imports_only_what_it_may(self):
+        """包内只用相对导入，不越出复制过去的范围；重的、可能没装的库只在用到时导入。"""
+        inside = {name.removesuffix(".py").removesuffix("/__init__").replace("/", ".") for name in library_files()}
+        for name, source in library_files().items():
+            tree = ast.parse(source)
+            package = name.split("/")[:-1]
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.level:
+                    base = package[:len(package) - node.level + 1] + (node.module or "").split(".")
+                    targets = [".".join(x for x in base if x)]
+                    if not node.module:   # from . import browser
+                        targets = [".".join([*(x for x in base if x), alias.name]) for alias in node.names]
+                    self.assertLessEqual(set(targets), inside, (name, targets))
+                elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                    roots = {a.name.split(".")[0] for a in node.names} if isinstance(node, ast.Import) else {node.module.split(".")[0]}
+                    outside = roots - set(sys.stdlib_module_names) - THIRD_PARTY
+                    self.assertLessEqual(outside, LAZY_ONLY, name)
+                    self.assertFalse(outside and node in tree.body, (name, outside))
 
+    def test_settings_used_in_code_exist(self):
+        """config.xxx 写错名字只有走到那一行才报错，这里提前查。"""
+        known = {*dir(Config), *dir(SignOptions)}
+        for name, source in library_files().items():
+            for node in ast.walk(ast.parse(source)):
+                if isinstance(node, ast.Attribute) and ast.unparse(node.value) in ("config", "self.config", "self.config.sign"):
+                    self.assertIn(node.attr, known, f"{name}:{node.lineno}")
 
-def reply(status, body, content_type="application/json"):
-    response = requests.Response()
-    response.status_code, response.encoding, response._content = status, "utf-8", body.encode("utf-8")
-    response.headers["Content-Type"] = content_type
-    return response
+    def test_failure_codes(self):
+        self.assertEqual(error_code(CollectError("xhr_not_captured", "x")), "xhr_not_captured")
+        self.assertEqual(error_code(requests.exceptions.ReadTimeout()), "network")
+        self.assertEqual(error_code(requests.exceptions.SSLError()), "tls")
+        self.assertEqual(error_code(ValueError("x")), "")
+        with self.assertRaises(CollectError) as caught:
+            protect_script("<html></html>", "https://x.test/")
+        self.assertEqual(caught.exception.code, "no_challenge_script")
 
 
 class SelftestEndToEndTests(unittest.TestCase):
@@ -148,10 +168,19 @@ class SelftestEndToEndTests(unittest.TestCase):
         self.assertEqual((st["ok"], st.get("httpStatus"), st.get("tried"), calls), (False, 400, [], 1), st)
         self.assertIn("HTTP 400", g.selftest_failure_tip(st))
 
-    def test_http_403_is_reported_as_rate_limit(self):
-        st, _calls = self.selftest(lambda body: reply(403, "forbidden"))
-        self.assertEqual((st["ok"], st.get("httpStatus")), (False, 403), st)
-        self.assertIn("限流", g.selftest_failure_tip(st))
+    def test_http_403_and_429_stop_at_once_as_rate_limit(self):
+        # 每重试一次都要重新过挑战、再打同一个接口，被拦的时候只会越拦越久
+        for status in (403, 429):
+            with self.subTest(status=status):
+                st, calls = self.selftest(lambda body: reply(status, "forbidden"))
+                blocked_waits = 4 if status == 429 else 1   # 429 一定是限流，运行代码自己等了三次再请求
+                self.assertEqual((st["ok"], st.get("httpStatus"), st.get("tried"), calls),
+                                 (False, status, [], blocked_waits), st)
+                self.assertIn("限流", g.selftest_failure_tip(st))
+
+    def test_challenge_status_is_retried_once_but_not_with_other_body_kinds(self):
+        st, calls = self.selftest(lambda body: reply(412, "<html></html>"))
+        self.assertEqual((st["ok"], st.get("httpStatus"), st.get("tried"), calls), (False, 412, [], 2), st)
 
     def test_timeout_is_reported_as_network(self):
         def api(body):

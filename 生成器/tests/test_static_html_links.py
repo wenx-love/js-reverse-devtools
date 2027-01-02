@@ -4,21 +4,13 @@
 2) 隐藏 input endnum=12 不能盖过页面可见的「共45条」；
 3) 分页链接识别首页/下一页（不把导航栏的「首页」当分页）。
 """
-import re
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+import load_project  # noqa: F401
+from collector_data.runtime.browser import skip_script
+from html_list import html_pagination_links as links_fn, html_pagination_pages as pages_fn, html_total_count as total_fn
 
-from html_list import HTML_LIB
-from templates import COMMON_T
-
-ns = {}
-exec(compile(HTML_LIB, "<html_list_lib>", "exec"), ns)
-total_fn = ns["html_total_count"]
-links_fn = ns["html_pagination_links"]
-pages_fn = ns["html_pagination_pages"]
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 sample = (
     '<html><body><nav><a href="../../index.htm">首页</a></nav>'
@@ -82,15 +74,10 @@ clinks = links_fn(ceb_html, "https://www.cebbank.com/site/ceb/gddt/xnxw52/093f0b
 assert clinks["next"] == "https://www.cebbank.com/site/ceb/gddt/xnxw52/093f0b2a-2.html", clinks
 assert pages_fn(ceb_html) == 161, pages_fn(ceb_html)
 
-# 从 COMMON_T 里取跳过脚本的规则（生成后的 common.py 与这里同源）
-m = re.search(r"SKIP_SCRIPT_RE = .*?(?=\n\ndef build_environment)", COMMON_T.template, re.S)
-assert m, "COMMON_T 里找不到 SKIP_SCRIPT_RE / should_skip_script"
-sn = {"re": re}
-exec(m.group(0), sn)
-skip = sn["should_skip_script"]
-assert skip("https://example.test/js/j.min.js", "!function(a,b){...jQuery requires a window with a document...}") is True
-assert skip("https://example.test/js/protect.js", "var $_ts = {}; function _$jz() {}") is False
-assert skip("https://example.test/js/jquery-3.6.min.js", "/*! jQuery JavaScript Library v3.6.0 */") is True
+# 哪些脚本不能放进 iv8 执行
+assert skip_script("https://example.test/js/j.min.js", "!function(a,b){...jQuery requires a window with a document...}") is True
+assert skip_script("https://example.test/js/protect.js", "var $_ts = {}; function _$jz() {}") is False
+assert skip_script("https://example.test/js/jquery-3.6.min.js", "/*! jQuery JavaScript Library v3.6.0 */") is True
 
 
 print("static HTML pagination / total / script sniff: OK")

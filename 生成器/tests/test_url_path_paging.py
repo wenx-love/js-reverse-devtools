@@ -1,27 +1,16 @@
 # -*- coding: utf-8 -*-
 """离线回归：页码在 URL 路径里的 HTML 列表（成都政务公开样本），不访问网络。"""
-import contextlib
-import importlib.util
-import io
-import json
-from pathlib import Path
 import sys
 import tempfile
-import types
-from unittest.mock import patch
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
+from pathlib import Path
+
+from load_project import load_collector, Reply, run, saved
+from collector_data.runtime.paging import page_url
 from samples import sample
+import 生成采集器 as g
 
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(__file__).resolve().parent.parent
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 SAMPLE = sample("www.chengdu.gov.cn")
-sys.path.insert(0, str(REPO))
-import 生成采集器 as g  # noqa: E402
-
-if not (SAMPLE / "round.json").is_file():
-    print("SKIP: 缺少样本目录", SAMPLE)
-    raise SystemExit(0)
-
 info = g.analyze_round(SAMPLE)
 assert info["paging"].get("urlPathTemplate") == "/gkml/jgjj/detail-list/column-index-{page}.shtml", info["paging"]
 assert info.get("htmlTotal") == 39 and info.get("htmlPages") == 4, (info.get("htmlTotal"), info.get("htmlPages"))
@@ -30,16 +19,6 @@ assert spec.get("container") == {"tag": "li", "classes": ["myflex"]}, spec
 assert spec.get("title") == {"tag": "div", "classes": ["cont"]}, spec
 assert spec.get("date") == {"tag": "div", "classes": ["date"]}, spec
 print("chengdu analyze: OK")
-
-
-class FakeResp:
-    def __init__(self, html, url=""):
-        self.status_code = 200
-        self.headers = {"content-type": "text/html; charset=utf-8"}
-        self.encoding = "utf-8"
-        self.text = html
-        self.content = html.encode("utf-8")
-        self.url = url
 
 
 def make_page(n):
@@ -55,61 +34,28 @@ def make_page(n):
             '\'.shtml?page=\' + msg, \'_self\') });</script></body></html>')
 
 
-@contextlib.contextmanager
-def fake_prepare():
-    yield {"ctx": None, "session": object(),
-           "href": "https://www.chengdu.gov.cn/gkml/jgjj/detail-list/column-index-2.shtml?page=2",
-           "defaults": {}, "data2": {"html": ""}}
-
-
-def load_collect(out):
-    code_dir = out / "运行代码"
-    old_path = list(sys.path)
-    sys.modules.pop("common", None)
-    sys.path.insert(0, str(code_dir))
-    try:
-        with patch.dict(sys.modules, {"iv8": types.ModuleType("iv8")}):
-            spec2 = importlib.util.spec_from_file_location("col_url_path_paging", str(code_dir / "翻页获取数据.py"))
-            mod = importlib.util.module_from_spec(spec2)
-            spec2.loader.exec_module(mod)
-        return mod
-    finally:
-        sys.path[:] = old_path
-        sys.modules.pop("common", None)
-
-
 with tempfile.TemporaryDirectory(prefix="url-path-paging-") as td:
     out = Path(td) / "proj"
     g.generate(SAMPLE, out, start_page=1, end_page=0, info=info)
-    mod = load_collect(out)
-    assert mod.build_page_request_url(1, 10) == "https://www.chengdu.gov.cn/gkml/jgjj/detail-list/column-index-1.shtml"
-    assert mod.build_page_request_url(4, 10) == "https://www.chengdu.gov.cn/gkml/jgjj/detail-list/column-index-4.shtml"
-    mod.RESUME = False
-    mod.END_PAGE = 0
-    mod.PAGE_DELAY = 0
-    mod._ACTIVE_PAGE_DELAY = 0
-    mod.prepare_round = fake_prepare
-    mod._needs_captcha = lambda resp: False
+    collector = load_collector(out)
+    base = "https://www.chengdu.gov.cn/gkml/jgjj/detail-list/column-index-"
+    assert page_url(collector.config, 1, 10) == base + "1.shtml"
+    assert page_url(collector.config, 4, 10) == base + "4.shtml"
     calls = []
 
-    def fake_fetch(session, ctx, body, referer, **kw):
-        n = int(body.get("page"))
-        calls.append((n, kw.get("request_url") or ""))
-        return FakeResp(make_page(n), kw.get("request_url") or "")
+    def fetch(body, url):
+        calls.append((int(body["page"]), url))
+        return Reply(make_page(int(body["page"])), url=url)
 
-    mod.fetch_page_with_retry = fake_fetch
-    buf = io.StringIO()
-    with contextlib.redirect_stdout(buf):
-        rc = mod.main()
-    log = buf.getvalue()
+    rc, log = run(collector, fetch, href=base + "2.shtml?page=2")
     assert rc == 0, (rc, log[-1200:])
     assert [n for n, _ in calls] == [1, 2, 3, 4], calls
     assert all(f"column-index-{n}.shtml" in u for n, u in calls), calls
-    saved = json.loads(mod.OUTPUT_FILE.read_text(encoding="utf-8"))
-    assert len(saved["rows"]) == 39 and saved["endPage"] == 4, (len(saved["rows"]), saved["endPage"])
-    assert saved["totalCount"] == 39 and saved["totalPages"] == 4, saved
-    assert saved["pageCounts"] == [10, 10, 10, 9], saved
-    assert saved["completed"] is True and saved.get("runStatus") == "source_end", saved
-    assert saved["rows"][0]["title"] == "机构名称1"
-    assert saved["rows"][-1]["url"].endswith("/gkml/jgjj/detail-39.shtml")
+    result = saved(collector)
+    assert len(result["rows"]) == 39 and result["endPage"] == 4, (len(result["rows"]), result["endPage"])
+    assert result["totalCount"] == 39 and result["totalPages"] == 4, result
+    assert result["pageCounts"] == [10, 10, 10, 9], result
+    assert result["completed"] is True and result.get("runStatus") == "source_end", result
+    assert result["rows"][0]["title"] == "机构名称1"
+    assert result["rows"][-1]["url"].endswith("/gkml/jgjj/detail-39.shtml")
 print("url path paging: OK")

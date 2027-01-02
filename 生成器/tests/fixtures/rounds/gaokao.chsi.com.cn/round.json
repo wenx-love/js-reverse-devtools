@@ -1,0 +1,533 @@
+{
+ "url": "https://gaokao.chsi.com.cn/zsgs/bsszgmd.do?method=listStudent&jxId=7625206688",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://gaokao.chsi.com.cn/NJ7TNwcMIDHl/xQaW6eAgumZY.c69d89a.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "goaYXsyEWlxdO",
+  "script": "goaYXsyEWlxdP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "p3LORH7S"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "gaokao.chsi.com.cn",
+   "path": "/zsgs/bsszgmd.do",
+   "paramNames": [
+    "method",
+    "jxId"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "t1.chei.com.cn",
+   "path": "/common/ch/iconfont.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "t1.chei.com.cn",
+   "path": "/common/css/share.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "t3.chei.com.cn",
+   "path": "/gaokao/assets/src/css/gaokao.min.css",
+   "paramNames": [
+    "20180124"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "gaokao.chsi.com.cn",
+   "path": "/NJ7TNwcMIDHl/DlMKtecDLfpo.c69d89a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/jquery/1.8.3/jquery.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/axvert/js/showchsi_m.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/js/snsshare.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/js/goToTop.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "t2.chei.com.cn",
+   "path": "/gaokao/2026/assets/web/css/gaokao-4.0.0.min.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/js/vue/2.6.10/vue.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/vue-plugins/iview4.6.1/js/iview.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t1.chei.com.cn",
+   "path": "/common/js/lodash.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t4.chei.com.cn",
+   "path": "/gaokao/assets/web/js/gaokao-3.0.0.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t3.chei.com.cn",
+   "path": "/xz/z/cpxc/js/createjs.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.googletagmanager.com",
+   "path": "/gtag/js",
+   "paramNames": [
+    "id"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t2.chei.com.cn",
+   "path": "/common/images/wap-icon/nav-next.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t3.chei.com.cn",
+   "path": "/common/images/loading-dot.gif",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t1.chei.com.cn",
+   "path": "/chsi/images/jgwab.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t3.chei.com.cn",
+   "path": "/gaokao/assets/web/images/gkwx.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "o.alicdn.com",
+   "path": "/QTSDK/quicktracking-sdk/qt_web.umd.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "hm.baidu.com",
+   "path": "/hm.js",
+   "paramNames": [
+    "19141110b831c2c573190bb7a3b0ef3f"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t1.chei.com.cn",
+   "path": "/common/images/empty.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "gaokao.chsi.com.cn",
+   "path": "/wap/mdgs/bsszgmd/liststuinfo",
+   "paramNames": [
+    "p3LORH7S"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t1.chei.com.cn",
+   "path": "/gaokao/assets/web/images/nav-logo-2x.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t2.chei.com.cn",
+   "path": "/gaokao/2026/myd/assets/web/images/banner.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t2.chei.com.cn",
+   "path": "/gaokao/2026/assets/web/images/mdgs-title-l.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t2.chei.com.cn",
+   "path": "/gaokao/2026/assets/web/images/mdgs-title-r.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t2.chei.com.cn",
+   "path": "/gkcdn/img/mdgs/bsszgmd/2026_7625206688_0_f9de1cad128a56d123388626f3fe5377_6a45d64317af2492596949725f42f1f3.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "t2.chei.com.cn",
+   "path": "/gaokao/2026/assets/web/font/ionicons.woff2",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "hm.baidu.com",
+   "path": "/hm.gif",
+   "paramNames": [
+    "hca",
+    "cc",
+    "ck",
+    "cl",
+    "ds",
+    "vl",
+    "et",
+    "ja",
+    "ln",
+    "lo",
+    "lt",
+    "rnd",
+    "si",
+    "su",
+    "v",
+    "lv",
+    "sn",
+    "r",
+    "ww",
+    "ct",
+    "u",
+    "tt"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "qtedu.om.moe.edu.cn",
+   "path": "/pbe.js",
+   "paramNames": [
+    "_abfpc",
+    "cna"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "qtedu.om.moe.edu.cn",
+   "path": "/rcfg.js",
+   "paramNames": [
+    "_abfpc",
+    "ak"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "Ping",
+   "host": "qtedu.om.moe.edu.cn",
+   "path": "/v.gif",
+   "contentType": "text/plain",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.googletagmanager.com",
+   "path": "/gtag/js",
+   "paramNames": [
+    "id",
+    "cx",
+    "gtm"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.googletagmanager.com",
+   "path": "/td",
+   "paramNames": [
+    "id",
+    "v",
+    "t",
+    "pid",
+    "gtm",
+    "seq",
+    "exp",
+    "dl",
+    "tdp",
+    "frm",
+    "slo",
+    "hlo",
+    "lst",
+    "pcid",
+    "bt",
+    "ct",
+    "jsp",
+    "z"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "Fetch",
+   "host": "analytics.google.com",
+   "path": "/g/collect",
+   "paramNames": [
+    "v",
+    "tid",
+    "gtm",
+    "_p",
+    "_gaz",
+    "gcd",
+    "npa",
+    "dma",
+    "_eu",
+    "cid",
+    "frm",
+    "ibt",
+    "ngs",
+    "pscdl",
+    "rcb",
+    "sr",
+    "uaa",
+    "uab",
+    "uafvl",
+    "uam",
+    "uamb",
+    "uap",
+    "uapv",
+    "uaw",
+    "ul",
+    "_s",
+    "tag_exp",
+    "sid",
+    "sct",
+    "seg",
+    "dl",
+    "dr",
+    "dt",
+    "en",
+    "_fv",
+    "_nsi",
+    "_ss",
+    "tfd"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "Ping",
+   "host": "stats.g.doubleclick.net",
+   "path": "/g/collect",
+   "paramNames": [
+    "v",
+    "ngs",
+    "ibt",
+    "tid",
+    "cid",
+    "gtm",
+    "rcb",
+    "aip",
+    "dma",
+    "gcd",
+    "npa",
+    "frm",
+    "tag_exp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "t1.chei.com.cn",
+   "path": "/gaokao/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "t1.chei.com.cn",
+   "path": "/gkcdn/img/mdgs/bsszgmd/2026_7625206688_10_1a36613c358414f5547fbb9568534aa6_a218cc823b3488717c83b3511b562a42.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "Fetch",
+   "host": "analytics.google.com",
+   "path": "/g/collect",
+   "paramNames": [
+    "v",
+    "tid",
+    "gtm",
+    "_p",
+    "gcd",
+    "npa",
+    "dma",
+    "_eu",
+    "ae",
+    "cid",
+    "frm",
+    "ibt",
+    "ngs",
+    "pscdl",
+    "rcb",
+    "sr",
+    "uaa",
+    "uab",
+    "uafvl",
+    "uam",
+    "uamb",
+    "uap",
+    "uapv",
+    "uaw",
+    "ul",
+    "_s",
+    "tag_exp",
+    "sid",
+    "sct",
+    "seg",
+    "dl",
+    "dr",
+    "dt",
+    "en",
+    "epn.percent_scrolled",
+    "_et",
+    "tfd"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "XHR",
+  "host": "gaokao.chsi.com.cn",
+  "path": "/wap/mdgs/bsszgmd/liststuinfo",
+  "paramNames": [
+   "p3LORH7S"
+  ],
+  "headerNames": [
+   "Accept",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "aliyungf_tc"
+  },
+  {
+   "name": "acw_tc"
+  },
+  {
+   "name": "goaYXsyEWlxdO"
+  },
+  {
+   "name": "CHSICC01"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://gaokao.chsi.com.cn/zsgs/bsszgmd.do?method=listStudent&jxId=7625206688",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [
+   {
+    "name": "35067579362dd9cd78"
+   },
+   {
+    "name": "XSRF-CCKTOKEN"
+   },
+   {
+    "name": "JSESSIONID"
+   },
+   {
+    "name": "CHSICC_CLIENTFLAGGAOKAO"
+   }
+  ],
+  "newCookies": [
+   {
+    "name": "goaYXsyEWlxdP"
+   }
+  ]
+ }
+}

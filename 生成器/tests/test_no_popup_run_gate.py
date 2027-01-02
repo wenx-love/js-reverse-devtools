@@ -8,16 +8,13 @@ import time
 import atexit
 import tkinter.messagebox as mb
 
-repo = pathlib.Path(r"D:\我的资料库\Desktop\collector-repo")
-sys.path.insert(0, str(repo))
-import 生成采集器 as gen
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
+from load_project import generator_source, load_collector
 from samples import sample
+import 生成采集器 as gen
 
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+repo = pathlib.Path(__file__).resolve().parents[1]
 export_dir = sample("www.creditchina.gov.cn")
-if not (export_dir / "round.json").is_file():
-    print("SKIP: 缺少样本目录", export_dir)
-    raise SystemExit(0)
 _tmp = tempfile.TemporaryDirectory(prefix="ui-gate-")
 atexit.register(_tmp.cleanup)
 base_out = pathlib.Path(_tmp.name)
@@ -38,8 +35,7 @@ for _n in ("showinfo", "showwarning", "showerror"):
     setattr(mb, _n, _spy(_n))
 
 # 确认源码里已无 messagebox 调用
-src = (repo / "生成采集器.py").read_text(encoding="utf-8")
-assert "messagebox" not in src, "生成采集器.py 仍残留 messagebox 引用"
+assert "messagebox" not in generator_source(), "生成器源码里仍有 messagebox 引用"
 ui_src = (repo / "collector_ui" / "__init__.py").read_text(encoding="utf-8")
 assert "set_runnable" in ui_src
 
@@ -92,18 +88,18 @@ app.out_var.set(str(out_ok))
 calls = {"n": 0}
 
 
-def selftest_ok(project):
+def selftest_ok(project, **_):
     calls["n"] += 1
     return {"ok": True, "how": "json", "detail": "10 条", "maxPages": 315}
 
 
-orig_selftest = gen.selftest_with_variants
-gen.selftest_with_variants = selftest_ok
+orig_selftest = app.run_selftest
+app.run_selftest = selftest_ok
 try:
     app.on_generate()
     wait_generate()
 finally:
-    gen.selftest_with_variants = orig_selftest
+    app.run_selftest = orig_selftest
 lg = log()
 assert not popups, popups
 assert "自检通过（json）：10 条" in lg
@@ -112,7 +108,7 @@ assert "生成完成，可以点击「运行采集」。" in lg
 assert app.end_var.get() == "315"
 assert app.generated == out_ok and view.runnable is True
 assert (out_ok / "运行代码" / "翻页获取数据.py").exists()
-assert "END_PAGE = 315" in (out_ok / "运行代码" / "翻页获取数据.py").read_text(encoding="utf-8")
+assert load_collector(out_ok).config.end_page == 315
 assert states() == {"run": "enabled", "gen": "enabled", "scan": "enabled", "stop": "disabled"}, states()
 print("自检通过: 无弹窗, 按钮状态:", states())
 
@@ -135,17 +131,17 @@ if out_warn.exists():
 app.out_var.set(str(out_warn))
 
 
-def selftest_ok2(project):
+def selftest_ok2(project, **_):
     return {"ok": True, "how": "json", "detail": "10 条", "maxPages": 315}
 
 
-orig_selftest = gen.selftest_with_variants
-gen.selftest_with_variants = selftest_ok2
+orig_selftest = app.run_selftest
+app.run_selftest = selftest_ok2
 try:
     app.on_generate()
     wait_generate()
 finally:
-    gen.selftest_with_variants = orig_selftest
+    app.run_selftest = orig_selftest
 lg = log()
 assert not popups, popups
 assert "提醒：结束页 999 超过最大页数 315。采集将在最后一页自动停止。" in lg
@@ -167,17 +163,17 @@ app.end_var.set("")
 reset_log()
 
 
-def selftest_fail(project):
+def selftest_fail(project, **_):
     return {"ok": False, "detail": "第 1 页返回 403", "tried": [{"kind": "json", "ok": False}, {"kind": "form", "ok": False}]}
 
 
-orig_selftest = gen.selftest_with_variants
-gen.selftest_with_variants = selftest_fail
+orig_selftest = app.run_selftest
+app.run_selftest = selftest_fail
 try:
     app.on_generate()
     wait_generate()
 finally:
-    gen.selftest_with_variants = orig_selftest
+    app.run_selftest = orig_selftest
 lg = log()
 assert not popups, popups
 assert "自检失败：第 1 页返回 403" in lg
@@ -224,13 +220,13 @@ reset_log()
 app.round_var.set(str(export_dir))
 app.out_var.set(str(out_ok))
 app.end_var.set("")
-orig_generate = gen.generate
-gen.generate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("模拟生成异常"))
+orig_prepare = app.run_prepare
+app.run_prepare = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("模拟生成异常"))
 try:
     app.on_generate()
     wait_generate()
 finally:
-    gen.generate = orig_generate
+    app.run_prepare = orig_prepare
 lg = log()
 assert not popups, popups
 assert "生成失败：模拟生成异常" in lg

@@ -12,9 +12,11 @@ from .dom import (
     html_class_tokens,
     html_find_date,
     html_find_heading,
+    html_first_match,
     html_is_date_only,
     html_iter_elements,
     html_onclick_url,
+    html_record_source,
     html_text_of,
     parse_html_dom,
 )
@@ -24,6 +26,52 @@ from .records import (
 
 
 # --- 本地解析实现 ---
+def _html_record_title(node):
+    """记录的标题元素和文字（和抽取时选标题的办法一致）；没有链接也没有标题标签时为 (None, "")。"""
+    hd = html_find_heading(node)
+    ba = html_best_anchor(node)
+    if hd is not None and (ba is None or len(hd[1]) >= len(ba[1]) * 0.8):
+        return hd[0], hd[1]
+    return (ba[0], ba[1]) if ba is not None else (None, "")
+
+
+def _html_within(node, outer):
+    while node is not None:
+        if node is outer:
+            return True
+        node = node.parent
+    return False
+
+
+def _html_plain_summary(records):
+    """没有 class 的摘要段落：多数记录在标题之外有一个 <p>/<dd>，内容是句子而不是日期、来源行。"""
+    for tag in ("p", "dd"):
+        sig = {"tag": tag, "classes": []}
+        texts = []
+        for node, title_el, _title in records:
+            el = html_first_match(node, sig)
+            if el is None or title_el is None or _html_within(el, title_el) or _html_within(title_el, el):
+                continue
+            text = html_text_of(el)
+            if (len(text) >= 15 and not (len(text) <= 40 and html_find_date(text))
+                    and not text.startswith(("来源", "发布"))):
+                texts.append(text)
+        if (len(texts) >= max(2, len(records) * 0.5) and len(set(texts)) > 1
+                and sum(map(len, texts)) / len(texts) >= 20):
+            return sig
+    return None
+
+
+def _html_plain_source(records):
+    """没有 class 的来源行（“机构|日期”“来源：机构”）：哪种标签在多数记录里都抽得出来源。"""
+    for tag in ("span", "p", "div", "em", "i", "dd"):
+        sig = {"tag": tag, "classes": [], "meta": True}
+        hits = sum(1 for node, _el, title in records if html_record_source(node, sig, title))
+        if hits >= max(2, len(records) * 0.6):
+            return sig
+    return None
+
+
 def infer_html_list_spec(html_text, root=None):
     """从第 1 页 HTML 自动推断列表结构（不写死站点/类名）：
     1) 按「标签+class 集合」把重复元素分组（无 class 的 tr/li 按父级+祖先范围分组，避免混入另一个导航列表）；
@@ -303,6 +351,10 @@ def infer_html_list_spec(html_text, root=None):
         spec["table"] = True
     elif tag == "dl" and not cls:
         spec["list"] = True
+    if tag != "tr":
+        records = [(n, *_html_record_title(n)) for n in nodes]
+        spec["summary"] = spec["summary"] or _html_plain_summary(records)
+        spec["source"] = spec["source"] or _html_plain_source(records)
     rows = extract_html_rows(html_text, spec, root=root)
     good = [r for r in rows if r.get("title") and len(r["title"]) >= 3]
     if len(good) < 3 or len(good) < best["count"] * 0.5:

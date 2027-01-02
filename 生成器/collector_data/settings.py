@@ -9,6 +9,14 @@ DEFAULT_FORMATS = ('json', 'jsonl', 'csv', 'sqlite')
 LOCAL_DEFAULTS = {'startPage': 1, 'endPage': 0, 'pageSize': 10, 'maxPages': 200,
                   'resume': True, 'dedupeKey': '', 'cleanHtml': True}
 
+# 生成项目的 site.json 里由导出件决定的项。config.json 写同名项就盖过它；生成器不往 config.json 里写这些项。
+SITE_TEXT_KEYS = ('userAgent', 'challengeUrl', 'pageUrl', 'apiUrl', 'apiMatch', 'oName', 'pName', 'enableName',
+                  'httpMethod')
+SITE_FLAG_KEYS = ('signMode', 'wrappedXhr', 'hasRuishu', 'expectJson')
+SITE_LIST_KEYS = ('signBodyFields', 'bodyFields')
+SITE_KEYS = (*SITE_TEXT_KEYS, *SITE_FLAG_KEYS, *SITE_LIST_KEYS, 'formCipher', 'bodyKind', 'bodyTemplate',
+             'jsonFields', 'paging', 'rowsPath', 'captcha', 'htmlSpec', 'imageSpec')
+
 
 class ConfigError(ValueError):
     """可直接显示的配置诊断。"""
@@ -73,7 +81,7 @@ def validate_config(raw):
             raise ConfigError(f"{key} 必须是对象")
         out[key] = v
 
-    for k in ("resume", "cleanHtml"):
+    for k in ("resume", "cleanHtml", *SITE_FLAG_KEYS):
         if k in raw:
             _bool(k)
     for k in ("pageDelay", "pageDelayMax"):
@@ -88,12 +96,15 @@ def validate_config(raw):
                 if not _valid_number(x, 0):
                     raise ConfigError(f"{k} 必须是非负数字列表")
             out[k] = list(v)
-    for k in ("search", "dedupeKey", "proxy"):
+    for k in ("search", "dedupeKey", "proxy", "linkTemplate", *SITE_TEXT_KEYS):
         if k in raw:
             _str(k)
-    for k in ("defaults", "paging", "captcha", "htmlSpec", "imageSpec"):
+    for k in ("defaults", "paging", "captcha", "htmlSpec", "imageSpec", "formCipher"):
         if k in raw:
             _dict(k)
+    for k in SITE_LIST_KEYS:
+        if k in raw and not isinstance(raw[k], list):
+            raise ConfigError(f"{k} 必须是数组")
     if "bodyKind" in raw:
         v = raw["bodyKind"]
         if not isinstance(v, str) or v not in ("json", "form", "multipart"):
@@ -109,7 +120,7 @@ def validate_config(raw):
         if not isinstance(v, list):
             raise ConfigError("jsonFields 必须是数组")
         out["jsonFields"] = v
-    for k in ("totalPath", "totalPagesPath", "pageField"):
+    for k in ("totalPath", "totalPagesPath", "pageField", "rowsPath"):
         if k in raw:
             v = raw[k]
             if not isinstance(v, (str, list)):
@@ -149,6 +160,11 @@ def validate_config(raw):
             sc["extraHeaders"] = {str(a): str(b) for a, b in v["extraHeaders"].items()}
         out["sign"] = sc
     return out
+
+
+def overridden_site_keys(site, user):
+    """config.json 里盖过了 site.json 的项（值确实不一样的）。"""
+    return [k for k in SITE_KEYS if k in user and k in site and user[k] != site[k]]
 
 
 def read_config_bytes(raw, *, normalized=False):

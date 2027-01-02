@@ -1,0 +1,390 @@
+{
+ "url": "https://www.singlewindow.cn/",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://www.singlewindow.cn/ZCQq7Fzuhp12/oQ91zEKu9zN4.44d6eb6.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "CKvDhNH2GZibS",
+  "script": "CKvDhNH2GZibT"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "cw2qEsfh"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.singlewindow.cn",
+   "path": "/",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/ZCQq7Fzuhp12/oQ91zEKu9zN4.44d6eb6.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/js/desktopView.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/js/client/client.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "app.singlewindow.cn",
+   "path": "/sat/swVersion.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.singlewindow.cn",
+   "path": "/css/app.6978ef55.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.singlewindow.cn",
+   "path": "/css/chunk-vendors.927af04d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/js/app.d155bc94.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/js/chunk-vendors.699669e2.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/jsConfig/portalConfig.js",
+   "paramNames": [
+    "20813"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/jsConfig/portalProcess.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.singlewindow.cn",
+   "path": "/css/infoList.0550b34d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.singlewindow.cn",
+   "path": "/js/infoList.743f2a9d.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/footer.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.singlewindow.cn",
+   "path": "/img/bg.22962607.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/do/pv/search",
+   "paramNames": [
+    "cw2qEsfh"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/Theme001",
+   "paramNames": [
+    "cw2qEsfh"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/Blog001",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.singlewindow.cn",
+   "path": "/img/logo.63332ce5.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.singlewindow.cn",
+   "path": "/img/logo-white.55529aac.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/App001",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/footer.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/hlwjd.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/zwfw.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/wechat-cl.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/weibo-cl.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "update.singlewindow.cn",
+   "path": "/pubpage/foot/bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.singlewindow.cn",
+   "path": "/img/logo-gray.011855e1.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/sw/userinfo.swdo",
+   "paramNames": [
+    "cw2qEsfh"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/AISearch001",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "www.singlewindow.cn",
+   "path": "/fonts/element-icons.535877f5.woff",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/Article003",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/Navi001",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/ServCata003",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.singlewindow.cn",
+   "path": "/access/ui/SW-SITE-FRONT/Article004",
+   "contentType": "application/json",
+   "paramNames": [
+    "cw2qEsfh"
+   ],
+   "bodyNames": [
+    "Head",
+    "Data"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "app.singlewindow.cn",
+   "path": "/sat/swVersion.js",
+   "paramNames": [
+    "d"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "www.singlewindow.cn",
+   "path": "/favicon.ico",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "www.singlewindow.cn",
+  "path": "/access/ui/SW-SITE-FRONT/Article003",
+  "contentType": "application/json",
+  "paramNames": [
+   "cw2qEsfh"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "cw2qEsfh",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "Head",
+   "Data"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "ef02c960b28ebe72c0"
+  },
+  {
+   "name": "CKvDhNH2GZibS"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

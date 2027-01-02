@@ -1,0 +1,52 @@
+{
+ "url": "https://wwj.gansu.gov.cn/wwj/c105482/news_list.shtml",
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "entry": null,
+ "ts": {
+  "nsd": 1
+ },
+ "cookiePair": {
+  "server": "4hP44ZykCTt5O",
+  "script": "4hP44ZykCTt5P"
+ },
+ "seedCookies": [
+  {
+   "name": "4hP44ZykCTt5O"
+  }
+ ],
+ "reproContract": 5,
+ "stage1": {
+  "html": "412.html",
+  "scripts": []
+ },
+ "stage2": {
+  "state": "ok",
+  "html": "200.html",
+  "scripts": []
+ },
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "wwj.gansu.gov.cn",
+   "path": "/wwj/c105482/news_list.shtml",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "wwj.gansu.gov.cn",
+  "path": "/wwj/c105482/news_list.shtml",
+  "paramNames": [],
+  "headerNames": [
+   "Referer",
+   "User-Agent"
+  ]
+ }
+}

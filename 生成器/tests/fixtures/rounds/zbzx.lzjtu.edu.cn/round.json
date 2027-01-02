@@ -1,0 +1,308 @@
+{
+ "url": "https://zbzx.lzjtu.edu.cn/zbxx/fwl/37.htm",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://zbzx.lzjtu.edu.cn/uXDCTVkcv724/ufvYLHVt0lUl.303c6e9.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "evbSrBv8QGpBO",
+  "script": "evbSrBv8QGpBP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/zbxx/fwl/37.htm",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/style/css.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/_sitegray/_sitegray_d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/uXDCTVkcv724/ufvYLHVt0lUl.303c6e9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/_sitegray/_sitegray.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/list.vsb.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/counter.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/LOGO1.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/base64.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/formfunc.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/dynclicks.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/neiyedatu.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/centerCutImg.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/ajax.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/js/gotopage.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/img/5.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/__local/D/02/89/AC1F12DE6B45F8233ECB28CF9A5_C267B386_4B38.png",
+   "paramNames": [
+    "e"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/__local/7/15/4E/AF17326D2963748CE88DAE172FA_CE91B6B9_18AE.png",
+   "paramNames": [
+    "e"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/img/6.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/_dwr/engine.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/_dwr/util.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/_dwr/interface/PageCounterDWR.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/js/j.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/js/jquery.SuperSlide.2.1.3.source.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/resource/code/datainput.jsp",
+   "paramNames": [
+    "owner",
+    "e",
+    "w",
+    "h",
+    "treeid",
+    "refer",
+    "pagename",
+    "newsid"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/1.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/2.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/9.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/8.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/images/7.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "zbzx.lzjtu.edu.cn",
+   "path": "/system/dwr/call/plaincall/PageCounterDWR.getVisittime.dwr",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "ecnMsZXb"
+   ],
+   "bodyNames": [
+    "callCount",
+    "page",
+    "httpSessionId",
+    "scriptSessionId",
+    "c0-scriptName",
+    "c0-methodName",
+    "c0-id",
+    "c0-param0",
+    "c0-param1",
+    "c0-param2",
+    "c0-param3",
+    "c0-param4",
+    "batchId"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "zbzx.lzjtu.edu.cn",
+  "path": "/zbxx/fwl/37.htm",
+  "paramNames": [],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "Upgrade-Insecure-Requests",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "evbSrBv8QGpBO"
+  },
+  {
+   "name": "JSESSIONID"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

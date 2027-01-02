@@ -1,0 +1,458 @@
+{
+ "url": "https://www.creditchina.gov.cn/xinyongxinxi/index.html?index=0&scenes=babzpfcYreupgwv&tableName=credit_xyzx_tyshxydm&searchState=2&entityType=1,2,4,5,6,7,8&keyword=%E7%A4%BA%E4%BE%8B%E8%AF%8D",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://www.creditchina.gov.cn/z9ItHZeV1nhb/efpqDRrYkaUe.d07207d.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "6BVIhF5m7wQjO",
+  "script": "6BVIhF5m7wQjP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.creditchina.gov.cn",
+   "path": "/xinyongxinxi/index.html",
+   "paramNames": [
+    "index",
+    "scenes",
+    "tableName",
+    "searchState",
+    "entityType",
+    "keyword"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/reset.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/jquery.simplePagination.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/temp.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/alert.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/common.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.creditchina.gov.cn",
+   "path": "/css/companysearch.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/z9ItHZeV1nhb/efpqDRrYkaUe.d07207d.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/headersearch_js/headersearch_js.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/headernav_js/headernav_js.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/footer_js/footer_js.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/jquery-1.9.1.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/jquery.placeholder.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/config/config.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/alert.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/common.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/jquery.simplePagination.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/jquery.cookie.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/utils.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/temp/temp.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/companysearch/companysearch.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/xgljjs/xgljjs.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images/202011/P020201120644377383437.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images/red.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images/appdownload.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/qrcodefooter.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js2025/yeefxcount.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/topbg2025.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/logo2025.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/arrdown2025.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/xglinkarrup2025.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "hm.baidu.com",
+   "path": "/hm.js",
+   "paramNames": [
+    "0076fef7e919d8d7b24383dc8f1c852a"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "public.creditchina.gov.cn",
+   "path": "/private-api/info",
+   "paramNames": [
+    "rcwCQitg"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.creditchina.gov.cn",
+   "path": "/js/vcode/vcode.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/qrcodeicon.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/bei2025.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "cdn.yeefx.cn",
+   "path": "/logcount.html",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "website",
+    "server",
+    "datatype",
+    "sendid"
+   ],
+   "bodyNames": [
+    "AWS",
+    "ASER",
+    "ARD",
+    "ARDT",
+    "ACT",
+    "ATP",
+    "AVER",
+    "ASDKVER",
+    "AUC",
+    "AVUC",
+    "AUID",
+    "AUN",
+    "ALG",
+    "ACL",
+    "ASS",
+    "AFST",
+    "ALST",
+    "ARC",
+    "ACS",
+    "ASY",
+    "ASYT",
+    "ABOT",
+    "ABR",
+    "AWXBR",
+    "ATZ",
+    "AMD",
+    "ALOGT",
+    "AAU",
+    "ANDID",
+    "ACTID",
+    "AEDT",
+    "AIMGURL",
+    "APT",
+    "APS",
+    "APU",
+    "ARS",
+    "ARF",
+    "AKW",
+    "AWP",
+    "APMFGROUP",
+    "APMFMEDIUM",
+    "APMFPLAN",
+    "APMFUNIT",
+    "APMFKEYWORD",
+    "AMID",
+    "AEVTMID",
+    "ATT",
+    "ASENDID",
+    "ARANDID",
+    "ARANDOM"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "public.creditchina.gov.cn",
+   "path": "/private-api/catalogSearchHome",
+   "paramNames": [
+    "rcwCQitg"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "obs.negn.cn",
+   "path": "/creditchina-cms/pc/img/no-histroy.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "hm.baidu.com",
+   "path": "/hm.gif",
+   "paramNames": [
+    "hca",
+    "cc",
+    "ck",
+    "cl",
+    "ds",
+    "vl",
+    "et",
+    "ja",
+    "ln",
+    "lo",
+    "lt",
+    "rnd",
+    "si",
+    "v",
+    "lv",
+    "sn",
+    "r",
+    "ww",
+    "u",
+    "tt"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.creditchina.gov.cn",
+   "path": "/images2025/navbg2025.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "XHR",
+  "host": "public.creditchina.gov.cn",
+  "path": "/private-api/catalogSearchHome",
+  "paramNames": [
+   "rcwCQitg"
+  ],
+  "headerNames": [
+   "Accept",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "6BVIhF5m7wQjO"
+  },
+  {
+   "name": "__jsluid_s"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [
+   {
+    "file": "004_footer_js.js",
+    "url": "https://www.creditchina.gov.cn/js/footer_js/footer_js.js"
+   },
+   {
+    "file": "007_config.js",
+    "url": "https://www.creditchina.gov.cn/js/config/config.js"
+   },
+   {
+    "file": "014_companysearch.js",
+    "url": "https://www.creditchina.gov.cn/js/companysearch/companysearch.js"
+   },
+   {
+    "file": "018_vcode.js",
+    "url": "https://www.creditchina.gov.cn/js/vcode/vcode.js"
+   }
+  ],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

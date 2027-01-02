@@ -227,7 +227,7 @@ Windows 自带的 Defender 开着云保护时（默认开着），会把浏览�
 - **不装环境直接用**：下载 [`collector-generator-windows-x64.zip`](https://github.com/wenx-love/js-reverse-devtools/releases/download/generator-v2.1/collector-generator-windows-x64.zip)（约 250 MB，发布在 [Releases](https://github.com/wenx-love/js-reverse-devtools/releases)），解压后双击 `生成采集器.exe`。里面已带 Python 3.13、tkinter、iv8、requests、ddddocr / onnxruntime、RapidOCR。
 - **从源码运行**：64 位 Windows + Python 3.13，`pip install iv8==0.1.4 requests ddddocr rapidocr_onnxruntime`，然后双击 [`生成器/启动生成器.cmd`](./生成器/启动生成器.cmd) 或 `python 生成器/生成采集器.py`。
 
-**用法**：在瑞数页面点开要采集的那条接口请求 → 点「导出这一轮」保存目录 → 打开生成器，选导出目录 →「扫描」→「生成采集代码」→ 自检通过后「运行采集」。生成的项目包含 `运行代码/common.py`（现场过挑战、iv8 铸 cookie、在 iv8 里发 XHR）和 `运行代码/翻页获取数据.py`（翻页取数，结果写到 `响应数据/result.json`，HTML/文本按页存 `page-N.html` / `.txt`）。
+**用法**：在瑞数页面点开要采集的那条接口请求 → 点「导出这一轮」保存目录 → 打开生成器，选导出目录 →「扫描」→「生成采集代码」→ 自检通过后「运行采集」。生成的项目能脱离生成器单独运行：双击 `运行代码/一键运行.cmd`，现场过挑战、iv8 铸 cookie、在 iv8 里发 XHR 并翻页取数，结果写到 `响应数据/result.json`（HTML/文本按页存 `page-N.html` / `.txt`）；设置都在 `运行代码/config.json`。
 
 生成前会先按导出件离线**预判**（加密信封、请求模板、分页字段、验证码、签名、登录态请求头等），生成后自动把第 1 页**试跑自检**；自检不通过时「运行采集」保持禁用。支持分页/搜索字段识别（含表单翻页）、瑞数 XHR 加密请求体/响应体、图形验证码多算法识别、HTML 列表页解析、登录态请求头、WAF 频率风控重试与每页增量保存；界面可切换深浅色主题，生成在后台线程执行、可随时「取消自检」，任务结束后可直接点「打开」查看结果。
 

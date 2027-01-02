@@ -73,22 +73,24 @@ class SettingsSnapshot:
         try:
             values = read_config_bytes(raw)
         except ConfigError as exc:
-            raise ProjectError(str(exc)) from None
+            raise ProjectError(str(exc).replace('config.json', path.name)) from None
         return cls(path, raw, values)
 
-    def save(self, updates: dict | None, companions=None, *, writer=write_text_atomic):
-        """先校验，后替换。普通写入异常时只回滚本次已写入且未被别人改过的文件。"""
+    def save(self, updates: dict | None, companions=None, *, drop=(), remove=(), writer=write_text_atomic):
+        """先校验，后替换。普通写入异常时只回滚本次已写入且未被别人改过的文件。
+        drop：要从已有内容里去掉的项；remove：最后要删掉的文件。"""
         changes = dict(companions or {})
-        if self.path in changes or any(p.parent != self.path.parent for p in changes):
-            raise ProjectError('关联文件必须和 config.json 同目录，且不能重复指定配置。')
+        if self.path in changes or any(not p.is_relative_to(self.path.parent) for p in (*changes, *remove)):
+            raise ProjectError('关联文件必须在 config.json 所在目录里，且不能重复指定配置。')
         if updates is not None:
-            values = {**self.values, **updates}
+            values = {**{k: v for k, v in self.values.items() if k not in drop}, **updates}
             validate_settings(values)
             values['schemaVersion'] = SCHEMA_VERSION
             try:
                 changes[self.path] = json.dumps(values, ensure_ascii=False, indent=2, allow_nan=False)
             except (ValueError, TypeError, RecursionError):
                 raise ProjectError('config.json 含有不能保存的值。') from None
+        changes.update(dict.fromkeys(remove))
         before = {p: _read_existing(p) for p in changes}
         if _read_existing(self.path) != self.original:
             raise ProjectError('config.json 在操作期间已被修改，请重新打开后再试。')
@@ -97,13 +99,18 @@ class SettingsSnapshot:
             for path, text in changes.items():
                 if _read_existing(path) != before[path]:
                     raise ProjectError(f'{path.name} 在写入前已被其他程序修改。')
-                writer(path, text)
+                if text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    writer(path, text)
                 written.append(path)
         except Exception:
             unrestored = []
             for prior in reversed(written):
                 try:
-                    if _read_existing(prior) != _encoded(changes[prior]):
+                    wrote = changes[prior]
+                    if _read_existing(prior) != (None if wrote is None else _encoded(wrote)):
                         unrestored.append(prior.name)
                     elif before[prior] is None:
                         prior.unlink(missing_ok=True)

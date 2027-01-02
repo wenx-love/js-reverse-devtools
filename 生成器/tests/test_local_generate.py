@@ -1,17 +1,19 @@
 # -*- coding: utf-8 -*-
 """生成项目的三件事：签名头怎么处理、登录凭据放哪、一键运行脚本里的解释器路径。全部用合成导出件，不访问网络。"""
-import importlib.util
 import json
 from pathlib import Path
 import sys
 import tempfile
-from types import ModuleType
 import unittest
 from unittest.mock import patch
 
+import requests
+
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import edit_config, load_collector  # noqa: E402
 import 生成采集器 as g  # noqa: E402
+from collector_data.runtime.xhr import PageRequest  # noqa: E402
 
 SECRETS = ("TOKEN-abcdef123", "SIGN-0123456789", "NSS-9876543210")
 
@@ -35,14 +37,6 @@ def make_round(folder: Path, *, scripts=None, headers=True) -> Path:
     for name, text in (scripts or {}).items():
         (folder / name).write_text(text, encoding="utf-8")
     return folder
-
-
-def load_common(code_dir: Path):
-    with patch.dict(sys.modules, {"iv8": ModuleType("iv8")}):
-        spec = importlib.util.spec_from_file_location("common_local_generate", str(code_dir / "common.py"))
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-    return module
 
 
 class GenerateTests(unittest.TestCase):
@@ -73,18 +67,16 @@ class GenerateTests(unittest.TestCase):
         source = make_round(self.tmp / "round")
         g.generate(source, self.tmp / "out", info=g.analyze_round(source))
         code = self.tmp / "out" / "运行代码"
-        for name in ("common.py", "翻页获取数据.py", "config.json", "一键运行.cmd"):
-            text = (code / name).read_text(encoding="utf-8")
-            self.assertFalse([v for v in SECRETS if v in text], name)
+        for path in [*code.rglob("*.py"), code / "site.json", code / "config.json", code / "一键运行.cmd"]:
+            text = path.read_text(encoding="utf-8")
+            self.assertFalse([v for v in SECRETS if v in text], path.name)
         saved = json.loads((code / g.CREDENTIALS_NAME).read_text(encoding="utf-8"))
         self.assertEqual(saved["site"], "x.test")
         self.assertEqual(saved["extraHeaders"]["Authorization"], SECRETS[0])
-        self.assertEqual(load_common(code).EXTRA_HEADERS["Authorization"], SECRETS[0])
+        self.assertEqual(load_collector(code.parent).config.extra_headers["Authorization"], SECRETS[0])
         # config.json 里手填的优先，重新生成后仍保留；与导出同名的项让位给新导出的值
-        config = json.loads((code / "config.json").read_text(encoding="utf-8"))
-        config["extraHeaders"] = {"X-Manual": "mine", "authorization": "OLD"}
-        (code / "config.json").write_text(json.dumps(config), encoding="utf-8")
-        self.assertEqual(load_common(code).EXTRA_HEADERS["X-Manual"], "mine")
+        edit_config(code.parent, extraHeaders={"X-Manual": "mine", "authorization": "OLD"})
+        self.assertEqual(load_collector(code.parent).config.extra_headers["X-Manual"], "mine")
         g.generate(source, self.tmp / "out", info=g.analyze_round(source))
         config = json.loads((code / "config.json").read_text(encoding="utf-8"))
         self.assertEqual(config["extraHeaders"], {"X-Manual": "mine"})
@@ -94,9 +86,7 @@ class GenerateTests(unittest.TestCase):
         code = self.tmp / "out" / "运行代码"
         g.generate(source, self.tmp / "out", info=g.analyze_round(source))
         (code / g.CREDENTIALS_NAME).unlink()
-        config = json.loads((code / "config.json").read_text(encoding="utf-8"))
-        config["extraHeaders"] = {"Authorization": SECRETS[0]}
-        (code / "config.json").write_text(json.dumps(config), encoding="utf-8")
+        edit_config(code.parent, extraHeaders={"Authorization": SECRETS[0]})
         g.generate(source, self.tmp / "out", info=g.analyze_round(source))
         self.assertEqual(json.loads((code / "config.json").read_text(encoding="utf-8"))["extraHeaders"], {})
         saved = json.loads((code / g.CREDENTIALS_NAME).read_text(encoding="utf-8"))
@@ -105,19 +95,8 @@ class GenerateTests(unittest.TestCase):
     def test_computed_headers_beat_exported_values(self):
         source = make_round(self.tmp / "round")
         g.generate(source, self.tmp / "out", info=g.analyze_round(source))
-        code = self.tmp / "out" / "运行代码"
-        sys.modules.pop("common", None)
-        sys.path.insert(0, str(code))
-        self.addCleanup(sys.modules.pop, "common", None)
-        self.addCleanup(sys.path.remove, str(code))
-        with patch.dict(sys.modules, {"iv8": ModuleType("iv8")}):
-            spec = importlib.util.spec_from_file_location("collector_local_generate", str(code / "翻页获取数据.py"))
-            collect = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(collect)
-        import requests
-        request = {"url": "https://x.test/api/list", "method": "POST", "headers": [], "cookieHeader": "",
-                   "extraHeaders": {"sign": "fresh-sign", "time": "fresh-time"}, "referer": "https://x.test/"}
-        _url, headers = collect._captured_parts(requests.Session(), request)
+        request = PageRequest("https://x.test/api/list", "POST", signed_headers={"sign": "fresh-sign", "time": "fresh-time"})
+        headers = load_collector(self.tmp / "out").fetcher.captured_headers(requests.Session(), request)
         self.assertEqual((headers["sign"], headers["time"]), ("fresh-sign", "fresh-time"))
         self.assertEqual((headers["Authorization"], headers["nsssjss"]), (SECRETS[0], SECRETS[2]))
 

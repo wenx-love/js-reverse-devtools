@@ -1,18 +1,21 @@
 # -*- coding: utf-8 -*-
-import importlib.util, sys, io, json, shutil, tempfile, atexit
+"""导出时点开的请求带的请求头（登录信息）：认哪些、存哪里、采集时怎么并进请求。"""
+import atexit
+import json
+import shutil
+import sys
+import tempfile
 from pathlib import Path
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-REPO = Path(r"D:\我的资料库\Desktop\collector-repo")
-sys.path.insert(0, str(REPO))
-sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
-from samples import sample
-spec = importlib.util.spec_from_file_location("gen", str(REPO / "生成采集器.py"))
-g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
-src = sample("pss-system.cponline.cnipa.gov.cn")
-if not (src / "round.json").is_file():
-    print("SKIP: 缺少样本目录", src)
-    raise SystemExit(0)
 
+import requests
+
+from load_project import load_collector
+from collector_data.runtime.xhr import PageRequest
+from samples import sample
+import 生成采集器 as g
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+src = sample("pss-system.cponline.cnipa.gov.cn")
 _tmp = tempfile.TemporaryDirectory(prefix="extra-headers-")
 _tmp_root = Path(_tmp.name)
 atexit.register(_tmp.cleanup)
@@ -64,28 +67,22 @@ assert any("已从导出件读取 3 个请求头值" in x and "Authorization" in
 # 3) 生成项目：值只进 登录凭据.json，不进代码和 config.json；_captured_parts 会合并，Cookie 并进 session
 out = _tmp_root / "pss-extra-out"
 g.generate(work, out, start_page=1, end_page=0, info=info2)
-for name in ("common.py", "翻页获取数据.py", "config.json", "一键运行.cmd"):
-    body = (out / "运行代码" / name).read_text(encoding="utf-8")
-    assert not any(v in body for v in ("TESTTOKEN123", "AESKEYVALUE456", "abc123")), name
+for path in [*(out / "运行代码").rglob("*.py"), *(out / "运行代码" / n for n in ("site.json", "config.json", "一键运行.cmd"))]:
+    body = path.read_text(encoding="utf-8")
+    assert not any(v in body for v in ("TESTTOKEN123", "AESKEYVALUE456", "abc123")), path.name
 creds = json.loads((out / "运行代码" / "登录凭据.json").read_text(encoding="utf-8"))
 assert creds["extraHeaders"]["Authorization"] == "Bearer TESTTOKEN123", creds["extraHeaders"].keys()
 assert creds["extraCookies"] == {"SSO_TOKEN": "abc123", "locale": "zh-CN"}
-code_dir = out / "运行代码"
-sys.path.insert(0, str(code_dir))
-import importlib
-cmod = importlib.import_module("common")
-spec2 = importlib.util.spec_from_file_location("collector_t", str(code_dir / "翻页获取数据.py"))
-c = importlib.util.module_from_spec(spec2); spec2.loader.exec_module(c)
-import requests
+parts = load_collector(out)
 s = requests.Session()
-req = {"url": "https://pss-system.cponline.cnipa.gov.cn/api/x", "method": "POST", "headers": [["hhp4kgam", "abc"], ["Accept", "application/json"]],
-       "cookieHeader": "hHp4Kgam=abc", "extraHeaders": {}, "referer": cmod.PAGE_URL}
-url, headers = c._captured_parts(s, req)
+req = PageRequest("https://pss-system.cponline.cnipa.gov.cn/api/x", "POST", cookies="hHp4Kgam=abc",
+                  headers=[["hhp4kgam", "abc"], ["Accept", "application/json"]])
+headers = parts.fetcher.captured_headers(s, req)
 print("merged headers:", {k: v for k, v in headers.items() if k in ("Authorization", "EncryptAesKey", "language", "Content-Type", "Accept")})
 assert headers.get("Authorization") == "Bearer TESTTOKEN123"
 assert headers.get("EncryptAesKey") == "AESKEYVALUE456"
 assert headers.get("language") == "zh"
-assert "Content-Type" in headers and headers["Content-Type"] == cmod.api_headers()["Content-Type"]
+assert "Content-Type" in headers and headers["Content-Type"] == parts.fetcher.api_headers()["Content-Type"]
 assert "Content-Length" not in headers and "Host" not in headers
 print("session cookies:", {ck.name: ck.value for ck in s.cookies})
 assert s.cookies.get("SSO_TOKEN") == "abc123" and s.cookies.get("locale") == "zh-CN"

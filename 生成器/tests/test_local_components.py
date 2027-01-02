@@ -1,5 +1,4 @@
 """第三阶段：只用本地合成数据验证组件、历史兼容性和不同任务的文件隔离。"""
-import ast
 from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
@@ -11,9 +10,8 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from collector_data import html_engine, preview_directory
+from collector_data import preview_directory
 from collector_data.__main__ import main as cli
-from collector_data.components import html_source, settings_source, writer_source
 from collector_data.settings import ConfigError, local_options, read_config_bytes, validate_config
 from collector_data.writers import EXPORT_NAMES
 from collector_data.writers.store import ResultStore
@@ -95,32 +93,14 @@ class LocalConfigurationTests(unittest.TestCase):
 
 
 class LocalComponentTests(unittest.TestCase):
-    def test_components_are_self_contained(self):
-        for source in (html_source, settings_source, writer_source):
-            with self.subTest(component=source.__name__):
-                tree = ast.parse(source())
-                for stmt in ast.walk(tree):
-                    if isinstance(stmt, ast.ImportFrom):
-                        self.assertEqual(stmt.level, 0)
-                        self.assertIn(stmt.module.split('.')[0], sys.stdlib_module_names)
-                    if isinstance(stmt, ast.Import):
-                        for name in stmt.names:
-                            self.assertIn(name.name.split('.')[0], sys.stdlib_module_names)
-
-    def test_legacy_html_output_matches_native_module(self):
-        from html_list import HTML_LIB
+    def test_html_list_sample(self):
+        import html_list
         sample = (ROOT / 'tests/fixtures/local/list.html').read_text('utf-8')
-        # 只运行本仓库的解析库，样本内容只作为参数。
-        standalone = {}
-        exec(compile(HTML_LIB, '<local-html>', 'exec'), standalone)
-        spec = html_engine.infer_html_list_spec(sample)
+        spec = html_list.infer_html_list_spec(sample)
         self.assertIsNotNone(spec)
-        self.assertEqual(standalone['infer_html_list_spec'](sample), spec)
         for dedup, expected in ((False, 4), (True, 3)):
-            native = html_engine.extract_html_rows(sample, spec, deduplicate=dedup)
-            self.assertEqual(len(native), expected)
-            self.assertEqual(standalone['extract_html_rows'](sample, spec, deduplicate=dedup), native)
-        self.assertEqual(html_engine.html_total_count(sample), 4)
+            self.assertEqual(len(html_list.extract_html_rows(sample, spec, deduplicate=dedup)), expected)
+        self.assertEqual(html_list.html_total_count(sample), 4)
 
     def test_storage_resets_headers_on_directory_change(self):
         with tempfile.TemporaryDirectory() as td:

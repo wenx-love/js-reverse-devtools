@@ -1,0 +1,525 @@
+{
+ "url": "https://www.nhc.gov.cn/wjw/c100168/xxgk_index.shtml?tab=gkzn",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://www.nhc.gov.cn/DMKKXCmjbm3S/lk8SN0vgmfwQ.a27bebb.js",
+ "entry": "_$kn",
+ "cookiePair": {
+  "server": "5uRo8RWcod0KO",
+  "script": "5uRo8RWcod0KP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "5zJGgtgE"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/c100168/xxgk_index.shtml",
+   "paramNames": [
+    "tab"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/css/common.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/css/zfxxgk.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.nhc.gov.cn",
+   "path": "/DMKKXCmjbm3S/s9iBOuksAAuu.a27bebb.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.nhc.gov.cn",
+   "path": "/default/xhtml/public/jquery.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/icons_logo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/icons_title.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/sousuo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/zcn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/zc.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/znn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/zn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/zdn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/zd.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/ndbgn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/ndbg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/ysqn.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/ysq.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/nianbao.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/nianbaon.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/c100168/2021-05/31/4e6f9c86634528482774219ea34db911/images/ff5c6f21f8e82631af86552173daeda8.gif",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/css/public.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/logo_foot.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfwzgl.www.gov.cn",
+   "path": "/exposure/jiucuo.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/bottom/2019-01/21/51cc64dd542759989e2ad79ccd318ed5/images/3d4e5b2843268132c839cd9c461fe9d6.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/jkzg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/xcxm.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "fxsjcj.kaipuyun.cn",
+   "path": "/count/10006654/10006654.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/js/page_list.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/js/zfxxgk.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "fxsjcj.kaipuyun.cn",
+   "path": "/yeefxkpycount.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.nhc.gov.cn",
+   "path": "/getChannelList",
+   "paramNames": [
+    "5zJGgtgE"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "fxsjcj.kaipuyun.cn",
+   "path": "/logcount.html",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "website",
+    "server",
+    "datatype",
+    "sendid"
+   ],
+   "bodyNames": [
+    "AWS",
+    "ASER",
+    "ARD",
+    "ARDT",
+    "ACT",
+    "ATP",
+    "AVER",
+    "ASDKVER",
+    "AUC",
+    "AVUC",
+    "AUID",
+    "AUN",
+    "ALG",
+    "ACL",
+    "ASS",
+    "AFST",
+    "ALST",
+    "ARC",
+    "ACS",
+    "ASY",
+    "ASYT",
+    "ABOT",
+    "ABR",
+    "AWXBR",
+    "ATZ",
+    "AMD",
+    "ALOGT",
+    "AAU",
+    "ANDID",
+    "ACTID",
+    "AEDT",
+    "AIMGURL",
+    "APT",
+    "APS",
+    "APU",
+    "ARS",
+    "ARF",
+    "AKW",
+    "AWP",
+    "APMFGROUP",
+    "APMFMEDIUM",
+    "APMFPLAN",
+    "APMFUNIT",
+    "APMFKEYWORD",
+    "AMID",
+    "AEVTMID",
+    "ATT",
+    "ASENDID",
+    "ARANDID",
+    "ARANDOM"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfwzgl.www.gov.cn",
+   "path": "/exposure/images/jiucuo.png",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "fxsjcj.kaipuyun.cn",
+   "path": "/logcount.html",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "website",
+    "server",
+    "datatype",
+    "sendid"
+   ],
+   "bodyNames": [
+    "AWS",
+    "ASER",
+    "ARD",
+    "ARDT",
+    "ACT",
+    "ATP",
+    "AVER",
+    "ASDKVER",
+    "AUC",
+    "AVUC",
+    "AUID",
+    "AUN",
+    "ALG",
+    "ACL",
+    "ASS",
+    "AFST",
+    "ALST",
+    "ARC",
+    "ACS",
+    "ASY",
+    "ASYT",
+    "ABOT",
+    "ABR",
+    "AWXBR",
+    "ATZ",
+    "AMD",
+    "ALOGT",
+    "APS",
+    "APU",
+    "AMID",
+    "AEVTMID",
+    "ALOADT",
+    "ASENDID",
+    "ARANDID",
+    "ARANDOM",
+    "ARESEND"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "fxsjcj.kaipuyun.cn",
+   "path": "/logcount.html",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "website",
+    "server",
+    "datatype",
+    "sendid"
+   ],
+   "bodyNames": [
+    "AWS",
+    "ASER",
+    "ARD",
+    "ARDT",
+    "ACT",
+    "ATP",
+    "AVER",
+    "ASDKVER",
+    "AUC",
+    "AVUC",
+    "AUID",
+    "AUN",
+    "ALG",
+    "ACL",
+    "ASS",
+    "AFST",
+    "ALST",
+    "ARC",
+    "ACS",
+    "ASY",
+    "ASYT",
+    "ABOT",
+    "ABR",
+    "AWXBR",
+    "ATZ",
+    "AMD",
+    "ALOGT",
+    "APS",
+    "APU",
+    "ASSCW",
+    "AXPOS",
+    "AYPOS",
+    "ASSH",
+    "ASSCH",
+    "ASSSH",
+    "ACLKTYPE",
+    "AFORMNAME",
+    "ATAG",
+    "ATAGTYPE",
+    "ATAGID",
+    "ATAGNAME",
+    "ATAGVALUE",
+    "ATAGURL",
+    "ATAGPOS",
+    "ARECOMCLICK",
+    "ARECOMSHOWCLICK",
+    "ATAGTIMES",
+    "AMID",
+    "AEVTMID",
+    "ASENDID"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.nhc.gov.cn",
+   "path": "/wjw/xhtml/images/circle.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.nhc.gov.cn",
+   "path": "/search/792754947d174e216798532f92cf9dfe",
+   "paramNames": [
+    "5zJGgtgE"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.nhc.gov.cn",
+   "path": "/search/9d784a44ae928c41c47827f9eaf382fc",
+   "paramNames": [
+    "5zJGgtgE"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "XHR",
+  "host": "www.nhc.gov.cn",
+  "path": "/search/9d784a44ae928c41c47827f9eaf382fc",
+  "paramNames": [
+   "5zJGgtgE"
+  ],
+  "headerNames": [
+   "Accept",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "X-Requested-With",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "5uRo8RWcod0KO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://www.nhc.gov.cn/wjw/c100168/xxgk_index.shtml?tab=gkzn",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [
+   {
+    "file": "007_zfxxgk.js",
+    "url": "https://www.nhc.gov.cn/wjw/xhtml/js/zfxxgk.js"
+   }
+  ],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "5uRo8RWcod0KP"
+   }
+  ]
+ }
+}

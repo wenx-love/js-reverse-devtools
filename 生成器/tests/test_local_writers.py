@@ -1,7 +1,5 @@
 """第二阶段：仅使用临时文件、合成列表和本地自检替身。"""
-import contextlib
 from contextlib import closing, redirect_stdout
-import importlib.util
 import io
 import json
 import os
@@ -10,18 +8,21 @@ import socket
 import sqlite3
 import sys
 import tempfile
-from types import ModuleType
+import time
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / 'tests')]
+from load_project import load_collector, Reply, run, saved
 from collector_data import DataError, preview_directory, preview_file, rebuild_exports
 from collector_data.__main__ import main as cli
 from collector_data.diagnostics import inspect_saved_result
-from collector_data.writers import EXPORT_NAMES, save_exports, save_json_result
+from collector_data.runtime.results import ResultFiles
+from collector_data.writers import csv_file, EXPORT_NAMES, save_exports, save_json_result
 from collector_data.writers.atomic import file_stamp
 from collector_data.writers.jsonl_file import save_jsonl
+from collector_data.writers.progress import PageProgress
 from collector_data.writers.sqlite_file import save_sqlite
 
 
@@ -171,6 +172,44 @@ class WriterTests(unittest.TestCase):
                     writer(path, [{'id': 3}, {'field': object()}], append=True)
                 self.assertEqual(preview_file(path).row_count, 2)
 
+    def test_sqlite_has_one_column_per_field(self):
+        path = self.paths['sqlite']
+
+        def table():
+            with closing(sqlite3.connect(path)) as db:
+                cur = db.execute('SELECT * FROM records ORDER BY id')
+                return [d[0] for d in cur.description], cur.fetchall()
+
+        codes = [{'name': '安道尔', 'code': 'AD', 'seq': 0}, {'name': '阿富汗', 'code': 'AF', 'seq': 0}]
+        save_sqlite(path, codes)
+        names, values = table()
+        self.assertEqual(names, ['id', 'name', 'code', 'seq', 'data'])  # 没有整列空白的 url/date
+        self.assertEqual(values[0][:4], (1, '安道尔', 'AD', '0'))
+        self.assertEqual(json.loads(values[0][-1]), codes[0])
+
+        save_sqlite(path, [{'id': '007', 'Title': '<b>公告</b>', 'org': {'name': '甲'}, '': 'x'}])
+        names, values = table()
+        self.assertEqual(names, ['id', 'title', 'id_2', 'org.name', 'data'])
+        self.assertEqual(values[0][:4], (1, '公告', '007', '甲'))
+
+        # 后面页才出现的字段补列，前面的行留空；写失败时补的列一起撤销
+        with self.assertRaises(UnicodeEncodeError):  # 补完列、插到第二条才失败
+            save_sqlite(path, [{'late': 1}, {'bad': '\ud800'}], append=True)
+        self.assertEqual(table()[0], names)
+        save_sqlite(path, [{'id': '008', 'late': True}], append=True)
+        names, values = table()
+        self.assertEqual(names, ['id', 'title', 'id_2', 'org.name', 'late', 'data'])
+        self.assertEqual([(row[0], row[-2]) for row in values], [(1, None), (2, 'True')])
+        self.assertEqual(preview_file(path).row_count, 2)
+
+        # 网页列表常带空的 source/summary：整列没值就不建，后面页有值再补
+        save_sqlite(path, [{'title': '甲', 'url': '', 'source': '', 'summary': None, 'n': 0}])
+        self.assertEqual(table()[0], ['id', 'title', 'n', 'data'])
+        save_sqlite(path, [{'title': '乙', 'url': '/a/2', 'source': '办公室', 'summary': '', 'n': 1}], append=True)
+        names, values = table()
+        self.assertEqual(names, ['id', 'title', 'url', 'n', 'source', 'data'])
+        self.assertEqual([row[:5] for row in values], [(1, '甲', None, '0', None), (2, '乙', '/a/2', '1', '办公室')])
+
     def test_csv_schema_change_only_replaces_csv_and_recovers_missing_file(self):
         columns, replaced = [], []
         self.assertFalse(save_exports(self.paths, self.rows[:1], columns=columns))
@@ -185,6 +224,32 @@ class WriterTests(unittest.TestCase):
                                       before_replace=replaced.append))
         self.assertEqual(replaced, [self.paths['jsonl']])
         self.assertTrue(all(preview_file(p).row_count == 3 for p in self.paths.values()))
+
+    def test_csv_object_field_null_in_some_records_adds_no_empty_column(self):
+        header = lambda: self.paths['csv'].read_text('utf-8-sig').splitlines()[0]
+        rows = [{'id': '1', 'img': {'url': 'a.png', 'n': None}}, {'id': '2', 'img': None},
+                {'id': '3', 'img': ''}, {'id': '4', 'img': None, 'note': None}]
+        columns, replaced = [], []
+        self.assertFalse(save_exports(self.paths, rows[:3], columns=columns))
+        self.assertEqual(header(), 'id,img.url,img.n')
+        # 续页里又是 null：追加即可，不当成新列整表重写
+        more = [{'id': '5', 'img': None}]
+        self.assertFalse(save_exports(self.paths, rows[:3] + more, columns=columns, new_rows=more,
+                                      before_replace=replaced.append))
+        self.assertNotIn(self.paths['csv'], replaced)
+        self.assertEqual(self.paths['csv'].read_text('utf-8-sig').splitlines()[-1], '5,,')
+        # 从没展开过的字段照常成列，哪怕整列是空的
+        self.assertFalse(save_exports(self.paths, rows, columns=columns))
+        self.assertEqual(header(), 'id,img.url,img.n,note')
+        # 先只见到 null、后面的页才见到对象：整表重写时收掉先前那一列
+        columns.clear()
+        self.assertFalse(save_exports(self.paths, rows[1:2], columns=columns))
+        self.assertEqual(header(), 'id,img')
+        self.assertFalse(save_exports(self.paths, rows[1::-1], columns=columns, new_rows=rows[:1]))
+        self.assertEqual(header(), 'id,img.url,img.n')
+        # 别的记录里这个字段有实际的值：列要留着
+        self.assertFalse(save_exports(self.paths, rows[:2] + [{'id': '6', 'img': 'b.png'}], columns=columns))
+        self.assertEqual(header(), 'id,img.url,img.n,img')
 
     def test_primary_write_failure_keeps_existing_file(self):
         before = self.primary.read_bytes()
@@ -234,7 +299,7 @@ class LocalIntegrationTests(unittest.TestCase):
                     body += f'    OUTPUT_FILE.write_text({text!r}, encoding="utf-8")\n'
                 body += f'    return {rc}\n'
                 (self.code / '翻页获取数据.py').write_text(body, encoding='utf-8')
-                with patch.object(self.g.time, 'sleep') as wait:
+                with patch.object(time, 'sleep') as wait:
                     result = self.g.selftest_with_variants(self.project)
                 self.assertFalse(result['ok'])
                 self.assertEqual(result['dataCode'], code)
@@ -283,8 +348,7 @@ def main():
                               endPage=1 if incomplete else 2)
                 (self.code / '翻页获取数据.py').write_text(
                     template % (formats, json.dumps(result, ensure_ascii=True), 0), encoding='utf-8')
-                with patch.dict(sys.modules, {'iv8': ModuleType('iv8')}):
-                    st = self.g.selftest_with_variants(self.project)
+                st = self.g.selftest_with_variants(self.project)
                 self.assertEqual(st.get('ok'), expected_ok, st)
                 self.assertEqual(st.get('dataCode'), code, st)
                 self.assertIn(text, str(st.get('detail')), st)
@@ -308,38 +372,21 @@ def main():
         self.assertTrue(self.g.set_project_pages(self.project, 1, 250))
         cfg = json.loads((self.code / 'config.json').read_text('utf-8'))
         self.assertEqual((cfg['endPage'], cfg['maxPages']), (250, 250), cfg)
-        script = (self.code / '翻页获取数据.py').read_text('utf-8')
-        self.assertIn('MAX_PAGES = 250', script)
-        with patch.dict(sys.modules, {'iv8': ModuleType('iv8')}), \
-                patch.object(sys, 'path', [str(self.code)] + sys.path):
-            sys.modules.pop('common', None)
-            spec = importlib.util.spec_from_file_location('local_cap_test', self.code / '翻页获取数据.py')
-            mod = importlib.util.module_from_spec(spec)
-            with redirect_stdout(io.StringIO()):
-                spec.loader.exec_module(mod)
-                mod.START_PAGE = 1; mod.END_PAGE = 4; mod.MAX_PAGES = 2; mod.RESUME = False
-                mod.PAGE_DELAY = 0; mod._ACTIVE_PAGE_DELAY = 0
-                mod.OUTPUT_FORMATS = ['json']
-                mod.prepare_round = lambda: contextlib.nullcontext(
-                    {'ctx': None, 'session': object(), 'href': 'https://example.invalid/', 'defaults': {},
-                     'data2': {'html': ''}})
-                mod._needs_captcha = lambda resp: False
-                calls = []
+        config = load_collector(self.project).config
+        self.assertEqual((config.end_page, config.max_pages), (250, 250))
+        calls = []
 
-                def fetch(session, ctx, body, referer=None, **kw):
-                    n = body['page']; calls.append(n)
-                    class Resp:
-                        status_code = 200
-                        headers = {'content-type': 'application/json'}
-                        text = json.dumps({'data': [{'id': n}], 'totalCount': 4, 'hasNext': n < 4})
-                        def json(self):
-                            return json.loads(self.text)
-                    return Resp()
-                mod.fetch_page_with_retry = fetch
-                self.assertEqual(mod.main(), 0)
+        def fetch(body, url):
+            n = body['page']
+            calls.append(n)
+            return Reply({'data': [{'id': n}], 'totalCount': 4, 'hasNext': n < 4})
+
+        collector = load_collector(self.project, start_page=1, end_page=4, max_pages=2, resume=False, output_formats=['json'])
+        code, _log = run(collector, fetch)
+        self.assertEqual(code, 0)
         self.assertEqual(calls, [1, 2, 3, 4], calls)
-        saved = json.loads((self.code.parent / '响应数据' / 'result.json').read_text('utf-8'))
-        self.assertEqual((saved['endPage'], saved['runStatus'], len(saved['rows'])), (4, 'source_end', 4), saved)
+        result = saved(collector)
+        self.assertEqual((result['endPage'], result['runStatus'], len(result['rows'])), (4, 'source_end', 4), result)
 
     def test_standalone_writer_after_incremental_failure(self):
         # 只生成本地文件和调用存储函数，所有输入均为固定的合成数据。
@@ -347,34 +394,33 @@ def main():
                     apiPath='/', challengeUrl='', pageUrl='', oName='', pName='', enableName='',
                     hasRuishu=False, bodyTemplate={}, bodyFields=[], paging={})
         self.g.generate(self.project, self.project, info=info)
-        script = self.code / '翻页获取数据.py'
-        self.assertNotIn('from collector_data', script.read_text('utf-8'))
-        with patch.dict(sys.modules, {'iv8': ModuleType('iv8')}), patch.object(sys, 'path', [str(self.code)] + sys.path):
-            sys.modules.pop('common', None)
-            spec = importlib.util.spec_from_file_location('local_writer_test', script)
-            mod = importlib.util.module_from_spec(spec)
-            with redirect_stdout(io.StringIO()):
-                spec.loader.exec_module(mod)
-                rows = [{'id': 1}]
-                self.assertFalse(mod.write_result(rows, 3, 1, new_rows=rows, reset_derived=True))
-                rows = rows + [{'id': 2}]
-                real_append = mod.append_bytes
+        config = load_collector(self.project, page_size=1).config
+        files = ResultFiles(config)
+        real_append = csv_file.append_bytes
 
-                def fail_csv(path, blocks):
-                    if path == mod.CSV_FILE:
-                        raise PermissionError
-                    return real_append(path, blocks)
+        def fail_csv(path, blocks):
+            if path == config.export_paths['csv']:
+                raise PermissionError
+            return real_append(path, blocks)
 
-                with patch.object(mod, 'append_bytes', fail_csv):
-                    errors = mod.write_result(rows, 3, 2, new_rows=rows[-1:])
-                self.assertEqual(len(errors), 1)
-                self.assertIn('CSV', errors[0])
-                self.assertEqual(preview_file(mod.OUTPUT_FILE).row_count, 2)
-                rows = rows + [{'id': 3}]
-                self.assertFalse(mod.write_result(rows, 3, 3, completed=True, new_rows=rows[-1:]))
-                view = preview_directory(mod.OUTPUT_DIR)
-                self.assertEqual(view.quality.count_check, 'equal')
-                self.assertFalse([d for d in view.quality.diagnostics if d.level == 'warning'])
+        rows, progress = [], PageProgress(1, 3, 3)
+
+        def save_page(page):
+            rows.append({'id': page})
+            self.assertTrue(progress.accept(page, rows[-1:], total=3, pages=3))
+            return files.save(rows, 3, page, progress, new_rows=rows[-1:], reset=page == 1)
+
+        with redirect_stdout(io.StringIO()):
+            self.assertFalse(save_page(1))
+            with patch.object(csv_file, 'append_bytes', fail_csv):
+                errors = save_page(2)
+            self.assertEqual(len(errors), 1)
+            self.assertIn('CSV', errors[0])
+            self.assertEqual(preview_file(config.result_file).row_count, 2)
+            self.assertFalse(save_page(3))
+        view = preview_directory(config.output_dir)
+        self.assertEqual(view.quality.count_check, 'equal')
+        self.assertFalse([d for d in view.quality.diagnostics if d.level == 'warning'])
 
 
 if __name__ == '__main__':

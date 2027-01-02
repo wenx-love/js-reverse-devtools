@@ -1,0 +1,538 @@
+{
+ "url": "https://www.cebbank.com/site/ceb/gddt/xnxw52/093f0b2a-2.html",
+ "status": {
+  "stage1": 200,
+  "stage2": null
+ },
+ "challengeJs": "https://www.cebbank.com/XssCoMgFNVGg/5u6GtJGqw7ev.1058d2a.js",
+ "entry": null,
+ "cookiePair": {
+  "server": "pXlaX0mT0vLDO",
+  "script": "pXlaX0mT0vLDP"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.cebbank.com",
+   "path": "/site/ceb/gddt/xnxw52/093f0b2a-2.html",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/XssCoMgFNVGg/5u6GtJGqw7ev.1058d2a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/huilan-jquery-ui/css/huilan-jquery-ui.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/huilan-jquery-ui/js/huilan-jquery-ui.js",
+   "paramNames": [
+    "self",
+    "skin",
+    "random"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/commonResource/aisitetheme/js/site-theme.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/site/template/site.css",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/site/template/site.js",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/site/template/page/new_gd_san1/skin.css",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/js/collect-privity-v5.1.9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/bank_logo.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/subnav_a_hover.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/site/fileDir/resource/cms/2019/03/img_pc_site/2019032214313421769.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/site/fileDir/resource/cms/2016/02/2016022416173840659.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/site/fileDir/resource/cms/2016/02/2016022416150973417.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/site/fileDir/resource/cms/2016/02/2016022416205656299.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/site/fileDir/resource/cms/2016/02/2016022416200289765.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/site/template/module/new_ceb_module_line/container.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/kf_pic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/foot_logo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/cnnic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/ckbx.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/bottom_wxyh.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/bottom_sjyh.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/bottom_cfgd.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/batb.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/js/dataAcquisition.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/js/counting/chanelCounting.js",
+   "paramNames": [
+    "a"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/js/qrcode/jquery.qrcode.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/js/counting/articleCounting.js",
+   "paramNames": [
+    "random"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/template/site.css",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/template/site.js",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/template/page/new_gd_san1/skin.css",
+   "paramNames": [
+    "timestamp"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/bank_logo.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/subnav_a_hover.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/huilan-jquery-ui/js/skins/default.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/huilan-jquery-ui/js/skin/layer.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/template/module/new_ceb_module_line/container.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/js/dataAcquisition.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/fileDir/resource/cms/2019/03/img_pc_site/2019032214313421769.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/fileDir/resource/cms/2016/02/2016022416173840659.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/fileDir/resource/cms/2016/02/2016022416150973417.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/js/collect-privity-v5.1.9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/fileDir/resource/cms/2016/02/2016022416205656299.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/site/fileDir/resource/cms/2016/02/2016022416200289765.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/foot_logo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/cnnic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/kf_pic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/static/cebbank/images/pic/tab_line.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/ggall_pic_02.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/ggall_pic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/foot_bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/static/cebbank/images/pic/bottom_ewmbg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/ckbx.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/bottom_wxyh.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "datafinder.cebbank.com",
+   "path": "/list",
+   "contentType": "application/json",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/bottom_sjyh.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/ggall_pic_02.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/batb.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/bottom_cfgd.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "www.cebbank.com",
+   "path": "/uiFramework/huilan-jquery-ui/js/skins/icons/loading.gif",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/ggall_pic.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/foot_bg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "static.cebbank.com",
+   "path": "/nport/static/cebbank/images/pic/bottom_ewmbg.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ecad2.cebbank.com",
+   "path": "/collection/js/mh/webanalytics.js",
+   "paramNames": [
+    "v"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "www.cebbank.com",
+  "path": "/site/ceb/gddt/xnxw52/093f0b2a-2.html",
+  "paramNames": [],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "Upgrade-Insecure-Requests",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "pXlaX0mT0vLDO"
+  },
+  {
+   "name": "BIGipServerpool_web_nport_ID-CHG-20231212-00297_8"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [
+   {
+    "url": "https://www.cebbank.com/uiFramework/commonResource/aisitetheme/js/site-theme.js"
+   },
+   {
+    "url": "https://ecad2.cebbank.com/collection/js/mh/webanalytics.js?v=20170323"
+   }
+  ],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "missing",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ }
+}

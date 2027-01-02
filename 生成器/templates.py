@@ -1,15 +1,25 @@
 # -*- coding: utf-8 -*-
-"""生成采集器用的代码模板。
-
-common.py、翻页获取数据.py 的代码在 collector_data/runtime/，是真正的 Python 文件，__名字__ 处在生成时填值。
-一键运行.cmd 很短，仍写在这里。
-"""
+"""生成项目里几个很短的文件：入口脚本和双击运行的批处理。运行代码是整包复制的，见 collector_data/components.py。"""
 import string
 
-from collector_data.components import RuntimeTemplate
+from collector_data.components import LIBRARY
 
-COMMON_T = RuntimeTemplate("common")
-COLLECT_T = RuntimeTemplate("collector")
+COLLECT_SCRIPT = f'''# -*- coding: utf-8 -*-
+"""翻页获取接口数据，由「生成采集器」生成。
+
+结果在 ../响应数据/：result.json 每抓到一页就更新一次，中途停止也保留已完成的页，再运行会接着抓；
+按设置另存 result.jsonl / result.csv / result.db。返回的是网页时同时保存 page-N.html。
+
+站点信息在同目录的 site.json（重新生成会覆盖），你的设置写 config.json（同名项以它为准）。
+运行代码在 {LIBRARY}/，每个项目都一样，不用改。
+"""
+from pathlib import Path
+
+from {LIBRARY}.runtime.collect import main
+
+if __name__ == "__main__":
+    raise SystemExit(main(Path(__file__).resolve().parent))
+'''
 
 RUN_CMD_T = string.Template(r'''@echo off
 chcp 65001 >nul

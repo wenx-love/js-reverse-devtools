@@ -8,7 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from collector_data.components import writer_source
+from collector_data.components import library_files
 from collector_data import html_engine
 from collector_data.diagnostics import inspect_raw_pages, inspect_saved_result
 from collector_data.writers import EXPORT_NAMES, save_json_result
@@ -184,9 +184,19 @@ class LocalIntegrityTests(unittest.TestCase):
         self.assertEqual(rows[0]['date'], '2026-01-01')
 
     def test_standalone_writer_round_trip(self):
-        # 在不含仓库和 site-packages 的解释器里执行内嵌写入模块。
+        # 在不含仓库和 site-packages 的解释器里执行复制到项目里的写入模块。
+        for name, source in library_files().items():
+            path = self.folder / 'collector_lib' / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source, encoding='utf-8')
         script = self.folder / 'local_writer.py'
-        script.write_text(writer_source() + '''
+        script.write_text('''
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).parent))
+from collector_lib.writers import EXPORT_NAMES
+from collector_lib.writers.progress import PageProgress
+from collector_lib.writers.store import ResultStore
 paths = {key: Path(name) for key, name in EXPORT_NAMES.items()}
 rows = [{'id': 0, 'title': '首行'}, {'id': 2, 'title': '次行'}]
 progress = PageProgress(1, 2, 2)

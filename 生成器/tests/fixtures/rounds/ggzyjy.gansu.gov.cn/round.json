@@ -1,0 +1,351 @@
+{
+ "url": "https://ggzyjy.gansu.gov.cn/guestweb4/s?searchWord=%25E9%2585%2589%25E7%25A6%25BB%25E5%2585%25AC%25E5%25BC%2580%25E5%25B9%25B4%25E5%259D%25A4&column=%25E5%2585%2591%25E5%25AD%2590%25E9%2585%2589%25E7%25A6%25BB%25E5%2585%25AC%25E5%25BC%2580&wordPlace=0&orderBy=0&startTime=&endTime=&pageSize=10&pageNum=1&timeStamp=0&siteCode=6200000078&sonSiteCode=&checkHandle=1&strFileType=&govWorkBean=%257B%257D&sonSiteCode=&areaSearchFlag=-1&secondSearchWords=&topical=&pubName=&countKey=0&uc=0&isSonSite=false&left_right_index=0",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://ggzyjy.gansu.gov.cn/tQrlMwxgEtCS/xsWaJeZftrRw.294cc83.js",
+ "entry": "_$_G",
+ "cookiePair": {
+  "server": "4hP44ZykCTt5O",
+  "script": "4hP44ZykCTt5P"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/s",
+   "paramNames": [
+    "searchWord",
+    "column",
+    "wordPlace",
+    "orderBy",
+    "startTime",
+    "endTime",
+    "pageSize",
+    "pageNum",
+    "timeStamp",
+    "siteCode",
+    "sonSiteCode",
+    "checkHandle",
+    "strFileType",
+    "govWorkBean",
+    "areaSearchFlag",
+    "secondSearchWords",
+    "topical",
+    "pubName",
+    "countKey",
+    "uc",
+    "isSonSite",
+    "left_right_index"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/tQrlMwxgEtCS/Jk6aVTYjhBeW.294cc83.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/bootstrap/bootstrap.min.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/css/base.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/css/main.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/css/parts/existInCacheBox.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/css/calendar.min.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/css/samr.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/ucap/jquery.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/common/common.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/common/other.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/images/backtop.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/cloudsearch/logo/raj477ll6op8uek6kj1r6t8x57485l3y7l8",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/ggzyjy/xhtml/static/picture/recordicon.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/ggzyjy/xhtml/static/images/blue.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/ggzyjy/xhtml/static/images/slhwzafw20120927.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/ggzyjy/xhtml/static/images/ipv6.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/images/jiucuo1.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/cookie/userHistory.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/cookie/userLook.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/bootstrap/bootstrap.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/cookie/json.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/datapicker/bootstrap-datepicker.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/jqPaginator.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/jQeasing.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/json2.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/jquery.masonry.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/js/jquery.infinitescroll.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "gov.govwza.cn",
+   "path": "/dist/aria.js",
+   "paramNames": [
+    "appid"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/images/icon.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "service.govwza.cn",
+   "path": "/api/services/Accessibility/Configuration/checkLoadData",
+   "contentType": "application/json",
+   "paramNames": [
+    "appid",
+    "timestamp",
+    "domain",
+    "referer",
+    "mainversion"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "ggzyjy.gansu.gov.cn",
+   "path": "/guestweb4/static/images/search.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "Document",
+  "host": "ggzyjy.gansu.gov.cn",
+  "path": "/guestweb4/s",
+  "paramNames": [
+   "searchWord",
+   "column",
+   "wordPlace",
+   "orderBy",
+   "startTime",
+   "endTime",
+   "pageSize",
+   "pageNum",
+   "timeStamp",
+   "siteCode",
+   "sonSiteCode",
+   "checkHandle",
+   "strFileType",
+   "govWorkBean",
+   "areaSearchFlag",
+   "secondSearchWords",
+   "topical",
+   "pubName",
+   "countKey",
+   "uc",
+   "isSonSite",
+   "left_right_index"
+  ],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "Upgrade-Insecure-Requests",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "4hP44ZykCTt5O"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://ggzyjy.gansu.gov.cn/guestweb4/s?searchWord=%25E9%2585%2589%25E7%25A6%25BB%25E5%2585%25AC%25E5%25BC%2580%25E5%25B9%25B4%25E5%259D%25A4&column=%25E5%2585%2591%25E5%25AD%2590%25E9%2585%2589%25E7%25A6%25BB%25E5%2585%25AC%25E5%25BC%2580&wordPlace=0&orderBy=0&startTime=&endTime=&pageSize=10&pageNum=1&timeStamp=0&siteCode=6200000078&sonSiteCode=&checkHandle=1&strFileType=&govWorkBean=%257B%257D&sonSiteCode=&areaSearchFlag=-1&secondSearchWords=&topical=&pubName=&countKey=0&uc=0&isSonSite=false&left_right_index=0",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [
+   {
+    "name": "Path"
+   }
+  ],
+  "newCookies": [
+   {
+    "name": "4hP44ZykCTt5P"
+   }
+  ]
+ }
+}

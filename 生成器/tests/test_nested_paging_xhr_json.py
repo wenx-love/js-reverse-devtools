@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO))
 spec = importlib.util.spec_from_file_location("gen_nested_paging", str(REPO / "生成采集器.py"))
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
+from collector_analysis.preflight import _template_page_size  # noqa: E402
 
 
 def write_round(root: Path, name: str, meta: dict, secret: dict, files: dict | None = None) -> Path:
@@ -61,7 +62,7 @@ with tempfile.TemporaryDirectory(prefix="nested-paging-") as tmp:
     assert info["paging"]["size"] == ["pagination", "limit"], info["paging"]
     assert info["paging"]["mode"] == "index" and info["paging"]["zeroBased"] is False, info["paging"]
     assert info["bodyTemplate"]["pagination"] == {"page": 1, "limit": 10}, info["bodyTemplate"]
-    assert g._template_page_size(info) == 10, g._template_page_size(info)
+    assert _template_page_size(info) == 10, _template_page_size(info)
     print("nested response pagination echo OK")
 
     # ② 类似 zxgk：clickedRequest 是静态 Document，observedSamples 里才有真正的 JSON 数据接口
@@ -102,7 +103,7 @@ with tempfile.TemporaryDirectory(prefix="nested-paging-") as tmp:
     assert info["apiPath"] == "/gkw/shouye/getPage" and info["httpMethod"] == "GET", info["apiPath"]
     assert info["bodyTemplate"] == {"system": "zxzx", "page": 2}, info["bodyTemplate"]
     assert info["paging"]["page"] == ["page"] and info["paging"]["zeroBased"] is False, info["paging"]
-    assert g._template_page_size(info) == 10, g._template_page_size(info)
+    assert _template_page_size(info) == 10, _template_page_size(info)
     print("clicked Document -> observed JSON XHR + JS query template OK")
 
 print("nested pagination / observed JSON XHR tests OK")

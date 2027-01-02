@@ -1,0 +1,868 @@
+{
+ "url": "https://qikan.cqvip.com/Qikan/Search/Index?key=K%3D%E5%B7%B3%E5%8D%88%E5%85%91%E4%B8%99&from=Qikan_Search_Index",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://qikan.cqvip.com/N7xexRXkVdNQ/Y5oPTJBkyHck.cca831b.js",
+ "entry": "_$aQ",
+ "cookiePair": {
+  "server": "6HZbKHDjIEcgS",
+  "script": "6HZbKHDjIEcgT"
+ },
+ "reproContract": 5,
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "qikan.cqvip.com",
+   "path": "/Qikan/Search/Index",
+   "paramNames": [
+    "key",
+    "from"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/css/layui.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/css/global.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/css/search.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "qikan.cqvip.com",
+   "path": "/N7xexRXkVdNQ/CUVeW7LM3r5l.cca831b.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/jquery.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/layui.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/index.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/SearchParamModel.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/jquery.autocomplete.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/common.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/loadding.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/jquery.md5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/cryptojs.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/RegistUser/LoginAction.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/RegistUser/Register.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/jsencrypt.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/Activity/ReadingMonthActivity.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "o.alicdn.com",
+   "path": "/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/logo.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/css/jquery.autocomplete.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/lz-string.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/searchexpression.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/detail-intro.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/beian.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "qikan.cqvip.com",
+   "path": "/Qikan/RegistLogin/AuthCode",
+   "paramNames": [
+    "key"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/app-code.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/analysis.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/pager.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/transfer.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/articleDown.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/zipDown.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/export.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/clusterSearch.min.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/qikan-adv.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/ai-entry.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/ai-entry-close.svg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "wp.qiye.qq.com",
+   "path": "/qidian/2885776891/93ecc3f4718f55867dac181886c8322d",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/public/feedBack.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/Config/BtnConfig.json",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/lay/modules/form.js",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "cloudauth-device-dualstack.cn-shanghai.aliyuncs.com",
+   "path": "/",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "AaduaneId",
+    "Version",
+    "SignatureMethod",
+    "SignatureVersion",
+    "Format",
+    "Action",
+    "Data",
+    "SignatureNonce",
+    "Signature"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/lay/modules/layer.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/oa-text.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/fonts/iconfont.woff",
+   "paramNames": [
+    "t"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "log.cqvip.com",
+   "path": "/VipCloud/Service/Log/js/json2.min.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/lay/modules/element.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "hm.baidu.com",
+   "path": "/hm.js",
+   "paramNames": [
+    "fee827c3dc795c5122daf5ee854c1683"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "hm.baidu.com",
+   "path": "/hm.js",
+   "paramNames": [
+    "17262dc62ce874a510e9c97140f381d6"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "fwsnbd.captcha-open.aliyuncs.com",
+   "path": "/",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "AaduaneId",
+    "SignatureMethod",
+    "SignatureVersion",
+    "Format",
+    "Timestamp",
+    "Version",
+    "Action",
+    "SceneId",
+    "Language",
+    "Mode",
+    "DeviceData",
+    "SignatureNonce",
+    "Signature"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "g.alicdn.com",
+   "path": "/captcha-frontend/FeiLin/1.5.4/feilin119.f4b824b6e442b13d8e46966637b79165746d2bf299b2a22cdec2df38318e3876.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/icon-zx.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/css/modules/layer/default/layer.css",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/font/iconfont.woff",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/Extends/cookie.js",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/Qikan/WebControl/IsViewObject",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/Qikan/LogRecord/LogView",
+   "contentType": "application/json",
+   "paramNames": [],
+   "bodyNames": [
+    "viewLog"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/WebControl/GetBaseCookieStr",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/WebControl/IsStopServericeTipShow",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "mqikan.cqvip.com",
+   "path": "/Public/SetCookie",
+   "paramNames": [
+    "callback",
+    "paramCookie",
+    "_"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "qikan.cqvip.com",
+   "path": "/RegistLogin/AuthCode",
+   "paramNames": [
+    "key",
+    "time"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/RegistLogin/CheckUserKind",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "g.alicdn.com",
+   "path": "/captcha-frontend/dynamicJS/3.29.0/cx.065.a8eec56eee00587a.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "g.alicdn.com",
+   "path": "/captcha-frontend/dynamicJS/3.29.0/main.css",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/Qikan/WebControl/LeftCluster",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "dataSource",
+    "searchParamModel"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "bqq.gtimg.com",
+   "path": "/qidian/src/wpav2/dist/4.1.0/pk1.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "hm.baidu.com",
+   "path": "/hm.gif",
+   "paramNames": [
+    "hca",
+    "cc",
+    "ck",
+    "cl",
+    "ds",
+    "vl",
+    "et",
+    "ja",
+    "ln",
+    "lo",
+    "lt",
+    "rnd",
+    "si",
+    "su",
+    "v",
+    "lv",
+    "sn",
+    "r",
+    "ww",
+    "u",
+    "tt"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "upload.captcha-open.aliyuncs.com",
+   "path": "/",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "AaduaneId",
+    "SignatureMethod",
+    "SignatureVersion",
+    "Format",
+    "Timestamp",
+    "Version",
+    "Action",
+    "log",
+    "SignatureNonce",
+    "Signature"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "bqq.gtimg.com",
+   "path": "/da_market/i.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "t.gdt.qq.com",
+   "path": "/conv/web/cookies/jsonp",
+   "paramNames": [
+    "cb",
+    "callback"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "admin.qidian.qq.com",
+   "path": "/qbf/aBTest/getGrayLevel",
+   "paramNames": [
+    "kfuin",
+    "callback",
+    "cb"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "v.qidian.qq.com",
+   "path": "/events/trace",
+   "contentType": "text/plain",
+   "paramNames": [],
+   "bodyNames": [
+    "appkey",
+    "data",
+    "ext",
+    "kfuin"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/lay/modules/carousel.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/icon-vip.png",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/WebControl/CheckIsOrg",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/CheckRequest/IsVerificationPass",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "verificationCode"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/layui/css/modules/layer/default/loading-2.gif",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "qikan.cqvip.com",
+   "path": "/Search/SearchList",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [],
+   "bodyNames": [
+    "searchParamModel"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/js/analysis.js",
+   "paramNames": [
+    "v",
+    "_"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "filev3.cqvip.com",
+   "path": "/qikan/dist/images/show-logo.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "qikan.cqvip.com",
+  "path": "/Search/SearchList",
+  "contentType": "application/x-www-form-urlencoded",
+  "paramNames": [],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "X-Requested-With",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "searchParamModel"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "6HZbKHDjIEcgS"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://qikan.cqvip.com/Qikan/Search/Index?key=K%3D%E5%B7%B3%E5%8D%88%E5%85%91%E4%B8%99&from=Qikan_Search_Index",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/articleDown.min.js?v=216"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/zipDown.min.js?v=216"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/export.min.js?v=216"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/clusterSearch.min.js?v=216"
+   },
+   {
+    "url": "https://wp.qiye.qq.com/qidian/2885776891/93ecc3f4718f55867dac181886c8322d"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/public/feedBack.min.js"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/layui/lay/modules/form.js"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/layui/lay/modules/layer.js"
+   },
+   {
+    "url": "https://log.cqvip.com/VipCloud/Service/Log/js/json2.min.js"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/layui/lay/modules/element.js"
+   },
+   {
+    "url": "https://hm.baidu.com/hm.js?fee827c3dc795c5122daf5ee854c1683"
+   },
+   {
+    "url": "https://hm.baidu.com/hm.js?17262dc62ce874a510e9c97140f381d6"
+   },
+   {
+    "url": "https://g.alicdn.com/captcha-frontend/FeiLin/1.5.4/feilin119.f4b824b6e442b13d8e46966637b79165746d2bf299b2a22cdec2df38318e3876.js"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/Extends/cookie.js"
+   },
+   {
+    "url": "https://mqikan.cqvip.com/Public/SetCookie?callback=returnjs&paramCookie=&_=1798277209387"
+   },
+   {
+    "url": "https://g.alicdn.com/captcha-frontend/dynamicJS/3.29.0/cx.065.a8eec56eee00587a.js"
+   },
+   {
+    "url": "https://bqq.gtimg.com/qidian/src/wpav2/dist/4.1.0/pk1.js"
+   },
+   {
+    "url": "https://bqq.gtimg.com/da_market/i.js"
+   },
+   {
+    "url": "https://t.gdt.qq.com/conv/web/cookies/jsonp?cb=jsonp_cb_0_1798277210514_794&callback=jsonp_cb_0_1798277210514_794"
+   },
+   {
+    "url": "https://admin.qidian.qq.com/qbf/aBTest/getGrayLevel?kfuin=2885776891&callback=JSONP_CB_1_1798277210514_662&cb=JSONP_CB_1_1798277210514_662"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/layui/lay/modules/carousel.js"
+   },
+   {
+    "url": "https://filev3.cqvip.com/qikan/dist/js/analysis.js?v=216&_=1798277209388"
+   }
+  ],
+  "setCookies": [
+   {
+    "name": "bbe2fd78a5836b4864"
+   },
+   {
+    "name": "ASP.NET_SessionId"
+   },
+   {
+    "name": "LIBUSERCOOKIE"
+   },
+   {
+    "name": "LIBUSERIDCOOKIE"
+   },
+   {
+    "name": "f6324025fe"
+   }
+  ],
+  "newCookies": [
+   {
+    "name": "6HZbKHDjIEcgT"
+   }
+  ]
+ }
+}

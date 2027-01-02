@@ -1,0 +1,1 @@
+    $('#vcodeimg').attr('src', ''+config.VcodeIP+'verify/getVerify?_v=' + ran);

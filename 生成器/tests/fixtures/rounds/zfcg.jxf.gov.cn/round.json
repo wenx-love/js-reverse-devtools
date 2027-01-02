@@ -1,0 +1,356 @@
+{
+ "url": "https://zfcg.jxf.gov.cn/maincms-web/fullSearchingJx?searchKey=%E7%94%B2%E9%9C%87%E7%94%B3%E5%B7%B1",
+ "status": {
+  "stage1": 412,
+  "stage2": 200
+ },
+ "challengeJs": "https://zfcg.jxf.gov.cn/3XX8vyqOBrc4/438pKhAJv3cI.aec05e9.js",
+ "entry": "$_ss.lcd",
+ "reproContract": 5,
+ "addedParams": [
+  "XBblm4ns"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/maincms-web/fullSearchingJx",
+   "paramNames": [
+    "searchKey"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/cdn/iconfont-portal/iconfont.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/cdn/iconfont/iconfont.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/3XX8vyqOBrc4/cixnN4SuLocq.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/js/chunk-vendors.88a737c5.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/js/app.f8477ba4.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/css/chunk-vendors.2bd2a347.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/css/app.6bebdb6d.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/config.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/cdn/ckeditor/ckeditor.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/3XX8vyqOBrc4/438pKhAJv3cI.aec05e9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getDeploymentSiteId",
+   "paramNames": [
+    "domain",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/list",
+   "paramNames": [
+    "site",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gateway/gpcms/rest/web/v2/index/getSelectVerifyCodeEnable",
+   "paramNames": [
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/js/1454.c79face9.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/css/8783.6a6e5ca0.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/js/8783.48026bdc.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/img/2.33f2a3e4.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Font",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/fonts/iconfont.fa0f3a1d.woff",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms-center-web/static/img/guohui.092d30de.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gateway/gpcms/rest/web/v2/index/getVerify",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfwzgl.www.gov.cn",
+   "path": "/exposure/images/jiucuo.png",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/info/selectInfoForIndex",
+   "paramNames": [
+    "currPage",
+    "pageSize",
+    "siteId",
+    "channel",
+    "noticeType",
+    "purchaser",
+    "agency",
+    "operationStartTime",
+    "operationEndTime",
+    "searchKey",
+    "regionCode",
+    "selectTimeName",
+    "cityOrAreal",
+    "requestSource",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getDictInfo",
+   "paramNames": [
+    "dictType",
+    "site",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/visitLogAdd",
+   "contentType": "application/json",
+   "paramNames": [
+    "XBblm4ns"
+   ],
+   "bodyNames": [
+    "JyBJgsif"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getChannelTopListBySiteId",
+   "paramNames": [
+    "siteId",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getLinkListBySiteDictCode",
+   "paramNames": [
+    "siteId",
+    "dictCode",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getRegionJson",
+   "paramNames": [
+    "regionCode",
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/rest/web/v2/index/getVisitLogCount",
+   "paramNames": [
+    "_t",
+    "XBblm4ns"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "zfcg.jxf.gov.cn",
+   "path": "/gpcms/usr/local/jdyj/202512/079755893AC39798BD2DE26D85BE9F7B.png",
+   "paramNames": []
+  }
+ ],
+ "clickedRequest": {
+  "method": "GET",
+  "type": "XHR",
+  "host": "zfcg.jxf.gov.cn",
+  "path": "/gpcms/rest/web/v2/info/selectInfoForIndex",
+  "paramNames": [
+   "currPage",
+   "pageSize",
+   "siteId",
+   "channel",
+   "noticeType",
+   "purchaser",
+   "agency",
+   "operationStartTime",
+   "operationEndTime",
+   "searchKey",
+   "regionCode",
+   "selectTimeName",
+   "cityOrAreal",
+   "requestSource",
+   "_t",
+   "XBblm4ns"
+  ],
+  "headerNames": [
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "XBblm4ns",
+   "nsssjss",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform",
+   "sign",
+   "time",
+   "url"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "412.html",
+  "header": "412.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://zfcg.jxf.gov.cn/maincms-web/fullSearchingJx?searchKey=%E7%94%B2%E9%9C%87%E7%94%B3%E5%B7%B1",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "rp5PCSDBGjFIP"
+   }
+  ]
+ }
+}

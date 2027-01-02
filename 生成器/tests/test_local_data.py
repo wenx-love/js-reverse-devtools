@@ -259,6 +259,20 @@ class LocalDataTests(unittest.TestCase):
                 (folder / 'result.csv').write_text(csv, 'utf-8-sig')
                 self.assertEqual(preview_directory(folder).quality.diagnostics[0].code, 'export_csv_match')
 
+    def test_csv_projection_object_field_null_in_some_records(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for second, csv, issue in [
+                    ('null', 'id,img.url\n1,a\n2,\n', 'export_csv_match'),
+                    ('null', 'id,img.url,img\n1,a,\n2,,\n', 'export_csv_match'),  # 旧版多写的那一列也认
+                    ('""', 'id,img.url\n1,a\n2,\n', 'export_csv_match'),
+                    ('"b.png"', 'id,img.url\n1,a\n2,\n', 'export_columns')]:  # 有值却没有列，照常报
+                with self.subTest(second=second, csv=csv):
+                    (folder / 'result.json').write_text(
+                        '[{"id":"1","img":{"url":"a"}},{"id":"2","img":' + second + '}]', 'utf-8')
+                    (folder / 'result.csv').write_text(csv, 'utf-8')
+                    self.assertEqual(preview_directory(folder).quality.diagnostics[0].code, issue)
+
     def test_csv_different_cleaning_modes_across_rows(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)

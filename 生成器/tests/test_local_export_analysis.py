@@ -1,21 +1,21 @@
 # -*- coding: utf-8 -*-
 """导出件带的签名和解密函数：生成时核对对照，采集时现算。合成导出件 + 真实 iv8，不访问网络。"""
 import contextlib
-import importlib.util
 import io
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
-import iv8
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from load_project import edit_config, load_collector  # noqa: E402
 import 生成采集器 as g  # noqa: E402
+from collector_data.runtime.browser import new_context  # noqa: E402
+from collector_data.runtime.paging import build_body  # noqa: E402
 
 URL = "https://x.test/api/list"
 TIME = "1798008595367"
@@ -131,28 +131,15 @@ class AnalysisTests(unittest.TestCase):
         g.generate(folder, out, info=info)
         return info, out / "运行代码"
 
-    @contextlib.contextmanager
-    def loaded(self, code):
-        """加载生成出来的 common.py 和采集脚本。"""
-        sys.modules.pop("common", None)
-        sys.path.insert(0, str(code))
-        try:
-            spec = importlib.util.spec_from_file_location("col_analysis", str(code / "翻页获取数据.py"))
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            yield sys.modules["common"], mod
-        finally:
-            sys.path.remove(str(code))
-            sys.modules.pop("common", None)
-
-    def page_request(self, common, mod, page=2):
-        with iv8.JSContext(environment=common.build_environment(common.PAGE_URL),
-                           config={"timezone": "Asia/Shanghai"}) as ctx:
-            req = common.get_token(ctx, mod.build_body(page, mod.PAGE_SIZE))
-            _url, headers = mod._captured_parts(requests.Session(), req)
+    def page_request(self, code, page=2):
+        """从页面环境里发第 page 页的请求，返回改写后的请求和要带的请求头。"""
+        parts = load_collector(code.parent)
+        with new_context(parts.config, parts.config.page_url) as ctx:
+            request = parts.xhr.capture(ctx, build_body(parts.config, page, parts.config.page_size))
+            headers = parts.fetcher.captured_headers(requests.Session(), request)
             # 签名用的是另一个 iv8 环境，用完页面环境要照常能用
             self.assertEqual(ctx.eval("1 + 1", to_py=True), 2)
-        return req, {k.lower(): v for k, v in headers.items()}
+        return request, {k.lower(): v for k, v in headers.items()}
 
     def test_get_signature_keeps_its_place_and_is_recomputed(self):
         folder = self.export([GET_SIGNER], method="GET", query="pageNo=1&kw=a%20b&sign=" + "0a" * 32 + "&z=9",
@@ -165,13 +152,12 @@ class AnalysisTests(unittest.TestCase):
         self.assertNotIn("认不出算法", text)
         self.assertNotIn("1700000000000", (code / "登录凭据.json").read_text(encoding="utf-8"))
         self.assertTrue((code / "导出分析.json").is_file())
-        with self.loaded(code) as (common, mod):
-            req, headers = self.page_request(common, mod)
+        req, headers = self.page_request(code)
         time_ms = headers["t"]
         self.assertRegex(time_ms, r"^\d{13}$")
         self.assertNotEqual(time_ms, "1700000000000")
         sign = fnv(f"GET|{URL}|/api/list|pageNo=2&kw=a b&z=9|{time_ms}")
-        self.assertEqual(req["url"], f"{URL}?pageNo=2&kw=a%20b&sign={sign}&z=9")
+        self.assertEqual(req.url, f"{URL}?pageNo=2&kw=a%20b&sign={sign}&z=9")
 
     def test_two_signers_on_one_endpoint_get_the_same_time(self):
         one = signer("return { 'X-A': hash('a' + time) };", [("X-A", "header")],
@@ -180,8 +166,7 @@ class AnalysisTests(unittest.TestCase):
                      [("X-B", "header"), ("X-T", "header")], {"pageNo": 1},
                      {"X-B": fnv("b" + TIME + compact({"pageNo": 1})), "X-T": TIME})
         _info, code = self.project(self.export([one, two], body={"pageNo": 1}))
-        with self.loaded(code) as (common, mod):
-            _req, headers = self.page_request(common, mod)
+        _req, headers = self.page_request(code)
         time_ms = headers["x-t"]
         self.assertEqual((headers["x-a"], headers["x-b"]),
                          (fnv("a" + time_ms), fnv("b" + time_ms + compact({"pageNo": 2}))))
@@ -198,14 +183,14 @@ class AnalysisTests(unittest.TestCase):
         info, code = self.project(folder)
         sent = {}
 
-        def post(_session, url, data=None, headers=None, timeout=None):
+        def post(_session, url, data=None, **_):
             sent.update(url=url, data=data.decode("utf-8"))
 
-        with self.loaded(code) as (common, mod):
-            req, _headers = self.page_request(common, mod)
-            with patch.object(common, "http_post", post):
-                common.direct_fetch(requests.Session(), mod.build_body(3, mod.PAGE_SIZE))
-        for text, page in ((req["body"], 2), (sent["data"], 3)):
+        req, _headers = self.page_request(code)
+        parts = load_collector(code.parent)
+        parts.network.post = post
+        parts.fetcher.direct(requests.Session(), build_body(parts.config, 3, parts.config.page_size))
+        for text, page in ((req.body, 2), (sent["data"], 3)):
             obj = json.loads(text)
             self.assertEqual(list(obj), ["pageNo", "sign", "kw", "ts"])
             self.assertEqual(obj["sign"], fnv(compact({"pageNo": page, "kw": "中 文"}) + str(obj["ts"])))
@@ -214,17 +199,15 @@ class AnalysisTests(unittest.TestCase):
     def test_form_body_uses_jquery_encoding(self):
         folder = self.export([FORM_SIGNER], form="pageNo=1&kw=a+b!")
         _info, code = self.project(folder)
-        with self.loaded(code) as (common, mod):
-            req, headers = self.page_request(common, mod)
-        self.assertEqual(req["body"], "pageNo=2&kw=a+b!")
-        self.assertEqual(headers["x-sign"], fnv(req["body"]))
+        req, headers = self.page_request(code)
+        self.assertEqual(req.body, "pageNo=2&kw=a+b!")
+        self.assertEqual(headers["x-sign"], fnv(req.body))
 
     def test_random_values_are_new_each_time(self):
         folder = self.export([RANDOM_SIGNER], body={"pageNo": 1}, headers={"nonce": "ab" * 16, "sign": "old"})
         info, code = self.project(folder)
         self.assertEqual(info["extraHeaders"], {})
-        with self.loaded(code) as (common, mod):
-            first, second = [self.page_request(common, mod)[1] for _ in range(2)]
+        first, second = [self.page_request(code)[1] for _ in range(2)]
         self.assertRegex(first["nonce"], r"^[0-9a-f]{32}$")
         self.assertNotEqual(first["nonce"], second["nonce"])
 
@@ -235,9 +218,8 @@ class AnalysisTests(unittest.TestCase):
         folder = self.export([post_signer], body={"pageNo": 1}, query="v=2&token=stale")
         info, code = self.project(folder)
         self.assertEqual(info["apiUrl"], URL + "?v=2")
-        with self.loaded(code) as (common, mod):
-            req, _headers = self.page_request(common, mod)
-        self.assertRegex(req["url"], r"/api/list\?v=2&token=[0-9a-f]{8}$")
+        req, _headers = self.page_request(code)
+        self.assertRegex(req.url, r"/api/list\?v=2&token=[0-9a-f]{8}$")
 
     def test_wrong_signer_is_not_used(self):
         wrong = dict(GET_SIGNER, tests=[dict(GET_SIGNER["tests"][0], expect={"sign": "00000000", "t": TIME})])
@@ -262,10 +244,10 @@ class AnalysisTests(unittest.TestCase):
 
     def fetched(self, code, reply):
         """让生成的项目抓一页，接口返回 reply。"""
-        with self.loaded(code) as (common, mod):
-            with patch.object(common, "http_post", lambda *_a, **_k: reply):
-                return mod.fetch_page_resp(requests.Session(), None, mod.build_body(2, mod.PAGE_SIZE),
-                                           common.PAGE_URL)
+        parts = load_collector(code.parent)
+        parts.network.post = lambda *_a, **_k: reply
+        config = parts.config
+        return parts.fetcher.fetch_once(requests.Session(), None, build_body(config, 2, config.page_size), config.page_url)
 
     def test_encrypted_response_is_read_as_plain_text_and_decrypted_at_run_time(self):
         plain = {"pageNo": 1, "pageSize": 2, "total": 30, "rows": [{"id": 1}, {"id": 2}]}
@@ -295,12 +277,9 @@ class AnalysisTests(unittest.TestCase):
 
     def test_manual_sign_config_wins(self):
         _info, code = self.project(self.export([FORM_SIGNER], form="pageNo=1&kw=a"))
-        config = json.loads((code / "config.json").read_text(encoding="utf-8"))
-        config["sign"]["js"] = "function () { return { 'X-Sign': 'manual' }; }"
-        (code / "config.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+        edit_config(code.parent, sign={"js": "function () { return { 'X-Sign': 'manual' }; }"})
         with contextlib.redirect_stdout(io.StringIO()):
-            with self.loaded(code) as (common, mod):
-                _req, headers = self.page_request(common, mod)
+            _req, headers = self.page_request(code)
         self.assertEqual(headers["x-sign"], "manual")
 
 

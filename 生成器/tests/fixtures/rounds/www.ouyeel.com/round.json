@@ -1,0 +1,597 @@
+{
+ "url": "https://www.ouyeel.com/steel/search?keySearch=%E5%9D%A4%E5%AD%90&pageIndex=0&pageSize=50",
+ "status": {
+  "stage1": 202,
+  "stage2": 200
+ },
+ "challengeJs": "https://www.ouyeel.com/vdGfdDb5PQO5/JlwbhPfc3stb.6771a74.js",
+ "entry": "_$$T",
+ "cookiePair": {
+  "server": "T0k1m0u5AfREO",
+  "script": "T0k1m0u5AfREP"
+ },
+ "reproContract": 5,
+ "addedParams": [
+  "K5nOZLud"
+ ],
+ "observedRequests": [
+  {
+   "method": "GET",
+   "type": "Document",
+   "host": "www.ouyeel.com",
+   "path": "/steel/search",
+   "paramNames": [
+    "keySearch",
+    "pageIndex",
+    "pageSize"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "www.ouyeel.com",
+   "path": "/vdGfdDb5PQO5/Yb22vZNxMd0t.6771a74.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/index-BOR950AE.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/index-BdvwDCT_.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/public2/js/otrack.js",
+   "paramNames": [
+    "v"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "d.alicdn.com",
+   "path": "/alilog/mlog/aplus/203467608.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "pv.sohu.com",
+   "path": "/cityjson",
+   "paramNames": [
+    "ie"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/account-ng/common/isLogin",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/search-DlMc-GNG.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/querySearch-C79AuqJm.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/searchApi-Bh2kVsEg.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/throttle-C7tJ_BFG.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/index-DK4VS0pL.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/index-Kz2qzQDO.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/sortbar-Csyk3DUj.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/search-D91mHuIQ.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/index-D10fz_Kg.js",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/querySearch-DW48XX62.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/tag-ewlQtXUB.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/el-input-number-BmjxXkmo.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/sorter-SGOaOSs1.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/input-number-range-DT4rSOuq.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/swiper-Be9b3THL.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/navigation-CVT1nKu0.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/filter-BVfBdqvP.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/advert-list-udsq3iYD.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Stylesheet",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/assets/category-nav-D9ntBl20.css",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Script",
+   "host": "umini.shujupie.com",
+   "path": "/eg.js",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/account-ng/advert/queryDistictList",
+   "contentType": "application/json",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "isShow",
+    "status"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/noauth/data/getHomePageAdvert",
+   "contentType": "application/json",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/commonFrameworkMethods/queryGrayscaleInfo",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/noauth/data/transactionExpress",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/buyer-ng/resource/getRedisTimes",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/hotSearchWords",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResourceZY/queryChannelManage",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/queryMenuList",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/queryPlatBusinessTime",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/commonFrameworkMethods/queryBusinessTime",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/account-ng/common/getLoginInfo",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/noauth/data/isLogin",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home/assets/images/Ewm.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/public2/images/beian.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home/assets/images/btm_img005.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home/assets/images/btm_img002.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home/assets/images/btm_img003.jpg",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/searchWord/queryOneRandom",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/account-ng/user/queryUserTopMenu",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "umini.shujupie.com",
+   "path": "/web_logs",
+   "contentType": "application/json",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/commoditySearch/queryCommodityFilter",
+   "contentType": "multipart/form-data",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "criteriaJson"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/S3",
+   "paramNames": [
+    "fileName",
+    "path"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/getSearchAdvert",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/complexSearch/queryLxWord",
+   "paramNames": [
+    "K5nOZLud"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Other",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/home-x/favicon.ico",
+   "paramNames": []
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/commoditySearch/queryCommodityResult",
+   "contentType": "application/x-www-form-urlencoded",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "criteriaJson"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/queryShop",
+   "contentType": "multipart/form-data",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "criteriaJson"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/queryResource/queryPH",
+   "contentType": "multipart/form-data",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "keyword"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/iscbo-intl-web/resourceQuery/queryResourceListTotal",
+   "contentType": "application/json",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "searchString",
+    "onlyIntl"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/searchcenter/assets/images/fenzu.png",
+   "paramNames": []
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/S3",
+   "paramNames": [
+    "path",
+    "fileName"
+   ]
+  },
+  {
+   "method": "POST",
+   "type": "XHR",
+   "host": "www.ouyeel.com",
+   "path": "/search-ng/query/saveQueryRecord",
+   "contentType": "multipart/form-data",
+   "paramNames": [
+    "K5nOZLud"
+   ],
+   "bodyNames": [
+    "data"
+   ]
+  },
+  {
+   "method": "GET",
+   "type": "Image",
+   "host": "cdn-ng.ouyeel.com",
+   "path": "/statics/S3",
+   "paramNames": [
+    "fileName",
+    "path",
+    "time"
+   ]
+  }
+ ],
+ "clickedRequest": {
+  "method": "POST",
+  "type": "XHR",
+  "host": "www.ouyeel.com",
+  "path": "/search-ng/commoditySearch/queryCommodityResult",
+  "contentType": "application/x-www-form-urlencoded",
+  "paramNames": [
+   "K5nOZLud"
+  ],
+  "headerNames": [
+   "Accept",
+   "Content-Type",
+   "DNT",
+   "Referer",
+   "User-Agent",
+   "sec-ch-ua",
+   "sec-ch-ua-mobile",
+   "sec-ch-ua-platform"
+  ],
+  "bodyNames": [
+   "criteriaJson"
+  ]
+ },
+ "capturedAt": "2026-12-31T00:00:00.000Z",
+ "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+ "seedCookies": [
+  {
+   "name": "T0k1m0u5AfREO"
+  }
+ ],
+ "ts": {
+  "nsd": 1
+ },
+ "stage1": {
+  "html": "seed.html",
+  "header": "seed.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": []
+ },
+ "stage2": {
+  "state": "ok",
+  "url": "https://www.ouyeel.com/steel/search?keySearch=%E5%9D%A4%E5%AD%90&pageIndex=0&pageSize=50",
+  "html": "200.html",
+  "header": "200.headers.txt",
+  "scripts": [],
+  "dropped": [],
+  "setCookies": [],
+  "newCookies": [
+   {
+    "name": "T0k1m0u5AfREP"
+   }
+  ]
+ }
+}
