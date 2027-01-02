@@ -21,6 +21,7 @@ import type { CryptoFinding } from './crypto-detect.js';
 import { msTimestampNear } from './value-history.js';
 import type { WireField } from './semantic-names.js';
 import { decText, openedValue, type FieldDec } from './field-decode.js';
+import { viaValue, type SignHole, type SignShape } from './sign-shapes.js';
 
 /** 值的写法：只是事实（多少个字符、怎么编码的、解码后多少字节） */
 export interface ValueShape {
@@ -242,14 +243,23 @@ export interface Atom {
   how?: AtomHow;
   /** 2026-12-31（mashangpa 第 9 题）field：text 是这个字段的值解开这种编码以后的文字（core/field-decode.ts） */
   dec?: FieldDec;
+  /** 2027-01-02：只取了这个字段（Cookie）的值用 sep 分开的第 i 段（淘宝的 _m_h5_tk 前一半是签名用的 token） */
+  cut?: { sep: string; i: number };
+  /** 2027-01-02：少见的几种，只在按名字填空位（tryNamed）、和字面量配对时用，不进两两组合：别的拼法找得和以前一样快 */
+  more?: true;
+  /** 值在哪看到的，不写在脚本里：更早的返回内容。换一个请求可能不一样 */
+  from?: 'response';
 }
 /**
  * list：参数拼成一串（join：'k=v&' 之间有 &，'k=v' 之间没有，'kv' 名字和值直接连，'v' 只有值；skipEmpty：去掉空值）；
+ * 2027-01-02：order 'nocase' 按名字排序、不分大小写，'values' 按拼好的每一项自己排序（只拼值时就是把值排序）；
+ * enc：名字和值都 encodeURIComponent 过；json：请求体里是对象、数组的也算，写成 JSON；
+ * only：只要这几个字段、照这个先后（请求里有个字段专门列着哪些参与签名，有道的 pointParam=client,mysticTime,product）；
  * body、search：请求体、查询串的原文，without：去掉要算的这个字段；now：发请求那一刻的时间戳，请求里没有哪个字段看得出它；
  * 别的是整段的地址、路径、方法
  */
 export type AtomHow =
-  | { k: 'list'; from: 'query' | 'body' | 'both'; order: 'sorted' | 'given'; join: 'k=v&' | 'k=v' | 'kv' | 'v'; skipEmpty?: true }
+  | { k: 'list'; from: 'query' | 'body' | 'both'; order: 'sorted' | 'given' | 'nocase' | 'values'; join: 'k=v&' | 'k=v' | 'kv' | 'v'; skipEmpty?: true; enc?: true; json?: true; only?: string[] }
   | { k: 'body' | 'search'; without?: true }
   | { k: 'now'; unit: 'ms' | 's' }
   | { k: 'path' | 'path+search' | 'url' | 'method' };
@@ -284,13 +294,14 @@ export function requestAtoms(fields: WireField[], req: { method: string; url: st
   for (const [what, list, from] of sets) {
     const how = (order: 'sorted' | 'given', join: 'k=v&' | 'k=v' | 'kv' | 'v', skipEmpty = false): { how: AtomHow } => ({ how: { k: 'list', from, order, join, ...(skipEmpty ? { skipEmpty: true as const } : {}) } });
     const sorted = [...list].sort((x, y) => (x.field < y.field ? -1 : x.field > y.field ? 1 : 0));
-    const nonEmpty = sorted.filter((f) => f.value !== '');
+    const nonEmpty = sorted.filter((f) => f.value !== ''), many = nonEmpty.length > 1; // 只有一个值时「把值连起来」就是它自己，后面按字段加
+
     add(what + '按名字排序拼成 k=v&k=v', sorted.map((f) => f.field + '=' + f.value).join('&'), 'canon', how('sorted', 'k=v&'));
     if (nonEmpty.length !== sorted.length) add(what + '（去掉空值）按名字排序拼成 k=v&k=v', nonEmpty.map((f) => f.field + '=' + f.value).join('&'), 'canon', how('sorted', 'k=v&', true));
     add(what + '按名字排序、名字和值直接连起来', sorted.map((f) => f.field + f.value).join(''), 'canon', how('sorted', 'kv'));
-    add(what + '按名字排序、只把值连起来', sorted.map((f) => f.value).join(''), 'canon', { fields: sorted.map((f) => f.path), order: 'sorted', ...how('sorted', 'v') });
+    if (many) add(what + '按名字排序、只把值连起来', sorted.map((f) => f.value).join(''), 'canon', { fields: sorted.map((f) => f.path), order: 'sorted', ...how('sorted', 'v') });
     add(what + '按原来的顺序拼成 k=v&k=v', list.map((f) => f.field + '=' + f.value).join('&'), 'canon', how('given', 'k=v&'));
-    add(what + '按原来的顺序、只把值连起来', list.map((f) => f.value).join(''), 'canon', { fields: list.map((f) => f.path), order: 'given', ...how('given', 'v') });
+    if (many) add(what + '按原来的顺序、只把值连起来', list.map((f) => f.value).join(''), 'canon', { fields: list.map((f) => f.path), order: 'given', ...how('given', 'v') });
     joined.push([what + '按名字排序拼成 k=vk=v', sorted.map((f) => f.field + '=' + f.value).join(''), how('sorted', 'k=v').how]);
     if (nonEmpty.length !== sorted.length) joined.push([what + '（去掉空值）按名字排序拼成 k=vk=v', nonEmpty.map((f) => f.field + '=' + f.value).join(''), how('sorted', 'k=v', true).how]);
     joined.push([what + '按原来的顺序拼成 k=vk=v', list.map((f) => f.field + '=' + f.value).join(''), how('given', 'k=v').how]);
@@ -332,6 +343,89 @@ export function requestAtoms(fields: WireField[], req: { method: string; url: st
   for (const f of used) {
     const o = openedValue(f.value);
     if (o) add((WHERE[f.where] ?? '') + f.path + decText(o.dec), o.text, 'field', { name: f.path, where: f.where, dec: o.dec });
+  }
+  return out;
+}
+
+/** 名字和值的一列照这种写法拼成一串（requestAtoms、sign-export.ts 的 textOfHow 都用它，两边才一样） */
+export function listText(list: readonly (readonly [string, string])[], h: Extract<AtomHow, { k: 'list' }>): string {
+  let l = h.only ? h.only.flatMap((n) => list.filter((x) => x[0] === n).slice(0, 1)) : [...list];
+  if (h.skipEmpty) l = l.filter((x) => x[1] !== '');
+  const up = (s: string): string => s.toUpperCase();
+  if (h.order === 'sorted') l = [...l].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
+  else if (h.order === 'nocase') l = [...l].sort((x, y) => (up(x[0]) < up(y[0]) ? -1 : up(x[0]) > up(y[0]) ? 1 : 0));
+  const e = h.enc ? encodeURIComponent : (s: string): string => s;
+  const items = l.map(([k, v]) => (h.join === 'v' ? e(v) : e(k) + (h.join === 'kv' ? '' : '=') + e(v)));
+  return (h.order === 'values' ? items.sort() : items).join(h.join === 'k=v&' ? '&' : '');
+}
+const FROM_TEXT = { query: 'query 参数', body: '请求体字段', both: 'query 参数和请求体字段' } as const;
+const listLabel = (h: Extract<AtomHow, { k: 'list' }>): string => (h.only ? '字段 ' + h.only.join('、') + ' ' : FROM_TEXT[h.from]) + (h.json ? '（对象、数组写成 JSON）' : '') + (h.skipEmpty ? '（去掉空值）' : '') + (h.enc ? '（名字和值 URL 编码过）' : '')
+  + (h.order === 'sorted' ? '按名字排序' : h.order === 'nocase' ? '按名字排序（不分大小写）' : h.order === 'values' ? (h.join === 'v' ? '把值排序' : '按拼好的每一项排序') : '按原来的顺序')
+  + (h.join === 'v' ? '、只把值连起来' : h.join === 'kv' ? '、名字和值直接连起来' : '拼成 ' + (h.join === 'k=v&' ? 'k=v&k=v' : 'k=vk=v'));
+/**
+ * 2027-01-02：requestAtoms 里没有的几种拼法、Cookie 里的一段。真实网站量出来的：酷狗把值排序再连、福建公共资源去掉空值再把名字和值连起来（不分大小写）、
+ * B 站排序以后按 URL 编码拼、淘宝用 Cookie _m_h5_tk 里用 _ 分开的前一段。都标 more
+ */
+export function rareAtoms(fields: WireField[], req: { method: string; url: string; postData?: string }, self: WireField, had: readonly Atom[]): Atom[] {
+  const out: Atom[] = [], seen = new Set(had.map((a) => a.text));
+  const add = (a: Atom): void => { if (a.text && a.text.length <= 65_536 && a.text !== self.value && !seen.has(a.text) && out.length < 120) { seen.add(a.text); out.push({ ...a, more: true }); } };
+  const mine = (f: WireField): boolean => f.where === self.where && f.path === self.path, flat = fields.filter((f) => !mine(f) && !/[.[]/.test(f.path));
+  const q = flat.filter((f) => f.where === 'query').map((f): [string, string] => [f.field, f.value]), b = flat.filter((f) => f.where === 'body' || f.where === 'form').map((f): [string, string] => [f.field, f.value]);
+  // 请求体里是对象、数组的：拆成了里面的字段，整个写成 JSON 的另算
+  let whole: [string, string][] | null = null;
+  if (req.postData && /^\s*\{/.test(req.postData)) try {
+    const o = JSON.parse(req.postData) as Record<string, unknown>;
+    if (Object.values(o).some((v) => v && typeof v === 'object')) whole = Object.entries(o).filter(([k]) => !(self.where === 'body' && k === self.path)).map(([k, v]) => [k, v && typeof v === 'object' ? JSON.stringify(v) : v === null || v === undefined ? '' : String(v)]);
+  } catch { /* 不是 JSON */ }
+  // 有个字段列着参与签名的是哪几个（pointParam=client,mysticTime,product、signHeaders……）；里面多出来的一个名字（key）不是字段，是密钥的名字
+  for (const f of fields) {
+    const only = /^[\w.-]+(?:[,;|][\w.-]+)+$/.test(f.value) && f.where !== 'cookie' && f.value.length <= 600 ? [...new Set(f.value.split(/[,;|]/))] : [], all = [...q, ...b], have = only.filter((n) => all.some((x) => x[0] === n));
+    if (have.length < 2 || have.length < only.length - 1) continue;
+    for (const order of ['given', 'sorted'] as const) for (const join of ['k=v&', 'kv', 'v', 'k=v'] as const) { const h = { k: 'list', from: b.length && q.length ? 'both' : b.length ? 'body' : 'query', order, join, only: have } satisfies AtomHow; add({ label: listLabel(h), text: listText(all, h), kind: 'canon', how: h }); }
+  }
+  const sets: ['query' | 'body' | 'both', [string, string][], boolean][] = [];
+  if (q.length) sets.push(['query', q, false]);
+  if (b.length) sets.push(['body', b, false]);
+  if (q.length && b.length) sets.push(['both', [...q, ...b], false]);
+  if (whole) { sets.push(['body', whole, true]); if (q.length) sets.push(['both', [...q, ...whole], true]); }
+  for (const [from, list, json] of sets) for (const join of ['k=v&', 'kv', 'k=v', 'v'] as const) for (const order of ['sorted', 'nocase', 'values', 'given'] as const) for (const skipEmpty of [false, true]) for (const enc of join === 'k=v&' ? [false, true] : [false]) {
+    const h = { k: 'list', from, order, join, ...(skipEmpty ? { skipEmpty: true as const } : {}), ...(enc ? { enc: true as const } : {}), ...(json ? { json: true as const } : {}) } satisfies AtomHow;
+    add({ label: listLabel(h), text: listText(list, h), kind: 'canon', how: h });
+  }
+  // requestAtoms 不收太长的值；代码里写明了空位是哪个字段的（淘宝的 data 常常上万个字符），按名字还要用
+  for (const f of flat) if (f.value.length > 4096 && f.value.length <= 65_536) add({ label: (WHERE[f.where] ?? '') + f.path, text: f.value, kind: 'field', name: f.path, where: f.where });
+  // Cookie：整个的、用 _ | . 这些分开的每一段（像令牌的名字在前）
+  const token = /tk|token|csrf|xsrf|sess|sid|auth/i, cookies = fields.filter((f) => f.where === 'cookie' && !mine(f) && f.value.length >= 8 && f.value.length <= 1024).sort((x, y) => Number(token.test(y.path)) - Number(token.test(x.path))).slice(0, 24);
+  for (const f of cookies) {
+    add({ label: 'Cookie ' + f.path, text: f.value, kind: 'field', name: f.path, where: 'cookie' });
+    for (const sep of ['_', '|', '%7C', '.', ':', '-', '&']) { const parts = f.value.split(sep); if (parts.length > 1 && parts.length <= 6) parts.forEach((text, i) => { if (text.length >= 8) add({ label: 'Cookie ' + f.path + ' 用 ' + sep + ' 分开的第 ' + (i + 1) + ' 段', text, kind: 'field', name: f.path, where: 'cookie', cut: { sep, i } }); }); }
+  }
+  return out;
+}
+/**
+ * 更早的返回内容里的短字符串：签名用的密钥、令牌常常是别的接口给的（有道翻译的 secretKey、B 站导航接口的 wbi_img）。
+ * bodies：照先后，越晚的越靠前；地址取文件名那一段（B 站的密钥就写在图片地址里）
+ */
+export function earlierValues(bodies: readonly { url: string; body: string }[], self: string): Atom[] {
+  const out: Atom[] = [], seen = new Set([self]);
+  const at = (url: string): string => { try { return new URL(url).pathname; } catch { return url.slice(0, 60); } };
+  for (const { url, body } of [...bodies].reverse()) {
+    if (out.length >= 300) break;
+    const text = body.trim(), m = /^[\w$.]{1,80}\(([\s\S]*)\);?$/.exec(text);
+    let o: unknown;
+    try { o = JSON.parse(m ? m[1] : text); } catch { continue; }
+    let left = 4000;
+    const walk = (v: unknown, path: string, deep: number): void => {
+      if (--left < 0 || deep > 8 || out.length >= 300) return;
+      if (typeof v === 'string') {
+        const s = /^https?:\/\//.test(v) ? /([^/.?#]+)(?:\.\w+)?(?:[?#].*)?$/.exec(v)?.[1] ?? '' : v;
+        if (s.length >= 6 && s.length <= 128 && /^[\x21-\x7e]+$/.test(s) && !seen.has(s) && /\d/.test(s) && /[A-Za-z]/.test(s)) { seen.add(s); out.push({ label: '更早的返回内容 ' + at(url) + ' 里的 ' + path + (s !== v ? '（地址里的文件名）' : ''), text: s, kind: 'salt', from: 'response', more: true }); }
+        return;
+      }
+      if (Array.isArray(v)) { v.slice(0, 20).forEach((x, i) => walk(x, path + '[' + i + ']', deep + 1)); return; }
+      if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, path ? path + '.' + k : k, deep + 1);
+    };
+    walk(o, '', 0);
   }
   return out;
 }
@@ -414,7 +508,9 @@ function orderedSubsets<T>(items: T[], maxLen: number): T[][] {
  * maxMs 是每一遍（常见的、少见的、截取的）各自的时间；totalMs：几遍加起来最多多少毫秒（不给就不限）；
  * clock：代码里取了当前时间时，发请求的时间（毫秒；页面停过的，减去停着的那段再给一个），见 tryClock
  */
-export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[] = [], given: { maxMs?: number; totalMs?: number; shapes?: readonly string[][]; clock?: readonly number[] } = {}): DigestSearch {
+export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[] = [], given: { maxMs?: number; totalMs?: number; shapes?: readonly string[][]; clock?: readonly number[]; signs?: readonly SignShape[]; hot?: readonly string[]; far?: readonly string[]; steady?: boolean; /** 只按代码里读出的拼法、整段的值配密钥、夹心的试：点开字段马上要的那一遍 */ strong?: boolean } = {}): DigestSearch {
+  // 2027-01-02：好几个不同的请求都带着同一个值：多半是编号、令牌，不是由这个请求算的。最像的几种拼法照试，别的少花时间，也不试截取的
+  if (given.steady) given = { ...given, maxMs: Math.min(given.maxMs ?? 1500, 400) };
   const until = given.totalMs === undefined ? Infinity : Date.now() + given.totalMs, opts = { ...given, until };
   const shape = valueShape(value);
   if (!shape.bytes || !shape.enc) return { match: null, kinds: [], tried: 0, ms: 0, timedOut: false };
@@ -423,6 +519,7 @@ export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[
   const whole: TryKind[] = [...digestsOfSize(n).map(kindOf), ...extra.filter((k) => k.size === n)].map((k) => ({ k, sliced: false }));
   if (hexed && n === 8) whole.push({ k: kindOf('MD5'), sliced: true }, ...extra.filter((k) => k.size === 16).map((k) => ({ k, sliced: true })));
   let first = digestPass(value, shape, atoms, whole, opts);
+  if (given.steady || given.strong) return first;
   const rare: TryKind[] = first.match ? [] : rareDigests(n).map((x) => ({ k: kindOf(x), sliced: false }));
   const plus = (b: DigestSearch): DigestSearch => ({ match: b.match, kinds: [...first.kinds, ...b.kinds], tried: first.tried + b.tried, ms: first.ms + b.ms, timedOut: first.timedOut || b.timedOut });
   if (rare.length) first = plus(digestPass(value, shape, atoms, rare, { ...opts, brief: true, maxMs: Math.min(opts.maxMs ?? 1500, RARE_MS) }));
@@ -436,7 +533,7 @@ export function recomputeDigest(value: string, atoms: Atom[], extra: DigestKind[
 }
 interface TryKind { k: DigestKind; sliced: boolean }
 /** 用这几种摘要把各种拼法试一遍 */
-function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryKind[], opts: { maxMs?: number; until: number; shapes?: readonly string[][]; clock?: readonly number[]; brief?: boolean }): DigestSearch {
+function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryKind[], opts: { maxMs?: number; until: number; shapes?: readonly string[][]; clock?: readonly number[]; brief?: boolean; signs?: readonly SignShape[]; hot?: readonly string[]; far?: readonly string[]; strong?: boolean }): DigestSearch {
   let t0 = Date.now();
   const began = t0;
   const maxMs = opts.maxMs ?? 1500;
@@ -488,8 +585,8 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
     }
     return null;
   };
-  const fields = atoms.filter((a) => a.kind !== 'salt');
-  const salts = atoms.filter((a) => a.kind === 'salt').slice(0, 240);
+  const fields = atoms.filter((a) => a.kind !== 'salt' && !a.more), rare = atoms.filter((a) => a.kind !== 'salt' && a.more);
+  const allSalts = atoms.filter((a) => a.kind === 'salt' && !a.more), salts = allSalts.slice(0, 240), told = atoms.filter((a) => a.from === 'response');
   // 2026-12-31：解开编码的值另外取几个，不占原来那 12 个的位置
   const values = (opened: boolean): Atom[] => fields.filter((a) => a.kind === 'field' && !!a.dec === opened && a.text.length <= 256);
   const small = [...values(false).slice(0, 12), ...values(true).slice(0, 4)];
@@ -548,7 +645,7 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
     }
   };
   const tryShapes = (shapes: readonly string[][]): DigestMatch | null => {
-    const deadline = Math.min(Date.now() + 700, opts.until);
+    const deadline = Math.min(Date.now() + (opts.signs?.length ? 300 : 700), opts.until);
     const fill = [[], uniq([...stamped, ...rest], 60), uniq([...stamped, ...main, ...rest], 40), uniq([...stamped, ...main, ...short, ...rest], 14), uniq([...stamped, ...main, ...short], 7), uniq([...stamped, ...main, ...short], 5)];
     let k = 0;
     for (const texts of shapes) for (const parts of filled(texts, fill)) {
@@ -610,8 +707,148 @@ function digestPass(value: string, shape: ValueShape, atoms: Atom[], kinds: TryK
   const macLiterals = function* (from: Atom[]): Generator<(Atom | { sep: string })[]> {
     for (const a of from) for (const s of salts.slice(0, 60)) { yield [s, a]; yield [a, s]; }
   };
+  /**
+   * 2027-01-02：代码里读出了每个空位是什么（core/sign-shapes.ts）：按名字、字面量、「一串参数」「当前时间」去配请求里的值，配得上的几样互相组合；
+   * 说不出是什么的空位、和配上了却不对的那一个，放开拿别的值试（最多两个）。密钥也一样。自己限时
+   */
+  const stampedAll = fields.filter((a) => a.kind === 'field' && /^1\d{9}(?:\d{3})?$/.test(a.text));
+  const litAtom = (text: string): Atom => atoms.find((a) => a.kind === 'salt' && a.text === text) ?? { label: '字面量 ' + JSON.stringify(text), text, kind: 'salt' };
+  const plainKey = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const hot = [...new Set(opts.hot ?? [])].map(litAtom), far = [...new Set(opts.far ?? [])].slice(0, 6000).map((text): Atom => ({ label: '字面量 ' + JSON.stringify(text), text, kind: 'salt' }));
+  const tryNamed = (signs: readonly SignShape[]): DigestMatch | null => {
+    const deadline = Math.min(Date.now() + (opts.brief ? 150 : 1000), opts.until), byKey = new Map<string, Atom[]>();
+    for (const a of [...fields, ...rare]) if (a.kind === 'field' && a.name) for (const k of new Set([plainKey(a.name), plainKey(a.name.split('.').pop()!)])) { const l = byKey.get(k); if (l) l.push(a); else byKey.set(k, [a]); }
+    const lists = [...fields, ...rare].filter((a) => a.kind === 'canon' || a.kind === 'whole'), none: Atom = { label: '空', text: '', kind: 'salt' }, missing: Atom = { label: 'undefined（页面上还没有这个值）', text: 'undefined', kind: 'salt' };
+    const loose = uniq([...stampedAll, ...small, missing, ...hot, ...rare.filter((a) => a.kind === 'field'), ...told.slice(0, 120), ...keyLike(allSalts).slice(0, 120), ...allSalts.slice(0, 160), ...fields.filter((a) => a.kind === 'field' && a.text.length <= 8192), ...wholes, none], 560);
+    const made = new Map<string, Atom[]>();
+    /** 小函数一共只算这么久：脚本里像样的小函数可能有几十个 */
+    let sums = 300;
+    /** 服务器给的值经过脚本里的小函数：单个的；一样长的两个连起来的（同一个返回内容里的） */
+    const derived = (via: NonNullable<SignHole['via']>): Atom[] => {
+      const had = made.get(via.js);
+      if (had) return had;
+      const out: Atom[] = [], from = Date.now(), until = from + Math.min(sums, 200), seen = new Set<string>(), place = (a: Atom): string => a.label.split(' 里的 ')[0];
+      const add = (args: string[], label: string): void => { const text = viaValue(via, args); if (text && !seen.has(text)) { seen.add(text); out.push({ label: label + ' 经过脚本里的 ' + via.name + '(…) 算出来的', text, kind: 'salt', from: 'response', more: true }); } };
+      made.set(via.js, out);
+      if (sums <= 0) return out;
+      const end = (): Atom[] => { sums -= Date.now() - from; return out; };
+      for (const a of told) for (const b of told) {
+        if (Date.now() > until || out.length >= 80) return end();
+        if (a === b || a.text.length !== b.text.length || place(a) !== place(b)) continue;
+        add(via.n === 2 ? [a.text, b.text] : [a.text + b.text], a.label + ' 和 ' + b.label.split(' 里的 ')[1]);
+      }
+      if (via.n === 1) for (const a of told) { if (Date.now() > until || out.length >= 80) break; add([a.text], a.label); }
+      return end();
+    };
+    /** wide：名字只对上一半的、「一串参数」的各种写法也算；先用窄的试一遍，快 */
+    const matched = (h: SignHole, wide: boolean): Atom[] => {
+      const got: Atom[] = [], keys = (h.names ?? []).map(plainKey).filter((k) => k);
+      for (const k of keys) got.push(...(byKey.get(k) ?? []));
+      if (wide && !got.length) for (const k of keys) if (k.length >= 3) for (const [name, l] of byKey) if (name.endsWith(k) || (name.length >= 3 && k.endsWith(name))) got.push(...l);
+      // 令牌常放在 Cookie 里，名字只写 tk
+      if (keys.some((k) => /token|tk$/.test(k))) for (const a of rare) if (a.where === 'cookie' && a.name && /tk|token/i.test(a.name)) got.push(a);
+      // 接口地址、请求体：名字就是这么几种
+      if (keys.some((k) => /^(url|uri|api|href|path|pathname|apiurl|requesturl|apipath)$/.test(k))) got.push(...['路径加查询串', '路径', '完整地址', '查询串原文'].flatMap((l) => fields.filter((a) => a.label === l)));
+      if (keys.some((k) => /^(data|body|payload|postdata|params)$/.test(k))) {
+        got.push(...fields.filter((a) => a.label === '请求体原文'));
+        // 整个正文只有一两个字段的：说的就是它的值
+        const inBody = [...fields, ...rare].filter((a) => a.kind === 'field' && !a.cut && (a.where === 'body' || a.where === 'form'));
+        if (inBody.length <= 2) got.push(...inBody);
+      }
+      if (h.now) got.push(...stampedAll);
+      for (const l of h.lits ?? []) got.push(l ? litAtom(l) : none);
+      if (h.via) got.push(...derived(h.via));
+      if (h.list || ((wide || !got.length) && keys.some((k) => /^(data|body|payload|params?|query|postdata)$/.test(k)))) got.push(...lists);
+      return uniq(got, wide || h.via ? 90 : h.list ? 40 : 8);
+    };
+    let n = 0;
+    const clean = (x: DigestMatch | null): DigestMatch | null => x && { ...x, parts: x.parts.filter((p) => ('sep' in p ? p.sep : p.text)) };
+    const plans = signs.filter((s) => s.holes.length <= 9).map((s) => {
+      const lits = s.texts.map(litOf), of = (wide: boolean) => ({ holes: s.holes.map((h) => matched(h, wide)), keys: s.key ? uniq([...matched(s.key, wide), ...(wide ? [...hot, ...keyLike(allSalts).slice(0, 40)] : hot.slice(0, 12))], 60) : [] });
+      const near = of(false);
+      let far: typeof near | null = null;
+      return { lits, near, far: () => (far ??= of(true)) };
+    });
+    /** free：放开拿 from 里的值试的是哪几个空位；组合比 most 多的不试 */
+    const run = (lits: (Atom | { sep: string })[][], { holes, keys }: { holes: Atom[][]; keys: Atom[] }, free: readonly number[], from: readonly Atom[], most: number): DigestMatch | null => {
+      const pool = holes.map((l, k) => (free.includes(k) ? from : l)), all = pool.reduce((k, l) => k * l.length, 1);
+      if (!all || all * (1 + keys.length) > most) return null;
+      for (let k = 0; k < all; k++) {
+        const parts = [...lits[0]];
+        for (let h = 0, x = k; h < pool.length; h++) { parts.push(pool[h][x % pool[h].length], ...lits[h + 1]); x = Math.floor(x / pool[h].length); }
+        const msg = join(parts);
+        let hit: DigestMatch | null = null;
+        for (const key of keys) if (key.text && !parts.includes(key) && (hit = tryMsg(parts, msg, key))) break;
+        hit ??= tryMsg(parts, msg) ?? (all <= 300 && !keys.length ? tryDouble(parts) : null);
+        if (hit) return hit;
+        if ((++n & 31) === 0 && Date.now() > deadline) return null;
+      }
+      return null;
+    };
+    // 便宜的先做完：每个空位都说得出是什么 → 放开说不出的那一个 → 放开说错了的那一个 → 放宽名字。一个拼法的组合再多也不让别的等
+    type Step = (p: (typeof plans)[number]) => DigestMatch | null;
+    const blanks = (x: { holes: Atom[][] }): number[] => x.holes.flatMap((l, k) => (l.length ? [] : [k])), each = (x: { holes: Atom[][] }): number[] => x.holes.map((_l, k) => k);
+    const one = (p: (typeof plans)[number], x: { holes: Atom[][]; keys: Atom[] }, which: number[], size: number, most: number): DigestMatch | null => { for (const k of which) { const hit = run(p.lits, x, [k], loose.slice(0, size), most); if (hit || Date.now() > deadline) return hit; } return null; };
+    const steps: Step[] = [
+      (p) => (blanks(p.near).length ? null : run(p.lits, p.near, [], [], 3_000)),
+      (p) => (blanks(p.near).length === 1 ? one(p, p.near, blanks(p.near), 560, 12_000) : null),
+      (p) => (blanks(p.near).length ? null : one(p, p.near, each(p.near), 140, 4_000)),
+      // 别的空位都定了，只差一个：脚本里所有像密钥的字面量、更早返回内容里的值都试
+      (p) => { const x = p.near, n = x.holes.length, rest = (k: number): number => x.holes.reduce((a, l, i) => a * (i === k ? 1 : l.length), 1); for (let k = n - 1; k >= 0; k--) { if (!rest(k) || rest(k) > 2 || x.keys.length || (n < 2 && !p.lits.some((l) => l.length))) continue; const hit = run(p.lits, x, [k], [...told, ...far], 14_000); if (hit || Date.now() > deadline) return hit; } return null; },
+      (p) => (blanks(p.near).length === 2 ? run(p.lits, p.near, blanks(p.near), loose.slice(0, 60), 20_000) : null),
+      (p) => (blanks(p.far()).length ? null : run(p.lits, p.far(), [], [], 40_000)),
+      (p) => (blanks(p.near).length ? null : one(p, p.near, each(p.near), 560, 30_000)),
+      (p) => (blanks(p.far()).length < 2 ? one(p, p.far(), blanks(p.far()).length ? blanks(p.far()) : each(p.far()), 300, 60_000) : null),
+    ];
+    for (const step of opts.brief ? steps.slice(0, 3) : steps) for (const p of plans) { const hit = step(p); if (hit) return clean(hit); if (Date.now() > deadline) return null; }
+    return null;
+  };
+  /** 套两层的（财联社 MD5(SHA-1(参数排序拼好))）：消息只有几十种写法，不带盐的、带着写死在调用里的字面量的先试，很快 */
+  const tryTwice = (): DigestMatch | null => {
+    const from = [...fields, ...rare].filter((a) => a.kind !== 'field' && a.text.length <= 8192), deadline = Math.min(Date.now() + 250, opts.until);
+    for (const a of from) { const hit = tryDouble([a]); if (hit) return hit; if (Date.now() > deadline) return null; }
+    for (const a of from.slice(0, 8)) for (const s of hot.slice(0, 40)) { const hit = tryDouble([a, s]) ?? tryDouble([s, a]) ?? tryDouble([a], s); if (hit) return hit; if (Date.now() > deadline) return null; }
+    return null;
+  };
+  /** 整段的值（路径加查询串、请求体……）当消息，密钥是写死的：只有一种拼法，字面量全试一遍 */
+  const tryWhole = (): DigestMatch | null => {
+    const keys = uniq([...hot, ...keyLike(allSalts), ...told], 480), from = uniq([...fields.filter((a) => a.kind === 'whole' && a.text.length <= 8192), ...fields.filter((a) => a.kind === 'canon').slice(0, 10), ...rare.filter((a) => a.kind === 'canon').slice(0, 12)], 28), deadline = Math.min(Date.now() + 500, opts.until);
+    for (const key of keys) { for (const a of from) { const hit = tryMsg([a], B(a), key); if (hit) return hit; } if (Date.now() > deadline) return null; }
+    return null;
+  };
+  /** 夹心的：时间戳 + 随机串 + 时间戳（国家医保局）；盐 + 参数 + 请求体 + 盐（酷狗）；少见的参数写法和盐配对 */
+  const trySandwich = (): DigestMatch | null => {
+    const deadline = Math.min(Date.now() + 500, opts.until), few = uniq([...stampedAll, ...fields.filter((a) => a.where === 'header' && a.text.length <= 64), ...small], 24);
+    for (const a of few) for (const b of few) if (a !== b) for (const sep of ['', '&', '_', '|']) { const hit = tryParts(sep ? [a, { sep }, b, { sep }, a] : [a, b, a]); if (hit) return hit; }
+    const body = fields.find((a) => a.label === '请求体原文'), salt = uniq([...hot, ...keyLike(allSalts), ...told.slice(0, 60), ...small.filter((a) => a.text.length <= 64)], 300), all = [...fields, ...rare].filter((a) => a.kind === 'canon'), listed = all.filter((a) => a.how?.k === 'list' && a.how.only), canon = [...listed, ...all.filter((a) => !listed.includes(a))].slice(0, 48);
+    // 消息只有很少几种写法的：脚本里所有像密钥的字面量都试。写明了参与签名的是哪几个的先试
+    const head = uniq([...listed.slice(0, 2), ...all.filter((a) => a.how?.k === 'list' && a.how.join === 'k=v&' && a.how.order === 'sorted' && !a.how.only && !a.how.enc).slice(0, 4)], 5), wide = Math.min(Date.now() + 400, opts.until);
+    if (far.length || told.length) for (const c of head) for (const s of [...told, ...far]) { const hit = tryParts([c, { sep: '&key=' }, s]) ?? tryParts([c, s]) ?? tryParts([s, c]) ?? (body ? null : tryParts([c, { sep: '&' }, s])); if (hit) return hit; if ((s.text.length & 7) === 0 && Date.now() > wide) break; }
+    // 参数串 + "&secret_key=" + 密钥：名字和密钥是分开传给公共函数的（爱奇艺的 createSign(e, "secret_key", "demo-key", true)）
+    const named = hot.filter((a) => /^[A-Za-z_][\w-]{1,24}$/.test(a.text) && /key|secret|salt|token|sign|pwd|pass/i.test(a.text)).slice(0, 12);
+    for (const c of canon.filter((a) => a.how?.k === 'list' && a.how.join === 'k=v&').slice(0, 12)) for (const k of named) for (const s of hot) { const hit = k === s ? null : tryParts([c, { sep: '&' }, k, { sep: '=' }, s]); if (hit) return hit; }
+    for (const s of salt) {
+      for (const c of canon) {
+        const hit = tryParts([s, c]) ?? tryParts([c, s]) ?? tryParts([s, c, s]) ?? tryParts([c, { sep: '&' }, s]) ?? tryParts([c, { sep: '&key=' }, s]) ?? (body ? tryParts([s, c, body, s]) ?? tryParts([c, body, s]) ?? tryParts([s, c, body]) : null);
+        if (hit) return hit;
+      }
+      if (Date.now() > deadline) return null;
+    }
+    return null;
+  };
   // ① 单个值
   for (const a of fields) { if ((m = tryParts([a]))) return done(m); }
+  if (opts.signs?.length) {
+    const at = Date.now();
+    if ((m = tryNamed(opts.signs))) return done(m);
+    t0 += Date.now() - at;
+  }
+  if (!opts.brief) {
+    const at = Date.now();
+    if ((m = tryTwice() ?? tryWhole() ?? trySandwich())) return done(m);
+    t0 += Date.now() - at;
+  }
+  if (opts.strong) return done(null);
   // 请求里有像时间戳的短值（10、13 位数字）时，按行拼的签名串先试：它限时，后面加盐、两段、HMAC 的组合多，放在后面可能等不到
   if (stamped.length && (m = tryLines())) return done(m);
   if (opts.shapes?.length) {

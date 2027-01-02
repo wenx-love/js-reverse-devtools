@@ -5,7 +5,7 @@ import { type WireField } from '../../../core/semantic-names.js';
 import { type FieldWriter } from '../../../core/field-writers.js';
 import { type CryptoFinding } from '../../../core/crypto-detect.js';
 import type { ValueCall } from '../../../core/value-call.js';
-import { valueShape, canBeDigest, isChanged, digestsOfSize, requestAtoms, variantsFromFindings, variantMatches, jwtKeyAmong, keyLike, type Atom, type DigestKind } from '../../../core/field-verdict.js';
+import { valueShape, canBeDigest, isChanged, digestsOfSize, requestAtoms, variantsFromFindings, variantMatches, jwtKeyAmong, keyLike, rareAtoms, type Atom, type DigestKind } from '../../../core/field-verdict.js';
 import type { CharArithConst, CharArithMatch } from '../../../core/char-arith.js';
 import { detectCustomJsonEnvelope } from '../../../core/custom-envelope.js';
 import { groupAlgorithmDetails } from '../algorithm-card.js';
@@ -13,29 +13,29 @@ import { readsTarget, type HashCallSite } from '../../../core/hash-place.js';
 import { hexOf } from '../../../core/algo-kit.js';
 import { cipherNo, cipherSpecOf } from '../../../core/cipher-pipeline.js';
 import { keyMaterial, type CipherHit, type KeyMaterial } from '../../../core/cipher-search.js';
-import type { DigestResult, NearLiterals } from '../../../core/local-analysis.js';
+import type { DigestResult, LocalJob, NearLiterals } from '../../../core/local-analysis.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 import type { Script } from './types.js';
-import { shortUrl } from './text.js';
+import { hostOf, shortUrl } from './text.js';
 import { session } from './session.js';
 import { bodyBlock } from './body-block.js';
 import { pageLine, scripts } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
 import { fixedGlobalsFor } from './semantic-store.js';
 import { type ParamRow, actionLink, beforeRecLine, paramBox, provEvidence, provHead, provLine, provLink, whyUnsure } from './detail-lines.js';
-import { dropLocalJobs, localTry } from './local-worker.js';
+import { type LocalOwner, dropLocalJobs, localTry } from './local-worker.js';
 import { type LocalDecrypt, codeKey, liveScriptId, siteJobs } from './decrypt-sites.js';
 import { cryptoVectorsFor } from './restored-view.js';
 import { callRec, cryptoCalls, recGone, wasmMemTokens } from './recording-store.js';
 import { tagOrigin } from './source-maps.js';
 import { localDecrypt, pumpSites } from './decrypt-local.js';
 import { wasmDataSaltsFor } from './script-flow.js';
-import { type FieldOrigin, bodyPlainAtoms, bodyRsaNote, charArithLines, cryptoBy, cryptoOf, customEnvelopeLines, digestVectorsOf, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
-import { charArithSamples, recomputeHint, recomputeStep } from './requests.js';
+import { type FieldOrigin, bodyPlainAtoms, bodyRsaNote, charArithLines, cryptoBy, cryptoOf, customEnvelopeLines, digestVectorsOf, knownBeside, lineStartsOfScript, wireFieldsOf } from './field-origin.js';
+import { charArithSamples, recomputeHint, recomputeStep, requests, sameThroughLoad } from './requests.js';
 import { type RecordedVerdict, scriptLabel, stackFrames } from './native-calls.js';
 import { callFrameRow, codePlaceRows, codeRow, codeSpot, placeInView } from './code-links.js';
 import { secretWritten, withParamOrigins } from './value-origin.js';
-import { cookieTwinLines, envelopeScriptsFor, uuidVerdictLines } from './field-origin-lines.js';
+import { cookieTwinLines, earlierBodies, envelopeScriptsFor, uuidVerdictLines } from './field-origin-lines.js';
 import { localHitLines } from './decrypt-lines.js';
 import { goneLines, startCallRecording } from './call-recording.js';
 import { noteRecipe, signKey, signNotes } from './analysis-store.js';
@@ -52,17 +52,34 @@ type SaltSpot = { sc: Script; code: string; at: number; restored: boolean };
  * 这几个脚本里写入位置和摘要调用附近的字面量，和它们跟别的值拼在一起的样子（2026-12-25 zfcg 的 sign：重算摘要时照着填），先试的在前（core/near-order.ts）。
  * dated：那里的代码用到了 Date；null：用户已经点了别的字段
  */
-async function nearLiterals(prepared: Prepared[], value: string, alive: () => boolean): Promise<{ salts: Atom[]; shapes: string[][]; saltAt: Map<string, SaltSpot>; dated: boolean } | null> {
+async function nearLiterals(prepared: Prepared[], value: string, alive: () => boolean, owner: LocalOwner = 'field'): Promise<{ salts: Atom[]; shapes: string[][]; saltAt: Map<string, SaltSpot>; dated: boolean; code: Pick<Extract<LocalJob, { job: 'digest' }>, 'signs' | 'hot' | 'far'> } | null> {
   const list = prepared.slice(0, 8), got: (NearLiterals | null)[] = [], saltAt = new Map<string, SaltSpot>();
-  for (const p of list) { got.push(await nearOf(p)); if (!alive()) return null; }
+  for (const p of list) { got.push(await nearOf(p, false, owner)); if (!alive()) return null; }
   const { salts, shapes } = orderNear(list.map((p, i) => ({ writer: p.writers.length > 0, salts: (got[i]?.salts ?? []).flatMap((x) => (typeof x.text === 'string' && x.text !== value ? [{ text: x.text, from: x.from, at: x.at }] : [])), shapes: got[i]?.shapes ?? [] })), { salts: 400, shapes: 160 });
   const keep = (text: string, at: number | undefined, group: number): void => { const p = list[group]; if (at !== undefined && !saltAt.has(text)) saltAt.set(text, { sc: p.sc, code: p.code, at, restored: p.restored }); };
   for (const { item, group } of salts) keep(item.text, item.at, group);
   for (const { item, group } of shapes) for (const text of item.texts) if (text) keep(text, item.at, group);
-  return { salts: salts.map(({ item }) => ({ label: item.from, text: item.text, kind: 'salt' })), shapes: shapes.map(({ item }) => item.texts), saltAt, dated: got.some((x) => x?.clock) };
+  // 2027-01-02：像在算签名的调用、每个空位是什么（core/sign-shapes.ts）；几个脚本的合在一起，越像的越前
+  const signs = got.flatMap((x) => x?.signs?.shapes ?? []).sort((a, b) => b.score - a.score).slice(0, 80), hot = [...new Set(got.flatMap((x) => x?.signs?.hot ?? []))].slice(0, 120), far = [...new Set(got.flatMap((x) => x?.signs?.far ?? []))].filter((x) => x !== value).slice(0, 6000);
+  const code = { ...(signs.length ? { signs } : {}), ...(hot.length ? { hot } : {}), ...(far.length ? { far } : {}) };
+  return { salts: salts.map(({ item }) => ({ label: item.from, text: item.text, kind: 'salt' })), shapes: shapes.map(({ item }) => item.texts), saltAt, dated: got.some((x) => x?.clock), code };
 }
 /** 代码里取了当前时间的，重算时也拿发请求以前的时间戳试（field-verdict.ts 的 tryClock）：发请求的时间；发请求以前页面停过的，减去停着的那段再给一个 */
 const clockOf = (r: NetworkRequestInfo, used: boolean): { clock?: number[] } => (used && r.time > 0 ? { clock: [r.time, ...(r.held ? [r.time - r.held] : [])] } : {});
+/**
+ * 这次请求里拿来重算的值。2026-12-08 birdreport：正文是加密的、记录到了加密它的调用时，它的明文也算（排在整段的值最前，三段的拼法里用得上）。
+ * 2027-01-02：少见的几种参数写法、Cookie 里的一段也算（rareAtoms）；没记到 Cookie 的请求（跨站的、信息没到的）用同一个主机离得最近的那个请求的
+ */
+function atomsOf(r: NetworkRequestInfo, f: WireField): Atom[] {
+  const fields = wireFieldsOf(r), req = { method: r.method, url: r.url, ...(r.postData !== undefined ? { postData: r.postData } : {}) }, base = requestAtoms(fields, req, f);
+  let near = fields;
+  if (!r.cookies?.length) {
+    const host = hostOf(r.url), x = requests.filter((y) => y.cookies?.length && hostOf(y.url) === host).sort((a, b) => Math.abs(a.time - r.time) - Math.abs(b.time - r.time))[0];
+    if (x) near = [...fields, ...x.cookies!.map((c): WireField => ({ where: 'cookie', path: c.name, field: c.name, value: c.value }))];
+  }
+  return [...bodyPlainAtoms(r, f), ...base, ...rareAtoms(near, req, f, base)];
+}
+
 /**
  * 2026-12-25 用户（zfcg 的 sign 点过，导出件里没有签名函数）：加密方式已经对着记录到的调用定了，面板上不再重算；
  * 导出这一轮要知道输入是怎么由请求拼成的，导出时在这里只重算摘要、记下拼法，不写任何显示
@@ -71,10 +88,10 @@ export async function noteDigest(r: NetworkRequestInfo, f: WireField, prepared: 
   if (!canBeDigest(valueShape(f.value))) return;
   const near = await nearLiterals(prepared, f.value, alive);
   if (!near) return;
-  const { salts, shapes, dated } = near;
-  const atoms = [...bodyPlainAtoms(r, f), ...requestAtoms(wireFieldsOf(r), { method: r.method, url: r.url, ...(r.postData !== undefined ? { postData: r.postData } : {}) }, f)];
+  const { salts, shapes, dated, code } = near;
+  const atoms = atomsOf(r, f);
   const findings = [...cryptoBy.values()].map((c) => c.findings).filter((x) => x.length);
-  const m = (await localTry<DigestResult>({ job: 'digest', value: f.value, atoms: [...atoms, ...salts], findings, maxMs: 3000, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated) }, 'field', '加密方式核对：重算摘要出错'))?.match;
+  const m = (await localTry<DigestResult>({ job: 'digest', value: f.value, atoms: [...atoms, ...salts], findings, maxMs: 3000, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated), ...code, bodies: earlierBodies(r) }, 'field', '加密方式核对：重算摘要出错'))?.match;
   if (!m || !alive()) return;
   if (m.recipe) noteRecipe(r, f, m.recipe);
   if (m.std) await digestPipe(r, f, m.std, m.parts ?? [], prepared, alive);
@@ -171,6 +188,57 @@ async function vmOrigin(prepared: Prepared[], f: WireField, alive: () => boolean
   return out;
 }
 
+type DigestHit = NonNullable<DigestResult['match']>;
+/** 摘要重算对上了：算法、这个值怎么来的、消息和密钥、写死的字在哪。用户已经点了别的字段：null */
+async function digestMatchLines(r: NetworkRequestInfo, f: WireField, m: DigestHit, prepared: Prepared[], saltAt: Map<string, SaltSpot>, alive: () => boolean): Promise<HTMLElement[] | null> {
+  const out: HTMLElement[] = [];
+  if (m.recipe) noteRecipe(r, f, m.recipe);
+  out.push(provHead('ok', '加密方式', (m.hmac ? 'HMAC-' : '') + m.kindName + (m.changes ? '（不是标准的：常量改过，改的地方见下面）' : '（标准的）')));
+  // 2026-12-10 用户（mashangpa 第 4 题）：标准摘要写成管线，公式、输入照管线写（代码里摘要调用的各段优先）；写不成的照原来的写法
+  const dp = m.std ? await digestPipe(r, f, m.std, m.parts ?? [], prepared, alive) : null;
+  if (!alive()) return null;
+  const detailAt = out.length;
+  out.push(provLine(m.changes ? 'info arith-equation' : 'info', '这个值 = ' + (dp?.formula ?? m.text)));
+  // 2026-12-07 用户（截图：AES 的密钥框）：「其它的加密能不能也像AES这样，清楚一点，把加密相关参数的放一个框里包括要加密的消息什么的」。
+  // 实际送进摘要的消息、HMAC 的密钥、WASM 内存里取到的盐放进一个框；各段的值、字面量写在哪照旧写在框下面
+  const memOf = (t: string): string => { const w = wasmMemTokens.get(t); return w ? ' · ' + w.fn + ' 返回时在模块的内存里，脚本里没有' : ''; };
+  const boxRows: ParamRow[] = [];
+  if (m.message !== undefined) boxRows.push({ k: m.inner ? '里层的输入' : '消息', v: m.message, m: m.message.length + ' 个字符' });
+  if (m.key !== undefined) boxRows.push({ k: '密钥', v: m.key, m: m.key.length + ' 个字符' + (m.atoms.find((a) => a.text === m.key) ? ' · ' + m.atoms.find((a) => a.text === m.key)!.label : '') + memOf(m.key) });
+  for (const t of new Set(m.atoms.filter((a) => a.kind === 'salt' && a.text !== m.key && wasmMemTokens.has(a.text)).map((a) => a.text))) boxRows.push({ k: '盐', v: t, m: t.length + ' 个字符' + memOf(t) });
+  if (boxRows.length) out.push(paramBox(boxRows));
+  if (dp) out.push(...dp.inputs);
+  else for (const x of m.values) out.push(provLine('info', '其中 ' + x));
+  // 同一个字面量在前后各用一次（盐 + … + 盐）：写在哪只写一次（管线的输入里已经写了位置的不再写）
+  const placed = new Set<string>(dp?.placed ?? []);
+  for (const a of m.atoms) {
+    const at = a.kind === 'salt' && !placed.has(a.text) && !/^[&?,;|]?[\w.-]*=$/.test(a.text) ? saltAt.get(a.text) : undefined;
+    if (!at) continue;
+    placed.add(a.text);
+    out.push(literalLine(a.label, at));
+  }
+  for (const c of m.changes ?? []) out.push(provLine('warn', '与标准 ' + m.kindName.replace('改过的 ', '') + ' 不同的地方：' + c + '（别的都与标准相同：只换这几个常量就算出了线上的值）'));
+  if (m.changes) groupAlgorithmDetails(out, detailAt, '自定义摘要');
+  if (dp) out.push(...dp.pipe);
+  out.push(provEvidence('依据：用这次请求里的值在本地' + (m.changes ? '按改过的常量' : '按标准实现') + '重算，结果与这个值一个字符不差'));
+  return out;
+}
+/** 点开字段时先试的那一遍算出来的：后面核对到这一步直接用 */
+const quickKept = new Map<string, DigestResult>();
+const quickKey = (r: NetworkRequestInfo, f: WireField): string => [r.requestId, f.where, f.path, f.value].join('|');
+/**
+ * 2027-01-02：真实网站上点开一个签名字段，常常先花十几秒生成还原视图、找写入位置，最后才重算，而重算只要几百毫秒。
+ * 这里一点开就按原文读代码里是怎么拼的、用这次请求里的值试最像的几种；逐字相同才算，所以可以先写出来，写入位置接着找。没算出来：null，照旧往下走
+ */
+export async function quickVerdictLines(r: NetworkRequestInfo, f: WireField, prepared: Prepared[], alive: () => boolean): Promise<HTMLElement[] | null> {
+  const near = await nearLiterals(prepared, f.value, alive, 'ahead');
+  if (!near) return null;
+  const dg = await localTry<DigestResult>({ job: 'digest', value: f.value, atoms: [...atomsOf(r, f), ...near.salts], findings: [], maxMs: 400, ...clockOf(r, near.dated), ...near.code, bodies: earlierBodies(r), strong: true }, 'ahead', '加密方式核对：重算摘要出错');
+  if (!alive() || !dg?.match) return null;
+  if (quickKept.size >= 24) quickKept.delete(quickKept.keys().next().value as string);
+  quickKept.set(quickKey(r, f), dg);
+  return digestMatchLines(r, f, dg.match, prepared, near.saltAt, alive);
+}
 /**
  * 来源没能直接确定的：用请求里的值在本地重算摘要、当密文在本地解；都核对不出来就写「不确定」和查过什么（origin 是 fieldOriginLines 的结果）
  */
@@ -208,8 +276,7 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   progress('正在核对「' + f.path + '」的加密方式：用请求里的值在本地重算…');
   await new Promise<void>((res) => setTimeout(res, 0));
   if (!alive()) return null;
-  // 2026-12-08 birdreport：正文是加密的、记录到了加密它的调用时，它的明文也算这次请求里的值（排在整段的值最前，三段的拼法里用得上）
-  const atoms = [...bodyPlainAtoms(r, f), ...requestAtoms(fields, { method: r.method, url: r.url, ...(r.postData !== undefined ? { postData: r.postData } : {}) }, f)];
+  const atoms = atomsOf(r, f);
   // 值像密文的，第 ⑤ 步多半要找脚本里加密的调用：重算摘要的时候就在另一个 Worker 里先找着（localDecrypt 取用）
   const cipherList = (): Script[] => [...prepared.map((p) => p.sc), ...placeFirst(scripts.filter((sc) => !prepared.some((p) => p.sc === sc) && sc.source.length <= 3_000_000), r)];
   let verifying = true;
@@ -230,7 +297,7 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   // shapes：代码里字面量和别的值怎么拼在一起的；saltAt：字面量写在哪里（按它的文字记：重算在 Worker 里做，回来的是副本，不是这里的对象）
   const near = await nearLiterals(wasmOnly ? [] : prepared, v, alive);
   if (!near) return null;
-  const { salts, shapes, saltAt, dated } = near;
+  const { salts, shapes, saltAt, dated, code } = near;
   for (const p of wasmOnly ? [] : prepared.slice(0, 8)) {
     // 2026-12-14（match/1）：写入位置附近的整数字面量（和只由数字算成的式子）：只交给第 5 步的搜索认「减去 / 加上的数」，不当盐
     const nums = (await nearOf(p))?.nums;
@@ -272,41 +339,14 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   const leading = smp.length >= 2 ? searchLeadFor(f, smp, [...salts.map((x) => x.text), ...numLits], { findings: modified.map((x) => x.f) }, 'ahead') : null;
   // 前面就有了结果、不等它的时候，它出的错没有人接
   leading?.catch(() => undefined);
-  const dg = await localTry<DigestResult>({ job: 'digest', value: v, atoms: [...atoms, ...salts], findings: allFindings, maxMs: 1500, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated) }, 'field', '加密方式核对：重算摘要出错');
+  const dg = quickKept.get(quickKey(r, f)) ?? await localTry<DigestResult>({ job: 'digest', value: v, atoms: [...atoms, ...salts], findings: allFindings, maxMs: code.signs ? 900 : 1500, ...(shapes.length ? { shapes } : {}), ...clockOf(r, dated), ...code, ...(wasmOnly ? {} : { bodies: earlierBodies(r) }), ...(sameThroughLoad(r, f) ? { steady: true } : {}) }, 'field', '加密方式核对：重算摘要出错');
   if (!alive()) return null;
   if (dg && dg.match) {
     verifying = false;
     dropLocalJobs('ahead');
-    const m = dg.match;
-    if (m.recipe) noteRecipe(r, f, m.recipe);
-    out.push(provHead('ok', '加密方式', (m.hmac ? 'HMAC-' : '') + m.kindName + (m.changes ? '（不是标准的：常量改过，改的地方见下面）' : '（标准的）')));
-    // 2026-12-10 用户（mashangpa 第 4 题）：标准摘要写成管线，公式、输入照管线写（代码里摘要调用的各段优先）；写不成的照原来的写法
-    const dp = m.std ? await digestPipe(r, f, m.std, m.parts ?? [], prepared, alive) : null;
-    if (!alive()) return null;
-    const detailAt = out.length;
-    out.push(provLine(m.changes ? 'info arith-equation' : 'info', '这个值 = ' + (dp?.formula ?? m.text)));
-    // 2026-12-07 用户（截图：AES 的密钥框）：「其它的加密能不能也像AES这样，清楚一点，把加密相关参数的放一个框里包括要加密的消息什么的」。
-    // 实际送进摘要的消息、HMAC 的密钥、WASM 内存里取到的盐放进一个框；各段的值、字面量写在哪照旧写在框下面
-    const memOf = (t: string): string => { const w = wasmMemTokens.get(t); return w ? ' · ' + w.fn + ' 返回时在模块的内存里，脚本里没有' : ''; };
-    const boxRows: ParamRow[] = [];
-    if (m.message !== undefined) boxRows.push({ k: m.inner ? '里层的输入' : '消息', v: m.message, m: m.message.length + ' 个字符' });
-    if (m.key !== undefined) boxRows.push({ k: '密钥', v: m.key, m: m.key.length + ' 个字符' + (m.atoms.find((a) => a.text === m.key) ? ' · ' + m.atoms.find((a) => a.text === m.key)!.label : '') + memOf(m.key) });
-    for (const t of new Set(m.atoms.filter((a) => a.kind === 'salt' && a.text !== m.key && wasmMemTokens.has(a.text)).map((a) => a.text))) boxRows.push({ k: '盐', v: t, m: t.length + ' 个字符' + memOf(t) });
-    if (boxRows.length) out.push(paramBox(boxRows));
-    if (dp) out.push(...dp.inputs);
-    else for (const x of m.values) out.push(provLine('info', '其中 ' + x));
-    // 同一个字面量在前后各用一次（盐 + … + 盐）：写在哪只写一次（管线的输入里已经写了位置的不再写）
-    const placed = new Set<string>(dp?.placed ?? []);
-    for (const a of m.atoms) {
-      const at = a.kind === 'salt' && !placed.has(a.text) ? saltAt.get(a.text) : undefined;
-      if (!at) continue;
-      placed.add(a.text);
-      out.push(literalLine(a.label, at));
-    }
-    for (const c of m.changes ?? []) out.push(provLine('warn', '与标准 ' + m.kindName.replace('改过的 ', '') + ' 不同的地方：' + c + '（别的都与标准相同：只换这几个常量就算出了线上的值）'));
-    if (m.changes) groupAlgorithmDetails(out, detailAt, '自定义摘要');
-    if (dp) out.push(...dp.pipe);
-    out.push(provEvidence('依据：用这次请求里的值在本地' + (m.changes ? '按改过的常量' : '按标准实现') + '重算，结果与这个值一个字符不差'));
+    const l = await digestMatchLines(r, f, dg.match, prepared, saltAt, alive);
+    if (!l) return null;
+    out.push(...l);
     return out;
   }
   // 逐字符算术变换（core/char-arith.ts）：标准摘要核对不出来、常见密文也没试之前先看这一种。
@@ -336,7 +376,7 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
   // ⑤ 密文：脚本里加密调用附近的字面量、它闭包里的值当密钥，在本地按标准算法解开
   let cipher: LocalDecrypt | null = null;
   if (shape.bytes && shape.bytes.length >= 8) {
-    cipher = await localDecrypt(v, cipherList(), new Set(), alive, progress, 'encrypt', Date.now() + 5000);
+    cipher = await localDecrypt(v, cipherList(), new Set(), alive, progress, 'encrypt', Date.now() + 5000, knownBeside(r, f));
     verifying = false;
     if (!alive() || !cipher) return null;
     if (cipher.hit) {

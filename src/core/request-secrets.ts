@@ -61,6 +61,45 @@ export function randomWords(v: string): boolean {
 }
 
 /**
+ * 2027-01-02：几个词拼成的名字，后面可以跟编号、日期（translateWebsiteFrameMenu、randomQuestionV2、Douyu_224011102、index_1798823285138、fwsysdic0918）：
+ * 拿 50 多个网站的 786 个请求量过，这些原来都按 Base64、随机串列进「加密字段」。
+ * 按大小写、数字、分隔符拆开，每一截都要是读得出来的词（有元音、连着的辅音是常见的搭配）、常见的两个字母的词、V2 这样的；数字最多两段、不长或者像日期、时间戳。
+ * 随机串拆开平均不到 2 个字母，凑不出来（test/request-secrets-real.test.ts 拿 4 万个随机串量过）
+ */
+export function wordy(v: string): boolean {
+  // 带 / 的：里面有 Base64 没有的字符（undefined/head[1]/script[30]）才当成路径
+  if (/[+=]/.test(v) || (v.includes('/') && /^[A-Za-z0-9/]+$/.test(v)) || (/^[0-9a-f]+$/i.test(v) && /\d/.test(v))) return false;
+  // 全是小写、末尾几个数字（fwsysdic0918）：缩写拼的名字，里面没有元音的段也有；随机串的数字散在中间
+  if (/^[a-z]{6,20}\d{1,4}$/.test(v) && /[aeiouy]/.test(v)) return true;
+  let good = 0, numbers = 0;
+  for (const part of v.split(/[^A-Za-z0-9]+/).filter((x) => x)) {
+    const list = part.match(/[A-Z]{2,}(?![a-z])|[A-Z]?[a-z]+|[A-Z]|\d+/g) ?? [], shout = !/[a-z]/.test(part);
+    for (const [i, w] of list.entries()) {
+      if (/^\d/.test(w)) { if (w.length > 4 && ![8, 9, 10, 13, 14].includes(w.length)) return false; numbers++; continue; }
+      const low = w.toLowerCase(), caps = /^[A-Z]{2,}$/.test(w);
+      if (w.length >= 3 && /[aeiouy]/.test(low) && !/[aeiou]{4,}/.test(low) && spoken(low) && (!caps || shout || w.length === 3)) { good += w.length; continue; }
+      // v2、H5：一个字母后面跟着一两个数字，在这一段的开头或结尾
+      if (SHORT_WORDS.has(low) || (w.length === 1 && /^\d{1,2}$/.test(list[i + 1] ?? '') && (i === 0 || i + 2 === list.length))) continue;
+      return false;
+    }
+  }
+  return good >= 5 && numbers <= 2;
+}
+const SHORT_WORDS = new Set('id by is to of in on up no ui ip os js pc qq wx my me go we do or at an as be it if so us tv db io ad ab ai cn en zh ms pv uv api url css sms sdk app h5 pdf csv xml ssr spm web tmp btn msg src cfg str pwd ctx fn cb ts mgr svr srv http https html xhr rpc gps vip bbs cms crm dns www'.split(' '));
+/** 英文、拼音里挨着的两个辅音。n、g、r 后面什么都可能跟（拼音的两个字之间），不在表里 */
+const PAIRS = new Set(('bb bl br bs bt cc ch ck cl cr cs ct dd dg dj dl dm dn dr ds dt dv dw ff fl fr fs ft hl hm hn hr ht hw kb kl km kn kr ks kt kw lb lc ld lf lg lh lj lk ll lm ln lp lr ls lt lv lw lz '
+  + 'mb mf ml mm mn mp ms mt mv mw pc pd ph pl pm pn pp pr ps pt pw sb sc sd sf sg sh sk sl sm sn sp sq sr ss st sv sw tb tc td tf tg th tl tm tn tp tr ts tt tv tw tz wb wc wd wf wh wk wl wm wn wp wr ws wt xc xh xp xt zb zh zl zz').split(' '));
+const spoken = (w: string): boolean => {
+  for (let i = 0; i + 1 < w.length; i++) if (!/[aeiouyngr]/.test(w[i]) && !/[aeiouy]/.test(w[i + 1]) && !PAIRS.has(w.slice(i, i + 2))) return false;
+  return !/[^aeiouy]{5}/.test(w);
+};
+/** 写成 名字=值&名字=值 的一串：看里面有没有像算出来的值 */
+function pairsShape(v: string, depth: number): string | null | undefined {
+  if (depth > 1 || v.length > 20_000 || !/^[\w.[\]-]{1,64}=[^&]*(?:&[\w.[\]%-]{1,64}=[^&]*)+$/.test(v)) return undefined;
+  for (const x of v.split('&')) { const s = secretShape(x.slice(x.indexOf('=') + 1), depth + 1); if (s) return '参数串（含' + s + '）'; }
+  return null;
+}
+/**
  * 值看起来是页面算出来的（加密、摘要、编码、签名、随机串）时给一个短标签，否则 null
  */
 export function secretShape(value: string, depth = 0): string | null {
@@ -86,6 +125,9 @@ export function secretShape(value: string, depth = 0): string | null {
   const b64Slash = /^\//.test(v) && v.length >= 16 && !/[?.#&]/.test(v) && !v.split('/').some((s) => /^[a-z]{3,}$/.test(s))
     && (/[+=]/.test(v) || (v.length >= 40 && /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v)) || (!/[-_]/.test(v) && randomWords(v))) && !!base64Canonical(v);
   if (/^(https?:|\/\/|\/)/i.test(v) && !b64Slash) return null;
+  if (/^[a-z][a-z\d+.-]{1,30}:\/\//i.test(v)) return null; // 别的协议的地址（leetcode://、sslocal://）
+  const pairs = pairsShape(v, depth);
+  if (pairs !== undefined) return pairs;
   if (/^[{[]/.test(v)) return null; // JSON 文本
   if (UUID.test(v)) return 'UUID';
   // 2026-12-07 gdtv.cn 的 x-itouchtv-device-id（WEB_ 后面接一个 UUID）：原来落到下面按 Base64 的字符集认，标成了 Base64
@@ -94,6 +136,8 @@ export function secretShape(value: string, depth = 0): string | null {
   // JWT 的头部是 JSON，Base64 之后以 eyJ 开头（2026-12-06 易盾的 cb：两段之间碰巧有两个 . 的随机串被标成了 JWT，点开又不是）
   if (/^eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*$/.test(v)) return 'JWT';
   if (/\s/.test(v)) return null; // 带空白的是文字
+  if (wordy(v)) return null; // 几个词拼成的名字
+  if (/^(?:G|GT|GTM|UA|AW|DC)-[A-Z\d]{6,12}(?:-\d+)?$/.test(v)) return null; // 谷歌统计的站点号（G-5DVRDQD429）
   // 2026-12-06 公安部（app.mps.gov.cn 的 searchIndex.jsp?callback=jQuery…）：jQuery 的 JSONP 回调名——"jQuery" + 版本号和 Math.random() 里的数字
   // + "_" + 从 Date.now() 起的计数，jQuery 自己生成的，不是加密
   if (/^jQuery\d{8,}_\d{10,}$/.test(v)) return null;
@@ -212,7 +256,7 @@ export type FieldKind = 'secret' | 'key' | 'device' | 'id' | 'captcha' | 'timest
 export const FIELD_KINDS: { key: 'key' | 'device' | 'id' | 'captcha' | 'timestamp'; label: string; tip: string }[] = [
   { key: 'key', label: '密钥候选', tip: '名字是 key、appKey、accessKey 这类的：可能是签名用的 AppKey，也可能只是标识；签名真正用的密钥看签名字段的「加密方式」' },
   { key: 'device', label: '设备 ID', tip: 'UUID（可以带 WEB_ 这样的前缀），名字是 device、udid 这类的：同一次页面加载里一般不变，不是密文' },
-  { key: 'id', label: '请求 ID', tip: '名字是 requestId、traceId 这类、值是 UUID、十六进制或随机串的：按名字和值的样子归的，一般是每个请求随机生成的编号，不是签名。点开看值和写入位置' },
+  { key: 'id', label: '编号', tip: '请求 ID、会话号、追踪号、UUID 这类：按名字和值的样子归的，一般是随机生成的编号，不是签名。点开看值和写入位置' },
   { key: 'captcha', label: '人机验证票据', tip: '名字里有 captcha 这类词、值看起来是算出来的：按名字归的，一般是人机验证（验证码、工作量证明）得到的票据，单独发，和签名是两回事。点开看值和写入位置' },
   { key: 'timestamp', label: '时间戳', tip: '10 位（秒）、13 位（毫秒）的数字，和发请求的时间相差不到一天' },
 ];
@@ -229,13 +273,17 @@ function strongSecret(v: string): boolean {
   if (/^[0-9a-f]{64,}$/i.test(v) && /[a-f]/i.test(v)) return true;
   return v.length >= 40 && /^[A-Za-z0-9+/_-]+={0,2}$/.test(v) && /[A-Z]/.test(v) && /[a-z]/.test(v) && /\d/.test(v) && !!base64Canonical(v);
 }
-const DEVICE_WORDS = new Set(['device', 'deviceid', 'devid', 'did', 'udid', 'uuid', 'imei', 'visitorid']);
+const DEVICE_WORDS = new Set(['device', 'deviceid', 'devid', 'did', 'udid', 'uuid', 'imei', 'visitorid', 'guid', 'qimei', 'qimei36', 'oaid', 'buvid', 'webid', 'smid', 'shumeiid', 'dfid', 'uin']);
+/** 名字已经说死是设备号的：值是什么写法都算 */
+const DEVICE_NAMED = new Set(['deviceid', 'devid', 'udid', 'imei', 'visitorid', 'guid', 'qimei', 'qimei36', 'oaid', 'buvid', 'webid', 'smid', 'shumeiid', 'dfid', 'uin']);
 /**
  * 2026-12-08 用户（birdreport 的 requestid、x-captcha-ticket，和 sign 一样是 32 位十六进制，都列在「加密字段」里）：
  * 「requestid = UUID / 随机 ID」「x-captcha-ticket = 独立 POW / 验证码票据，不要混进 sign 公式」。
  * 请求 ID：名字的最后一个词（或最后两个词连起来）是这些；人机验证票据：名字里有这些词
  */
-const ID_WORDS = new Set(['requestid', 'reqid', 'traceid', 'spanid', 'msgid', 'messageid', 'transid', 'transactionid', 'correlationid']);
+const ID_WORDS = new Set(['requestid', 'reqid', 'traceid', 'spanid', 'msgid', 'messageid', 'transid', 'transactionid', 'correlationid',
+  // 2027-01-02：会话、日志、页面的编号，和几家监控写在请求头里的追踪号（sentry-trace、uber-trace-id、traceparent）
+  'sessionid', 'session', 'sid', 'logid', 'viewid', 'pageid', 'eventid', 'uniqueid', 'userid', 'seq', 'trace', 'traceparent', 'tracestate', 'baggage']);
 const CAPTCHA_WORDS = new Set(['captcha', 'recaptcha', 'hcaptcha', 'geetest', 'turnstile']);
 /** 去掉了 - 的 UUID（第 4 版：第 13 个字符是 4，第 17 个是 8、9、a、b） */
 const UUID_BARE = /^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/i;
@@ -278,6 +326,8 @@ export function fieldKind(f: WireField, near?: number): { kind: FieldKind; tag: 
       if (UUID.test(v)) return { kind: 'device', tag: 'UUID' };
       if (/^\d{8,32}$/.test(v)) return { kind: 'device', tag: v.length + ' 位数字' };
       if (/^[0-9a-f]{16,64}$/i.test(v)) return { kind: 'device', tag: v.length + ' 位十六进制' };
+      // 名字就叫 device_id、qimei36 的，值是别的写法（0_QmfzCQ6F2KpKc）；uuid、did 也有人拿来放签名，随便一个名字里带 device 的更多，都不算
+      if (nameHas(f, DEVICE_NAMED, true) && /^[A-Za-z0-9_.-]{12,64}$/.test(v) && /\d/.test(v) && secretShape(v)) return { kind: 'device', tag: v.length + ' 个字符' };
     }
     // 请求 ID：名字是 requestId、traceId 这类，值是 UUID、一串十六进制、或不带空白的随机串
     if (nameHas(f, ID_WORDS, true)) {
@@ -286,7 +336,11 @@ export function fieldKind(f: WireField, near?: number): { kind: FieldKind; tag: 
       if (UUID_BARE.test(v)) return { kind: 'id', tag: 'UUID（去掉了 -）' };
       if (/^[0-9a-f]{16,64}$/i.test(v)) return { kind: 'id', tag: v.length + ' 位十六进制' };
       if (/^[A-Za-z0-9_-]{16,64}$/.test(v) && /\d/.test(v) && /[A-Za-z]/.test(v)) return { kind: 'id', tag: v.length + ' 个字符的随机串' };
+      // 7229521bd03f5d8c:7229521bd03f5d8c:0:0、sentry-release=…,sentry-trace_id=…
+      if (/^[\w.,:;=%/-]{16,1024}$/.test(v) && secretShape(v)) return { kind: 'id', tag: '追踪号' };
     }
+    // UUID 是随机生成的编号，不是签名、密文（2026-12-08 用户说的 requestid 就是这样）：名字不在上面那些里的也单独列
+    if (UUID.test(v)) return { kind: 'id', tag: 'UUID' };
   }
   const tag = secretTag(f);
   return tag ? { kind: 'secret', tag } : { kind: 'plain', tag: null };

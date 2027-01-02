@@ -4,7 +4,7 @@
 import { mapRange } from '../../../core/pos-map.js';
 import { requestLabel, matchPauseValues, type WireField } from '../../../core/semantic-names.js';
 import { fieldShapes, recordedAt, type FieldWriter, type StackOffset } from '../../../core/field-writers.js';
-import { valueShape } from '../../../core/field-verdict.js';
+import { canBeDigest, valueShape } from '../../../core/field-verdict.js';
 import { isBinaryString, latin1Bytes, hexDump, binaryFacts } from '../../../core/binary-payload.js';
 import { parseSm2Cipher } from '../../../core/sm2.js';
 import { decodeOnly } from '../../../core/cipher-search.js';
@@ -19,7 +19,7 @@ import { definesGlobal, discoveredScripts, pauseTrail, scripts } from './script-
 import { unlistedScripts } from './decoder-list.js';
 import { pauseSnaps } from './semantic-store.js';
 import { actionLink, beforeRecLine, provEvidence, provHead, provLine, provLink, whyUnsure } from './detail-lines.js';
-import { localTry } from './local-worker.js';
+import { type LocalOwner, localTry } from './local-worker.js';
 import { fieldKey, keepWriters, knownGain, scanField, takeField } from './field-ahead.js';
 import { type Prep, foundWriters, relLabel, writerRows } from './writer-rows.js';
 import { type Behind, vmBehind } from './vm-behind.js';
@@ -32,7 +32,7 @@ import { ensureRestoredView, ensureRestoredViews, prefetchView, viewInFlight } f
 import { callRec, recGone } from './recording-store.js';
 import { localDecrypt } from './decrypt-local.js';
 import { waitAnalyzed } from './script-flow.js';
-import { type FieldOrigin, PROV_EXTRA_MAX, PROV_SCRIPT_MAX, definesWanted, fieldMention, frameScriptOffset, mayWriteField, wireFieldsOf, writersBy } from './field-origin.js';
+import { type FieldOrigin, PROV_EXTRA_MAX, PROV_SCRIPT_MAX, definesWanted, fieldMention, frameScriptOffset, knownBeside, mayWriteField, wireFieldsOf, writersBy } from './field-origin.js';
 import { requests, sameValueText, steadyField, valueChangeLines } from './requests.js';
 import { adoptScript, fetchTinyScripts, listFrameScripts } from './page-scripts.js';
 import { tryDecryptCands } from './function-export.js';
@@ -48,10 +48,11 @@ import { type FoundWriter, type RuleShown, explained, ruleOnlyLines, ruleStepsBy
 import { wasmLeadFor, wasmWriterLines } from './field-wasm.js';
 import { envelopeLines, recordedVerdictLines, sm2VerdictLines, subtleVerdictLines } from './field-verdict-lines.js';
 import { warmVerdict } from './verdict-ahead.js';
-import { encodedLines, fieldVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest, ruleDigestLines, secretLike } from './standard-verdict.js';
+import { encodedLines, fieldVerdictLines, quickVerdictLines, hashPlaceLines, holdsDigest, noteCipher, noteDigest, ruleDigestLines, secretLike } from './standard-verdict.js';
 import { noteLater } from './analysis-store.js';
 import { peersOf } from './message-store.js';
 import { placeFirst } from './targets.js';
+import { reproRow } from './repro-row.js';
 
 // ── WASM 写的字段 ──
 // 2026-12-07 gdtv.cn（用户：X-ITOUCHTV-Ca-Timestamp「写入位置：没找到」，要写成「WASM 导出函数 a 返回的 Map 字段」、加密方式写
@@ -130,6 +131,8 @@ async function byBytecode(r: NetworkRequestInfo, f: WireField, out: HTMLElement)
  * （2026-12-30 网易云：每次打开，网站自己的脚本占住 6 秒多），原来写入位置也跟着等
  */
 const ORIGIN_WAIT_MS = 700;
+/** 点开字段先按原文试一遍算不算得出来，最多等这么久，再去生成还原视图、找写入位置 */
+const QUICK_FIRST_MS = 2000;
 /** known：来源已经查到了；late：先往下做了，后来才查到来源（用它从头写一遍，和一开始就等到时一样） */
 async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement, known: FieldOrigin | null, late: (origin: FieldOrigin) => void): Promise<void> {
   const seq = ++session.provSeq;
@@ -314,7 +317,9 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
   const prepared: Prep[] = [];
   /** 还原视图还没好，先按原文列出的写入位置（draft） */
   let early: HTMLElement[] = [], said = '';
-  const progress = (text: string): void => { said = text; out.replaceChildren(...lines.slice(0, headEnd), ...early, provLine('info', text)); };
+  /** 一点开就先试出来的加密方式（quickVerdictLines）和它的「复现代码」：还在找写入位置时先显示着，核对完换成正式的 */
+  let quick: HTMLElement[] = [], quickRow: HTMLElement[] = [];
+  const progress = (text: string): void => { said = text; out.replaceChildren(...lines.slice(0, headEnd), ...quick, ...early, provLine('info', text), ...quickRow); };
   // 2026-12-06 chng（瑞数）的 kbfJdf1e：第一次点等了 61 秒，41.7 秒在等 2.4 MB 的 chunk-vendors 的还原视图、8.6 秒在等 eval 生成的脚本的，
   // 这两个脚本里没有这个名字，还原视图也变不出来。还没有还原视图的脚本先看要不要等：有运行时证据的（解码值、断点读到的值）等；
   // 没有的在原文上看一遍（Worker 里，core/view-gain.ts）——还原视图的静态变换能让这个字段多出写入位置、或脚本做过控制流平坦化的才等，
@@ -405,26 +410,48 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     return true;
   };
   /** 这份代码里写这个字段的地方（找过的直接给）；解析不了的 null */
-  async function writersIn(sc: Script, restored: boolean, code: string): Promise<FieldWriter[] | null> {
+  async function writersIn(sc: Script, restored: boolean, code: string, owner: LocalOwner = 'field'): Promise<FieldWriter[] | null> {
     const wk = fieldKey(sc, restored, code, f), had = writersBy.get(wk);
     if (had) return had;
-    const got = await localTry<FieldWriter[]>({ job: 'field-writers', code, field: f.field, header: f.where === 'header', cookie: f.where === 'cookie' }, 'field', '字段溯源：分析 ' + scriptLabel(sc) + ' 出错');
+    const got = await localTry<FieldWriter[]>({ job: 'field-writers', code, field: f.field, header: f.where === 'header', cookie: f.where === 'cookie' }, owner, '字段溯源：分析 ' + scriptLabel(sc) + ' 出错');
     if (got) keepWriters(wk, got);
     return got;
   }
   /** 看一个脚本：有还原视图的看还原后的代码，没有的看原文。解析不了的不看，给 null */
-  async function look(sc: Script, scriptId: string, rawStack: StackOffset[], offStack: boolean): Promise<Prep | null> {
+  async function look(sc: Script, scriptId: string, rawStack: StackOffset[], offStack: boolean, owner: LocalOwner = 'field'): Promise<Prep | null> {
     const pm = restoredPosOf.get(sc);
     const restored = typeof sc.recovered === 'string' && !!pm;
     const code = restored ? (sc.recovered as string) : sc.source;
-    const writers = await writersIn(sc, restored, code);
+    const writers = await writersIn(sc, restored, code, owner);
     if (!writers) return null;
     const toView = (o: number): number => (restored ? (mapRange(pm!, 'input-to-gen', o, o + 1, code)?.start ?? -1) : o);
     const all = (list: number[] | undefined): number[] => (list ?? []).map(toView).filter((o) => o >= 0);
     return { sc, scriptId, restored, code, stack: rawStack.map((s) => ({ frame: s.frame, offset: toView(s.offset) })).filter((s) => s.offset >= 0), paused: all(pausedAt.get(sc)), rec: all(recAt.get(sc)), writers, offStack };
   }
-  // 要等还原视图的几个脚本同时生成（各在自己的 Worker 里），下面按原来的顺序一个个取用：结果与一个个生成时相同，只是不用一个等一个
   const firstScripts = [...byScript].slice(0, PROV_SCRIPT_MAX);
+  let concluded = false;
+  const trying = settledEarly || !canBeDigest(valueShape(f.value)) ? null : (async () => {
+    // 先看最像的：写了这个字段、里面有摘要字样的，大的脚本靠后（读一遍要几秒）。看一个试一次，试出来就停
+    const on = firstScripts.map(([sc]) => sc), header = f.where === 'header';
+    const rank = (sc: Script): number => (mayWriteField(sc, f.field, header) ? 2 : 0) + (/md5|sha-?(1|256|512)|hmac|sm3|createHash|digest/i.test(sc.source) ? 3 : 0) + (on.includes(sc) ? 2 : 0) - (sc.source.length > 1_000_000 ? 2 : 0);
+    const todo = placeFirst(scripts.filter((sc) => sc.source.length <= 3_000_000 && fieldMention(sc, f.field, header) !== null), r).map((sc, i) => ({ sc, i, k: rank(sc) })).sort((x, y) => y.k - x.k || x.i - y.i).slice(0, 5), list: Prep[] = [];
+    let got: HTMLElement[] | null = null;
+    for (const { sc } of todo) {
+      const p = await look(sc, '', [], true, 'ahead');
+      if (seq !== session.provSeq || concluded) return;
+      if (!p?.writers.length) continue;
+      list.push(p);
+      got = await quickVerdictLines(r, f, list, () => seq === session.provSeq && !concluded);
+      if (got?.length) break;
+    }
+    if (!got?.length || seq !== session.provSeq || concluded) return;
+    quick = got; quickRow = reproRow(r, f);
+    progress(said || '正在找写「' + f.path + '」的位置…');
+  })();
+  // 还原视图一开始生成就占着内存额度（worker-budget.ts），这一遍要排到它后面，十几秒才轮到：先给它两秒
+  if (trying) await Promise.race([trying.catch((e) => rtLog('warn', '字段溯源：先试一遍时出错：' + String(e?.message ?? e))), new Promise<void>((done) => { setTimeout(done, QUICK_FIRST_MS); })]);
+  if (seq !== session.provSeq) return;
+  // 要等还原视图的几个脚本同时生成（各在自己的 Worker 里），下面按原来的顺序一个个取用：结果与一个个生成时相同，只是不用一个等一个
   if (!(await startViews(firstScripts.map(([sc]) => sc)))) return;
   /**
    * 不在看过的脚本里、原文（或已有的还原后代码）里像是写了这个字段的脚本。
@@ -572,8 +599,10 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
   }
   // 按记录到的调用定下来的：导出这一轮要的拼法还没有，导出时再算
   if (recorded?.settled && !origin.settled) { const hit = recorded.cipher; noteLater(r, f, () => (hit ? noteCipher(r, f, hit, prepared, () => true) : noteDigest(r, f, prepared, () => true))); }
+  concluded = true;
   const verdictPending = settledEarly ? null : provLine('info', '正在核对「' + f.path + '」的加密方式…');
-  if (verdictPending) lines.splice(verdictAt, 0, verdictPending);
+  // 先试出来的接着显示，到正式的写好为止
+  if (verdictPending) { verdictPending.hidden = quick.length > 0; lines.splice(verdictAt, 0, ...quick, verdictPending); }
   // 2026-12-18（match/1）：加密方式已经按规则定了的，真正算摘要的那一处也写在加密方式后面、写入位置上面（见 hashPlaceLines）。值是页面、脚本里写死的不写
   const hashSlot = settledEarly && !origin.settled && !recorded?.located ? document.createElement('div') : null;
   if (hashSlot) { hashSlot.hidden = true; lines.splice(verdictAt, 0, hashSlot); }
@@ -669,6 +698,7 @@ async function provenance(r: NetworkRequestInfo, f: WireField, out: HTMLElement,
     valueBox.classList.add('steady');
     for (const x of verdict) if ((unsure.includes(x) && /不确定/.test(x.textContent ?? '')) || x.dataset.role === 'action' || x.dataset.role === 'before') x.style.display = 'none';
   }
+  for (const x of quick) x.remove();
   verdictPending.replaceWith(...verdict);
   if (unsure.length) undecided = { seq, origin, frames: [...r.frames, ...(recorded?.frames ?? [])], found, vms };
   // 2026-12-14 第 5 步：搜到的管线把那句提醒里的每一个值（同一个请求里的第二个、别的站点同名接口的也算）都逐字算出来了：
@@ -727,7 +757,7 @@ export async function showBodyProvenance(r: NetworkRequestInfo, f: WireField, ou
   if (session.activeScript && !near.includes(session.activeScript)) near.push(session.activeScript);
   const others = placeFirst(scripts.filter((s) => !near.includes(s) && s.source.length <= 3_000_000), r);
   // ④ 本地按标准算法解
-  const local = await localDecrypt(f.value, [...near.slice(0, 6), ...others], new Set(), alive, progress, 'encrypt', Date.now() + 5000);
+  const local = await localDecrypt(f.value, [...near.slice(0, 6), ...others], new Set(), alive, progress, 'encrypt', Date.now() + 5000, knownBeside(r, f));
   if (!alive() || !local) return;
   if (local.hit && !local.hit.ivUnknown) {
     const h = local.hit;

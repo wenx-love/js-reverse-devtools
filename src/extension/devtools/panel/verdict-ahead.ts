@@ -12,7 +12,7 @@ import { shortUrl } from './text.js';
 import { session } from './session.js';
 import { scripts } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
-import { localShared } from './local-worker.js';
+import { type LocalOwner, localShared } from './local-worker.js';
 import { codeKey, siteJobs } from './decrypt-sites.js';
 import { pumpSites } from './decrypt-local.js';
 import { viewInFlight } from './restored-view.js';
@@ -22,11 +22,11 @@ import type { Prep } from './writer-rows.js';
 type Looked = Pick<Prep, 'sc' | 'restored' | 'code' | 'writers'>;
 const nearBy = new Map<string, NearLiterals>();
 /** 这个脚本里写入位置和摘要调用附近的字面量、它们跟别的值拼在一起的样子、附近的整数。分析不了的 null */
-export async function nearOf(p: Looked, early = false): Promise<NearLiterals | null> {
+export async function nearOf(p: Looked, early = false, owner: LocalOwner = 'field'): Promise<NearLiterals | null> {
   const offsets = p.writers.slice(0, 6).map((w) => w.start), key = codeKey(p.sc, p.restored, p.code) + ':' + offsets.join(',');
   const had = nearBy.get(key);
   if (had) return had;
-  const got = await localShared<NearLiterals>('near:' + key, 'field', '加密方式核对：分析 ' + shortUrl(p.sc.url) + ' 出错', early, () => ({ job: 'near-literals', code: p.code, offsets, hashCall: HASH_CALL.source }));
+  const got = await localShared<NearLiterals>('near:' + key, owner, '加密方式核对：分析 ' + shortUrl(p.sc.url) + ' 出错', early, () => ({ job: 'near-literals', code: p.code, offsets, hashCall: HASH_CALL.source }));
   if (got) { if (nearBy.size >= 24) nearBy.delete(nearBy.keys().next().value as string); nearBy.set(key, got); }
   return got;
 }

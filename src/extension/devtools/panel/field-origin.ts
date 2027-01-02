@@ -1,6 +1,7 @@
 /**
  * 请求字段：取出字段、在哪写的、是不是现成的值
  */
+import type { KnownText } from '../../../core/cipher-search.js';
 import { type ClosureFn } from '../manual-panel.js';
 import { lineStartOffsets } from '../../../core/generator.js';
 import { extractWireFields, type WireField } from '../../../core/semantic-names.js';
@@ -67,6 +68,16 @@ function wireFieldsFresh(r: NetworkRequestInfo): WireField[] {
     return [{ ...f, value: v }];
   });
   return [...fields, ...cookies];
+}
+/**
+ * 2027-01-02：同一个请求里别的字段的值、地址里的路径、发请求的时间：短的密文解开以后，明文里有它们才说得准密钥、IV 对不对（core/cipher-search.ts 的 KnownText）
+ */
+export function knownBeside(r: NetworkRequestInfo, f: WireField): KnownText {
+  const values: KnownText['values'] = [], seen = new Set<string>([f.value]);
+  const add = (name: string, value: string): void => { if (value.length >= 3 && value.length <= 512 && values.length < 64 && !seen.has(value)) { seen.add(value); values.push({ name, value }); } };
+  for (const g of wireFieldsOf(r)) if (!(g.where === f.where && g.path === f.path) && g.where !== 'raw-body' && g.where !== 'cookie') add(g.path, g.value);
+  try { add('地址里的路径', new URL(r.url).pathname); } catch { /* 不是地址 */ }
+  return { values, at: r.time };
 }
 /** 请求头里写的 Content-Type（页面没写的是 null） */
 export function contentTypeOf(r: NetworkRequestInfo): string | null {

@@ -254,6 +254,34 @@ export interface CipherHit {
   inflated?: Bytes;
   /** 2026-12-25：AES 用的是脚本里改过的 S 盒（256 个字节）；没有就是标准的 */
   sbox?: Bytes;
+  /** 明文里有同一个请求里看得见的这一样东西（「ts」的值、发请求时的时间戳） */
+  known?: string;
+}
+
+/**
+ * 2027-01-02：同一个请求里看得见的东西（别的字段的值、发请求的时间，毫秒）。
+ * AES-CBC(page + "|" + 时间戳) 只有一个分组的密文，密钥、IV 都写在脚本里，原来也写「不确定」：十几个字节的明文证据不够，碰巧解出几个可见字符的组合太多。
+ * 明文里原样有同一个请求的时间戳就不是碰巧了
+ */
+export interface KnownText { values: { name: string; value: string }[]; at?: number }
+/** 明文里有没有这些；bits：密钥或 IV 不对时碰巧出现的概率是 2^-bits（明文里每个读得通的字节已经算过 1.3 比特）。within：只看开头这么多字节（CBC 的 IV 只管第一个分组） */
+export function knownIn(text: string | null, known: KnownText | undefined, within = Infinity): { bits: number; what: string } | null {
+  if (!text || !known) return null;
+  let best: { bits: number; what: string } | null = null;
+  const room = Math.log2(Math.max(1, Math.min(text.length, within))), offsetOf = (i: number): number => utf8Bytes(text.slice(0, i)).length;
+  const add = (bits: number, what: string): void => { if (bits > 0 && (!best || bits > best.bits)) best = { bits, what }; };
+  for (const v of known.values) {
+    const i = text.indexOf(v.value), n = i < 0 ? 0 : Math.min(utf8Bytes(v.value).length, within - offsetOf(i));
+    if (n >= 3) add(n * (8 - TEXT_BITS) - room - Math.log2(known.values.length), '「' + v.name + '」的值');
+  }
+  if (known.at) for (let i = 0; i + 10 <= text.length && i < 4096; i++) {
+    if (!/\d/.test(text[i])) continue;
+    // 前后两分钟：13 位的有 24 万种写法，10 位的有 240 种；只看得到前几位时（跨到第二个分组）几乎是定死的
+    const ms = /^\d{13}/.test(text.slice(i, i + 13)) && Math.abs(Number(text.slice(i, i + 13)) - known.at) < 120_000 ? 13 : /^\d{10}/.test(text.slice(i, i + 10)) && Math.abs(Number(text.slice(i, i + 10)) * 1000 - known.at) < 120_000 ? 10 : 0;
+    const n = ms ? Math.min(ms, within - offsetOf(i)) : 0;
+    if (n >= 3) add(n * (8 - TEXT_BITS) - Math.log2(1 + (ms === 13 ? 240_000 : 240) / 10 ** (ms - n)) - room, '发请求时的时间戳');
+  }
+  return best;
 }
 
 export interface CipherSearchStats {
@@ -316,7 +344,7 @@ const plainOf = (f: Finished): Pick<CipherHit, 'plain' | 'text' | 'compressed' |
  * 用这些来源去解 value。解出来（通过核对）返回 hit；否则 hit 为 null，stats 说明试过什么。
  * maxMs：要 IV 的流式模式组合多，超时就停（timedOut）
  */
-export function searchCipher(value: string, sources: SecretSource[], opts: { maxMs?: number; /** 只按这个改过的 S 盒试 AES（标准的先试过了） */ sbox?: Bytes } = {}): { hit: CipherHit | null; stats: CipherSearchStats } {
+export function searchCipher(value: string, sources: SecretSource[], opts: { maxMs?: number; /** 只按这个改过的 S 盒试 AES（标准的先试过了） */ sbox?: Bytes; known?: KnownText } = {}): { hit: CipherHit | null; stats: CipherSearchStats } {
   const t0 = Date.now();
   const maxMs = opts.maxMs ?? 4000;
   const box = opts.sbox, algos: CipherName[] = box ? ['AES'] : ALGOS;
@@ -397,6 +425,8 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
   // 试过 tried 种组合，就要求证据比 log2(tried) 多 27 比特（24：碰巧通过的概率小于千万分之一；3：每种组合里还有几种填充、ECB 和 CBC 两种模式）。
   // 不够的不算解出来——宁可写不确定
   const enough = (bits: number): boolean => bits >= 27 + (box ? 3 : 0) + Math.log2(Math.max(1, stats.tried));
+  const seenIn = (f: Finished): { bits: number; what: string } | null => knownIn(f.text, opts.known);
+  const noted = (f: Finished): { known?: string } => { const k = seenIn(f); return k && k.bits >= 20 ? { known: k.what } : {}; };
   // 要 IV 的流式模式和 GCM：密钥乘 IV 的组合多，另给的 IV 只从近的、原样的值里找（派生出来的只当密钥），最多 64 个
   const nearIvs = mats.filter((x) => x.source.near && !x.source.derived).slice(0, 64);
   // 传进来的值原样的字节（CBC 的 IV 不在候选里时，拿它们对明文：见下面的 exact）
@@ -423,7 +453,7 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
             stats.tried++;
             const out = decryptMode(c, mode, data, mode === 'CBC' ? d.iv : null)!;
             const f = finish(out, il, ['PKCS7']);
-            if (f && enough(evidenceBits(f, out.length, il))) return done({ ...base, algo, keyBits: kl * 8, mode, padding: f.padding, key: { bytes: utf8Bytes(p.text!), how: 'UTF-8 文本', source: p }, derived: { key: d.key, iv: d.iv, salt }, iv: null, ...plainOf(f) });
+            if (f && enough(evidenceBits(f, out.length, il) + (seenIn(f)?.bits ?? 0))) return done({ ...base, algo, keyBits: kl * 8, mode, padding: f.padding, key: { bytes: utf8Bytes(p.text!), how: 'UTF-8 文本', source: p }, derived: { key: d.key, iv: d.iv, salt }, iv: null, ...plainOf(f), ...noted(f) });
           }
         }
         if (late()) break;
@@ -443,7 +473,7 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
         const hitBase = { ...base, algo, keyBits: m.bytes.length * 8, key: m };
         if (headLooksPlain(d1, bs, B.length === bs)) {
           const f = finish(decryptMode(c, 'ECB', B, null)!, bs);
-          if (f && enough(evidenceBits(f, B.length, bs))) return done({ ...hitBase, mode: 'ECB', padding: f.padding, iv: null, ...plainOf(f) });
+          if (f && enough(evidenceBits(f, B.length, bs) + (seenIn(f)?.bits ?? 0))) return done({ ...hitBase, mode: 'ECB', padding: f.padding, iv: null, ...plainOf(f), ...noted(f) });
         }
         // 候选的 IV（只在这把密钥看起来对了之后才用得到，用到时再列）
         const ivsOf = (): { iv: Bytes; m: KeyMaterial | null; rule?: CipherHit['ivRule'] }[] => [
@@ -453,12 +483,19 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
         ];
         const xor = (iv: Bytes): Bytes => { const o = new Uint8Array(bs); for (let i = 0; i < bs; i++) o[i] = d1[i] ^ iv[i]; return o; };
         if (B.length === bs) {
-          // 只有一个分组：明文全在这一个分组里，要 PKCS7 加整段是 JSON（或解得开的压缩数据）才算。
+          // 只有一个分组：明文全在这一个分组里，要 PKCS7 加整段是 JSON（或解得开的压缩数据）、或者明文里有同一个请求里看得见的东西（KnownText）才算。
           // 写明的 IV 也一样（它在候选里；对上了 done 会把来历写成那处调用写明的）——这一个分组没有别的地方能核对 IV
-          const one = ivsOf();
+          const one = ivsOf(), byPad: { x: (typeof one)[number]; f: Finished }[] = [];
           for (const x of one) {
             const f = finish(xor(x.iv), bs);
-            if (f && f.padding === 'PKCS7' && (f.compressed || (f.text !== null && isJson(f.text))) && enough(evidenceBits(f, bs, bs) - Math.log2(one.length))) { const rule = x.rule ?? (x.m && sameBytes(x.m.bytes, m.bytes.subarray(0, bs)) ? 'key' as const : undefined); return done({ ...hitBase, mode: 'CBC', padding: f.padding, iv: rule ? null : x.m, ...(rule ? { ivRule: rule } : {}), ...plainOf(f) }); }
+            const k = f && seenIn(f);
+            if (f && (k || (f.padding === 'PKCS7' && (f.compressed || (f.text !== null && isJson(f.text))))) && enough(evidenceBits(f, bs, bs) + (k?.bits ?? 0) - Math.log2(one.length))) { const rule = x.rule ?? (x.m && sameBytes(x.m.bytes, m.bytes.subarray(0, bs)) ? 'key' as const : undefined); return done({ ...hitBase, mode: 'CBC', padding: f.padding, iv: rule ? null : x.m, ...(rule ? { ivRule: rule } : {}), ...plainOf(f), ...noted(f) }); }
+            if (f && f.padding === 'PKCS7' && f.text !== null && enough(evidenceBits(f, bs, bs) - Math.log2(one.length)) && !byPad.some((y) => sameBytes(y.f.plain, f.plain))) byPad.push({ x, f });
+          }
+          // 2027-01-02：明文很短（"4"、"abcdefgh12"），填充就有好几个字节：候选里只有一个 IV 解得出合法的填充、又读得通的，照写，标「可能」
+          if (byPad.length === 1) {
+            const { x, f } = byPad[0], rule = x.rule ?? (x.m && sameBytes(x.m.bytes, m.bytes.subarray(0, bs)) ? 'key' as const : undefined);
+            return done({ ...hitBase, mode: 'CBC', padding: f.padding, iv: rule ? null : x.m, ...(rule ? { ivRule: rule } : { ivLikely: true, ivWhy: '密文只有一个分组，候选里只有用它解出来填充合法、也读得通' }), ...plainOf(f) });
           }
           continue;
         }
@@ -518,13 +555,15 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
           }
           return null;
         })();
-        const fit = fits.find((y) => y.json || y.f.compressed) ?? (fits.length === 1 ? fits[0] : null);
-        const sure = exact ?? (fit && enough(evidenceBits(fit.f, B.length, bs) - Math.min(bs * TEXT_BITS, Math.log2(ivs.length))) ? fit : null);
-        // 严格核对过的（明文对上了传进来的值、整段是 JSON、解压成功）不标 ivLikely
-        const strict = !!sure && (sure === exact || !!fit?.json || !!sure.f.compressed);
+        // 开头的分组里有同一个请求里看得见的东西：就是这个 IV（别的候选碰巧异或出同样的字不可能）
+        const told = fits.find((y) => (knownIn(y.f.text, opts.known, bs)?.bits ?? 0) >= 20 + Math.log2(ivs.length)) ?? null;
+        const fit = fits.find((y) => y.json || y.f.compressed) ?? told ?? (fits.length === 1 ? fits[0] : null);
+        const sure = exact ?? (fit && enough(evidenceBits(fit.f, B.length, bs) + (seenIn(fit.f)?.bits ?? 0) - Math.min(bs * TEXT_BITS, Math.log2(ivs.length))) ? fit : null);
+        // 严格核对过的（明文对上了传进来的值、整段是 JSON、解压成功、开头的分组里有看得见的东西）不标 ivLikely
+        const strict = !!sure && (sure === exact || !!fit?.json || !!sure.f.compressed || sure === told);
         const hitOf = (s: NonNullable<typeof sure>, sureIv: boolean): CipherHit => {
           const rule = s.x.rule ?? (s.x.m && sameBytes(s.x.m.bytes, m.bytes.subarray(0, bs)) ? 'key' as const : undefined);
-          return { ...hitBase, mode: 'CBC', padding: s.f.padding, iv: rule ? null : s.x.m, ...(rule ? { ivRule: rule } : {}), ...(sureIv ? {} : { ivLikely: true }), ...plainOf(s.f) };
+          return { ...hitBase, mode: 'CBC', padding: s.f.padding, iv: rule ? null : s.x.m, ...(rule ? { ivRule: rule } : {}), ...(sureIv ? {} : { ivLikely: true }), ...plainOf(s.f), ...noted(s.f) };
         };
         if (sure && strict) return done(hitOf(sure, true));
         // 2026-12-07 用户报告（离线，只给实现和一段密文，BANDAI-IV-01）：加密调用写明了 {iv: CryptoJS.enc.Utf8.parse(…), mode: CBC, padding: Pkcs7}，
@@ -541,7 +580,7 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
             const f = finish(concatBytes(p1, rest), bs);
             if (f && (f.compressed || (f.text !== null && !brokenJson(f.text)))) ok.push({ x, f });
           }
-          if (ok.length === 1 && dec.own.includes(ok[0].x) && enough(evidenceBits(ok[0].f, B.length, bs) - Math.log2(dec.all.length))) {
+          if (ok.length === 1 && dec.own.includes(ok[0].x) && enough(evidenceBits(ok[0].f, B.length, bs) + (seenIn(ok[0].f)?.bits ?? 0) - Math.log2(dec.all.length))) {
             // 2026-12-08 用户定的 (d)：写在经典脚本顶层的 var / let 上的，照样用，标「可能」并写明原因
             const x = ok[0].x;
             const why = x.source.maybe ?? (dec.maybe ? '用这把密钥的另一处调用 ' + dec.maybe.call.call + ' 写明的 iv ' + dec.maybe.source.maybe : undefined);
@@ -550,7 +589,7 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
         }
         if (sure) return done(hitOf(sure, false));
         const f = finish(rest, bs);
-        if (f && (f.text !== null || f.compressed) && enough(evidenceBits(f, rest.length, bs))) {
+        if (f && (f.text !== null || f.compressed) && enough(evidenceBits(f, rest.length, bs) + (seenIn(f)?.bits ?? 0))) {
           // 第二个分组起自己就是完整的 JSON（或解得开的压缩数据）：密文开头的那个分组是 IV
           const whole = !!f.compressed || isJson(f.text!);
           const h: CipherHit = { ...hitBase, mode: 'CBC', padding: f.padding, iv: null, ...plainOf(f), ...(whole ? { ivRule: 'prefix' as const } : { ivUnknown: true }) };
@@ -605,7 +644,7 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
           const out = decryptMode(c, mode, x.data, x.iv)!;
           // CryptoJS 在这些模式下默认也填充；别的库不填充
           const f = finish(out, bs, x.data.length % bs === 0 ? ['PKCS7', 'None'] : ['None']);
-          if (f && enough(evidenceBits(f, out.length, bs))) return done({ ...base, algo, keyBits: m.bytes.length * 8, mode, padding: f.padding, key: m, iv: x.m, ...(x.rule ? { ivRule: x.rule } : {}), ...plainOf(f) });
+          if (f && enough(evidenceBits(f, out.length, bs) + (seenIn(f)?.bits ?? 0))) return done({ ...base, algo, keyBits: m.bytes.length * 8, mode, padding: f.padding, key: m, iv: x.m, ...(x.rule ? { ivRule: x.rule } : {}), ...plainOf(f), ...noted(f) });
         }
         if (late()) break outer;
       }
@@ -617,7 +656,8 @@ export function searchCipher(value: string, sources: SecretSource[], opts: { max
       stats.tried++;
       if (!textStart(rc4(key, B.subarray(0, Math.min(B.length, 48))))) continue;
       const text = readableText(rc4(key, B));
-      if (text !== null && B.length >= 16 && enough(B.length * TEXT_BITS + (text.trim().length >= 4 && isJson(text) ? 16 : 0))) return done({ ...base, algo: 'RC4', keyBits: key.length * 8, mode: null, padding: null, key: { bytes: key, how: 'UTF-8 文本', source: p }, iv: null, plain: utf8Bytes(text), text });
+      const k = knownIn(text, opts.known);
+      if (text !== null && (B.length >= 16 || k) && enough(B.length * TEXT_BITS + (k?.bits ?? 0) + (text.trim().length >= 4 && isJson(text) ? 16 : 0))) return done({ ...base, algo: 'RC4', keyBits: key.length * 8, mode: null, padding: null, key: { bytes: key, how: 'UTF-8 文本', source: p }, iv: null, plain: utf8Bytes(text), text });
       if (late()) break;
     }
   }
@@ -700,6 +740,7 @@ export function describeHit(h: CipherHit): string[] {
   out.push('依据：用上面的密钥在本地按' + (h.sbox ? '' : '标准 ') + cipherName(h) + ' 解这段密文，'
     + (h.mode === 'GCM' ? '认证标签对得上' : (h.padding && h.padding !== 'None' && h.padding !== 'Zero' ? '填充合法、' : '') + (h.compressed ? '解出来是 ' + h.compressed + ' 压缩数据，解压成功、校验和（' + (h.compressed === 'gzip' ? 'CRC-32' : 'Adler-32') + '）对得上' : '解出来整段是读得通的文本'))
     + '——密钥、模式、填充有一样不对都得不到这个结果'
+    + (h.known ? '；明文里有' + (h.known.startsWith('「') ? '这个请求的' : '') + h.known : '')
     + (h.ivDeclared || h.ivWhy ? '；IV 是调用里写明的那个，开头的分组用它解出来也读得通' : ''));
   return out;
 }

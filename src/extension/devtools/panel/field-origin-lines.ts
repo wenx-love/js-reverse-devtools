@@ -50,6 +50,18 @@ export async function bodyRsaLines(r: NetworkRequestInfo): Promise<HTMLElement[]
 }
 /** 看更早的返回内容时一次取几个 */
 const BODIES_AT_ONCE = 8;
+/** 看过的返回内容（JSON、不太长的）留着：签名的密钥、令牌常常是更早的接口给的，重算签名时拿里面的值试（core/field-verdict.ts 的 earlierValues） */
+const bodiesSeen = new WeakMap<NetworkRequestInfo, string>();
+const BODY_KEEP = 200_000, BODIES_SENT = 3_000_000;
+export function earlierBodies(r: NetworkRequestInfo): { url: string; body: string }[] {
+  const out: { url: string; body: string }[] = [];
+  let size = 0;
+  for (let i = requests.length - 1; i >= 0 && size < BODIES_SENT && out.length < 40; i--) {
+    const x = requests[i], body = x === r || x.time > r.time ? undefined : bodiesSeen.get(x);
+    if (body !== undefined) { out.push({ url: x.url, body }); size += body.length; }
+  }
+  return out.reverse();
+}
 /**
  * 不用找写入位置就能确定的来源，先查（快，点开字段马上有结果）：与别的字段相同（只是事实）；原样写在脚本里、页面的 HTML 里；
  * 原样出现在更早的返回内容里。settled：来源已经确定，lines 里是结论。返回 null：用户已经点了别的字段
@@ -197,6 +209,7 @@ export async function fieldOriginLines(r: NetworkRequestInfo, f: WireField, aliv
         const got = bodies[k];
         if ('error' in got || got.base64Encoded) continue;
         res.looked++;
+        if (!prior && got.body.length <= BODY_KEEP && /^\s*(?:[{[]|[\w$.]{1,80}\()/.test(got.body)) bodiesSeen.set(x, got.body);
         if (inCode(got.body) < 0) continue;
         const label = nameOf(x);
         rememberServerGave(v, label, r);

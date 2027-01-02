@@ -8,7 +8,7 @@ import { isBinaryString, latin1Bytes, bytesArgCode } from '../../../core/binary-
 import { closureProbes, type DecryptSite } from '../../../core/decrypt-sites.js';
 import type { ChainResult } from '../../../core/call-chain.js';
 import type { BigCall } from '../../../core/rsa-check.js';
-import { cipherName, sourcesFromPage, encodingFacts, PAGE_SECRETS_FN, type SecretSource, type CipherHit } from '../../../core/cipher-search.js';
+import { cipherName, sourcesFromPage, encodingFacts, PAGE_SECRETS_FN, type SecretSource, type CipherHit, type KnownText } from '../../../core/cipher-search.js';
 import type { CallValue } from '../../../core/crypto-calls.js';
 import { longText, sameLong, type LongText } from '../../../core/long-text.js';
 import type { KeyUses } from '../../../core/key-uses.js';
@@ -41,7 +41,7 @@ export async function pumpSites(jobs: SiteJob[], kind: 'decrypt' | 'encrypt', ow
     await sitesOf(j, kind, owner);
   }
 }
-export async function localDecrypt(value: string, list: Script[], skip: Set<string>, alive: () => boolean, progress: (text: string) => void, kind: 'decrypt' | 'encrypt' = 'decrypt', deadline = Infinity): Promise<LocalDecrypt | null> {
+export async function localDecrypt(value: string, list: Script[], skip: Set<string>, alive: () => boolean, progress: (text: string) => void, kind: 'decrypt' | 'encrypt' = 'decrypt', deadline = Infinity, known?: KnownText): Promise<LocalDecrypt | null> {
   const word = kind === 'encrypt' ? '加密' : '解密';
   const owner: LocalOwner = kind === 'encrypt' ? 'field' : 'resp';
   const res: LocalDecrypt = { hit: null, site: null, used: [], kind, siteCount: 0, literals: 0, live: 0, keys: 0, tried: 0, notes: [], direct: null };
@@ -77,7 +77,7 @@ export async function localDecrypt(value: string, list: Script[], skip: Set<stri
   res.literals = literals.length;
   const count = (s: CipherResult): void => { res.tried += s.stats.tried; res.keys = Math.max(res.keys, s.stats.keys + s.stats.passphrases); };
   progress('正在用脚本里的 ' + literals.length + ' 个字面量当密钥，在本地按标准算法试…');
-  const first = await localTry<CipherResult>({ job: 'cipher', value, sources: literals, maxMs: left(3000), ...(sboxes.length ? { sboxes } : {}) }, owner, '本地' + word + '核对：试密钥出错');
+  const first = await localTry<CipherResult>({ job: 'cipher', value, sources: literals, maxMs: left(3000), ...(sboxes.length ? { sboxes } : {}), ...(known ? { known } : {}) }, owner, '本地' + word + '核对：试密钥出错');
   if (!alive()) return null;
   if (first) count(first);
   let hit = first ? first.hit : null;
@@ -148,7 +148,7 @@ export async function localDecrypt(value: string, list: Script[], skip: Set<stri
       }
       if (!got) continue;
       progress('正在用' + word + '函数闭包里读到的 ' + live.length + ' 个值当密钥，在本地按标准算法试…');
-      const again = await localTry<CipherResult>({ job: 'cipher', value, sources: [...live, ...literals], maxMs: left(3000), ...(sboxes.length ? { sboxes } : {}) }, owner, '本地' + word + '核对：试密钥出错');
+      const again = await localTry<CipherResult>({ job: 'cipher', value, sources: [...live, ...literals], maxMs: left(3000), ...(sboxes.length ? { sboxes } : {}), ...(known ? { known } : {}) }, owner, '本地' + word + '核对：试密钥出错');
       if (!alive()) return null;
       if (!again) continue;
       count(again);

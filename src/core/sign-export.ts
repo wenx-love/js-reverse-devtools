@@ -13,7 +13,7 @@
 import type { IrNode } from './algorithm-ir.js';
 import { DIGESTS, hexOf, type ConstSwap, type DigestName } from './algo-kit.js';
 import type { CipherHit } from './cipher-search.js';
-import type { Atom, AtomHow, DigestMatch } from './field-verdict.js';
+import { listText, type Atom, type AtomHow, type DigestMatch } from './field-verdict.js';
 import { CIPHER_FN, DIGEST_FN, runtimeFor } from './sign-runtime.js';
 import { decText, openedValue, openValue, styleOf, type DecStyle, type FieldDec } from './field-decode.js';
 
@@ -239,6 +239,26 @@ export const HELPERS: Record<string, { needs?: string[]; code: string }> = {
 }` },
 };
 
+/**
+ * 2027-01-02：field-verdict.ts 的 listText 里后加的几种写法（不分大小写排序、把值排序、URL 编码、只要写明的几个字段），写法和它一样。
+ * obMore 是请求体里连对象、数组一起的列表（写成 JSON）
+ */
+HELPERS.mix = { code: String.raw`function obMix(list, order, join, skip, enc, only) {
+  var l = [], out = [], i, k, up = order === 'nocase', e = enc ? encodeURIComponent : String;
+  if (!only) l = list.slice();
+  else for (i = 0; i < only.length; i++) for (k = 0; k < list.length; k++) if (list[k][0] === only[i]) { l.push(list[k]); break; }
+  if (skip) l = l.filter(function (x) { return x[1] !== ''; });
+  if (up || order === 'sorted') l = l.map(function (x, n) { return [up ? x[0].toUpperCase() : x[0], n, x]; }).sort(function (a, b) { return a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]; }).map(function (x) { return x[2]; });
+  for (i = 0; i < l.length; i++) out.push(join === 'v' ? e(l[i][1]) : e(l[i][0]) + (join === 'kv' ? '' : '=') + e(l[i][1]));
+  if (order === 'values') out.sort();
+  return out.join(join === 'k=v&' ? '&' : '');
+}` };
+HELPERS.more = { code: String.raw`function obMore(o) {
+  var out = [];
+  for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) out.push([k, o[k] === null || o[k] === undefined ? '' : typeof o[k] === 'object' ? JSON.stringify(o[k]) : String(o[k])]);
+  return out;
+}` };
+
 /** 把一种来源写成代码：边写边记下用到了什么 */
 class Writer {
   readonly runtime = new Set<string>();
@@ -249,6 +269,8 @@ class Writer {
   /** 照参数原来的先后拼的 */
   given = false;
   rawBody = false;
+  /** 请求体里的对象、数组也拼进去的 */
+  wholeBody = false;
   clocked = false;
   vars = 0;
   /** fixed：只有这一次打开页面才有的值（Cookie、更早的返回内容给的密钥）可以写死——只给「复现代码」用；给采集器的不行，下次就不对了 */
@@ -388,6 +410,13 @@ class Writer {
       case 'method': return 'method.toUpperCase()';
       case 'now': throw new No('签名里用到的时间戳没有出现在请求里，没法用抓到的请求核对');
       case 'list': {
+        if (h.order === 'nocase' || h.order === 'values' || h.enc || h.json || h.only) {
+          this.helpers.add('mix');
+          if (h.order === 'given' && !h.only) this.given = true;
+          let from = this.both(h.from);
+          if (h.json) { this.wholeBody = true; this.helpers.add('more'); from = h.from === 'body' ? 'full' : 'query.concat(full)'; }
+          return 'obMix(' + from + ', ' + lit(h.order) + ', ' + lit(h.join) + ', ' + !!h.skipEmpty + ', ' + !!h.enc + (h.only ? ', ' + JSON.stringify(h.only) : '') + ')';
+        }
         this.helpers.add('join');
         const [eq, sep] = h.join === 'k=v&' ? ["'='", "'&'"] : h.join === 'k=v' ? ["'='", "''"] : h.join === 'kv' ? ["''", "''"] : ['null', "''"];
         return 'obJoin(' + this.sorted(this.both(h.from), h.order) + ', ' + eq + ', ' + sep + ', ' + !!h.skipEmpty + ')';
@@ -416,6 +445,8 @@ class Writer {
   atom(a: Atom): string {
     if (a.kind === 'salt') {
       if (/内存里的串/.test(a.label)) this.unsure.push('密钥取自 WASM 的内存（' + a.label + '），每次打开页面可能不同');
+      if (a.from === 'response' && !this.fixed) throw new No('密钥不在脚本里，是更早的返回内容给的（' + a.label + '）');
+      if (a.from === 'response') this.unsure.push('其中 ' + lit(a.text.length > 60 ? a.text.slice(0, 60) + '…' : a.text) + ' 是' + a.label + '，这里写成固定的值，服务器换了要跟着换');
       return lit(a.text);
     }
     if (a.kind === 'field' && a.name && a.where) {
@@ -492,7 +523,6 @@ function plainFits(parts: readonly PlainPart[], s: Seen, self: { at: SignAt; pat
   return rest === '';
 }
 
-const cmp = (a: Pair, b: Pair): number => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 /** 一种整段的写法在这个请求里是什么 */
 function textOfHow(h: AtomHow, s: Seen, self: { at: SignAt; path: string }): string | null {
   const mine = (at: SignAt): ((x: Pair) => boolean) => (x) => !(self.at === at && x[0] === self.path) && !NESTED.test(x[0]);
@@ -506,10 +536,8 @@ function textOfHow(h: AtomHow, s: Seen, self: { at: SignAt; path: string }): str
     case 'url': return s.base + (search ? '?' + search : '');
     case 'body': return !s.again ? null : self.at !== 'body' ? s.r.body : s.kind === 'json' ? JSON.stringify(Object.fromEntries(Object.entries(s.json!).filter(([k]) => k !== self.path))) : encForm(s.body.filter((x) => x[0] !== self.path));
     case 'list': {
-      let l = [...(h.from === 'body' ? [] : s.query.filter(mine('query'))), ...(h.from === 'query' ? [] : s.body.filter(mine('body')))];
-      if (h.skipEmpty) l = l.filter((x) => x[1] !== '');
-      if (h.order === 'sorted') l = l.sort(cmp);
-      return l.map(([k, v]) => (h.join === 'v' ? v : k + (h.join === 'kv' ? '' : '=') + v)).join(h.join === 'k=v&' ? '&' : '');
+      const body: Pair[] = h.json && s.json ? Object.entries(s.json).map(([k, v]) => [k, v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v)]) : s.body;
+      return listText([...(h.from === 'body' ? [] : s.query.filter(mine('query'))), ...(h.from === 'query' ? [] : body.filter(mine('body')))], h);
     }
   }
 }
@@ -522,7 +550,7 @@ const HOWS: AtomHow[] = [
  * 字段换成写死的值排在最后
  */
 function sameAtoms(a: Atom, s: Seen, self: { at: SignAt; path: string }): Atom[] {
-  const key = (x: Atom): string => (x.how ? JSON.stringify([x.how.k, 'from' in x.how ? [x.how.from, x.how.order, x.how.join, !!x.how.skipEmpty] : 0]) : x.kind + ' ' + (x.name ?? '') + ' ' + (x.where === 'form' ? 'body' : x.where ?? '') + ' ' + (x.dec ?? ''));
+  const key = (x: Atom): string => (x.how ? JSON.stringify([x.how.k, 'from' in x.how ? [x.how.from, x.how.order, x.how.join, !!x.how.skipEmpty, !!x.how.enc, !!x.how.json, x.how.only ?? 0] : 0]) : x.kind + ' ' + (x.name ?? '') + ' ' + (x.where === 'form' ? 'body' : x.where ?? '') + ' ' + (x.dec ?? ''));
   const out = [a], seen = new Set([key(a)]);
   const add = (x: Atom): void => { if (out.length < 10 && !seen.has(key(x))) { seen.add(key(x)); out.push(x); } };
   if (a.kind === 'field' && a.where === 'cookie') return out;
@@ -674,6 +702,7 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
   if (w.lists.has('body')) {
     w.helpers.add('list');
     L.push('var body = obList(' + from + ', ' + multi + ', ' + (multi && w.dots) + ');', ...puts('body', 'body', false));
+    if (w.wholeBody) L.push('var full = obMore(' + from + ');', ...puts('body', 'full', false));
     if (w.rawBody && first.kind === 'json') L.push('var whole = obRaw(' + from + ');', ...puts('body', 'whole', true));
   }
   const out = (u: { at: SignAt; path: string }, c: string): string => (typeof typed(u, first, '0') === 'number' ? 'Number(' + c + ')' : c);

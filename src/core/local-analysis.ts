@@ -12,16 +12,17 @@ import { parseCode } from './parser.js';
 import { digestCalls, type DigestCall } from './digest-inputs.js';
 import { digestStdOf, type DigestStd } from './digest-pipeline.js';
 import { stringShapes, type StringShape } from './string-shapes.js';
+import { signShapes, type SignCode, type SignShape } from './sign-shapes.js';
 import { detectCharArith, type CharArithConst, type CharArithMatch, type CharArithSample } from './char-arith.js';
 import { decryptSites, withText, nearRanges, secretLiterals, numberLiterals, declaredSources, fnRangeAt, callOffsets, moduleRanges, type DecryptSite } from './decrypt-sites.js';
 import { callerChain, moduleAt, type ChainImport, type ChainResult } from './call-chain.js';
 import { hashCallSites } from './hash-place.js';
 import { modPowEntries, matchModPow, decryptByModPow, modulusSpot, type BigCall, type RsaVerdict, type RsaCallDecrypt } from './rsa-check.js';
 import { digestRecipe, type DigestRecipe } from './sign-export.js';
-import { searchCipher, decodeOnly, type SecretSource, type CipherHit, type CipherSearchStats } from './cipher-search.js';
+import { searchCipher, decodeOnly, type SecretSource, type CipherHit, type CipherSearchStats, type KnownText } from './cipher-search.js';
 import { hexBytes } from './algo-kit.js';
 import { aesBoxes, detectCryptoConstants, hashCandidates, type CryptoFinding } from './crypto-detect.js';
-import { recomputeDigest, variantsFromFindings, formulaText, formulaValues, formulaInput, type Atom, type DigestKind } from './field-verdict.js';
+import { earlierValues, recomputeDigest, variantsFromFindings, formulaText, formulaValues, formulaInput, type Atom, type DigestKind } from './field-verdict.js';
 import { decryptCandidates, outsideRefsFor, type DecryptCandidate, type OutsideRef } from './response-decode.js';
 import { exportStatic, type ExportStatic } from './export-static.js';
 import { planFunctionExport, type ExportPlan, type ExportReject, type ExportValues } from './function-export.js';
@@ -70,7 +71,7 @@ export type LocalJob =
   /** 这些位置各自在哪个打包模块里 */
   | { job: 'module-at'; code: string; offsets: number[] }
   /** 用这些来源当密钥在本地解 value */
-  | { job: 'cipher'; value: string; sources: SecretSource[]; maxMs: number; /** 标准的解不开时再按这些改过的 S 盒试 AES */ sboxes?: string[] }
+  | { job: 'cipher'; value: string; sources: SecretSource[]; maxMs: number; /** 标准的解不开时再按这些改过的 S 盒试 AES */ sboxes?: string[]; /** 同一个请求里看得见的东西 */ known?: KnownText }
   /** 脚本里摘要算法的常量（标准的、改过的），和名字像标准摘要的函数 */
   | { job: 'crypto'; code: string }
   /** 这些位置和名字像摘要、签名的调用所在的模块里的字面量（可能是盐、密钥） */
@@ -86,7 +87,7 @@ export type LocalJob =
   /** 2026-12-10 写这个字段的函数里调用的摘要函数：实参的各段、各段作为哪个字段发出去（core/digest-inputs.ts） */
   | { job: 'digest-inputs'; code: string; offsets: number[]; hashCall: string }
   /** 用这些值重算摘要；findings 是各脚本里认出的常量，改过的会换进标准实现一并试 */
-  | { job: 'digest'; value: string; atoms: Atom[]; findings: CryptoFinding[][]; maxMs: number; shapes?: string[][]; clock?: number[] }
+  | { job: 'digest'; value: string; atoms: Atom[]; findings: CryptoFinding[][]; maxMs: number; shapes?: string[][]; clock?: number[]; signs?: SignShape[]; hot?: string[]; far?: string[]; /** 更早的返回内容：里面的短字符串也当密钥、令牌试 */ bodies?: { url: string; body: string }[]; /** 好几个不同的请求都带着同一个值 */ steady?: boolean; /** 只做最像的那几步（很快） */ strong?: boolean }
   /** 名字像解密、或里面调用了解密函数的函数（在页面里只读调用的候选） */
   | { job: 'decrypt-cands'; code: string }
   /** 这些函数从外面怎么取到（声明的名字、赋值左边的写法、对象.键），和各自里面嵌套的函数 */
@@ -193,7 +194,8 @@ export interface SitesResult { sites: DecryptSite[]; literals: SecretSource[]; s
 export interface CipherResult { hit: CipherHit | null; stats: CipherSearchStats }
 /** near-literals 的结果：salts、shapes、num-literals 三个活各自的 */
 /** clock：这些地方的代码里用到了 Date */
-export interface NearLiterals { salts: SecretSource[]; shapes: StringShape[]; nums: string[]; clock: boolean }
+/** signs（2027-01-02）：像在算签名的调用、每个空位是什么（core/sign-shapes.ts） */
+export interface NearLiterals { salts: SecretSource[]; shapes: StringShape[]; nums: string[]; clock: boolean; signs?: SignCode }
 export interface CryptoResult {
   findings: CryptoFinding[];
   /** 名字像标准摘要的函数（只收有函数体的）：用固定输入核对用 */
@@ -393,12 +395,12 @@ function runJob(j: LocalJob): LocalResult {
       return j.ranges.map((r) => fnRangeAt(ast as any, r.start, r.end));
     }
     case 'cipher': {
-      const std = searchCipher(j.value, j.sources, { maxMs: j.maxMs });
+      const std = searchCipher(j.value, j.sources, { maxMs: j.maxMs, known: j.known });
       if (std.hit) return std;
       // 几张表合起来最多多用一秒：解不开时不让人多等
       const boxes = j.sboxes ?? [], until = Date.now() + Math.min(j.maxMs, 1000);
       for (const [i, h] of boxes.entries()) {
-        const r = searchCipher(j.value, j.sources, { maxMs: Math.max(50, (until - Date.now()) / (boxes.length - i)), sbox: hexBytes(h)! });
+        const r = searchCipher(j.value, j.sources, { maxMs: Math.max(50, (until - Date.now()) / (boxes.length - i)), sbox: hexBytes(h)!, known: j.known });
         std.stats.tried += r.stats.tried;
         std.stats.timedOut ||= r.stats.timedOut;
         if (r.hit) return { hit: r.hit, stats: { ...r.stats, tried: std.stats.tried } };
@@ -433,11 +435,13 @@ function runJob(j: LocalJob): LocalResult {
     case 'near-literals': {
       const ask = { code: j.code, offsets: j.offsets, hashCall: j.hashCall };
       return { salts: runJob({ job: 'salts', ...ask }) as SecretSource[], shapes: runJob({ job: 'shapes', ...ask }) as StringShape[], nums: runJob({ job: 'num-literals', ...ask }) as string[],
+        // 出了错只是少这一样，别的照给
+        ...((): { signs?: SignCode } => { try { return { signs: signShapes(astOf(j.code) as any, j.code, j.offsets, nearOf(astOf(j.code), j.offsets, j.hashCall).ranges) }; } catch { return {}; } })(),
         clock: nearOf(astOf(j.code), j.offsets, j.hashCall).ranges.some((r) => /\bDate\b/.test(j.code.slice(r.start, r.end))) };
     }
     case 'char-arith': return detectCharArith(j.samples, j.consts);
     case 'digest': {
-      const r = recomputeDigest(j.value, j.atoms, variantsOf(j.findings), { maxMs: j.maxMs, ...(j.shapes ? { shapes: j.shapes } : {}), ...(j.clock ? { clock: j.clock } : {}) });
+      const r = recomputeDigest(j.value, j.bodies?.length ? [...j.atoms, ...earlierValues(j.bodies, j.value)] : j.atoms, variantsOf(j.findings), { maxMs: j.maxMs, ...(j.shapes ? { shapes: j.shapes } : {}), ...(j.clock ? { clock: j.clock } : {}), ...(j.signs ? { signs: j.signs } : {}), ...(j.hot ? { hot: j.hot } : {}), ...(j.far ? { far: j.far } : {}), ...(j.steady ? { steady: true } : {}), ...(j.strong ? { strong: true } : {}) });
       const m = r.match;
       return {
         match: m ? {
