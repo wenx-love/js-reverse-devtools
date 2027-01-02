@@ -16,7 +16,7 @@ import { discoverDecoders, type CandidateDecoder } from './decoder-discovery.js'
 import { computeCapturePlan, type CdpPosition } from './capture-plan.js';
 import { getScriptAst, groupKey, validateCaptures, type ValidationScript } from './capture-validation.js';
 import { buildManualCapture, collectDecoderCallSites, planManualCapture, MANUAL_SEQ_BASE, type ManualPlan } from './manual-capture-convert.js';
-import { buildSandboxCheck, planSandboxProgram, type SandboxProgram } from './sandbox-decode.js';
+import { buildSandboxCheck, planSandboxProgram, sharedState, type SandboxProgram } from './sandbox-decode.js';
 import { dryRunReplacements } from './replacement-dryrun.js';
 import { buildRestoredView, type RestoredView } from './restored-view.js';
 import { unpackScript, type UnpackSite } from './unpack.js';
@@ -61,6 +61,8 @@ export interface OfflineResult {
   decoders: OfflineDecoder[];
   calls: number;
   replaced: number;
+  /** 换成了值的调用：在原文里的开头 → 值。先解了包的没有（位置是解开以后那份代码里的）。给 decompileVms 的 strings */
+  strings: [number, string | number][];
 }
 
 const SCRIPT_ID = 'offline';
@@ -83,20 +85,22 @@ class Reasons {
 
 interface Work { cand: CandidateDecoder; entry: CdpPosition; sites: { call: CdpPosition; start: number }[] }
 
-/** 每个候选解码函数的入口和业务调用。一个调用只归先列出的那个候选 */
+/**
+ * 每个候选解码函数的入口和全部调用。把握大的（high）排在前面，同样把握的照原文的先后。
+ * 2027-01-02：高强度混淆在每个函数里都放几个包装函数（function w(a, b, c) { return 解码函数(c - 0x1f, a); }），它们也被当成候选（medium），
+ * 写在真正的解码函数前面的先把调用拿走，又切不出来（它引用的解码函数不在同一个函数体里），两份样本只还原了 24%、17%。面板默认只看 high 的，全部还原
+ */
 function listWork(script: ValidationScript, cands: CandidateDecoder[]): Work[] {
   const ast = getScriptAst(script).ast ?? undefined;
-  const seen = new Set<number>();
   const out: Work[] = [];
-  for (const cand of cands) {
+  for (const cand of [...cands.filter((c) => c.confidence === 'high'), ...cands.filter((c) => c.confidence !== 'high')]) {
     let entry: CdpPosition | undefined;
     try {
       const plan = computeCapturePlan(script.source, cand.location.start, ast);
       if (plan.supported && plan.entry) entry = plan.entry;
     } catch { /* 这种写法的函数算不出入口：不当解码函数 */ }
     if (!entry) continue;
-    const sites = collectDecoderCallSites(script, entry).filter((s) => !seen.has(s.start));
-    for (const s of sites) seen.add(s.start);
+    const sites = collectDecoderCallSites(script, entry);
     out.push({ cand, entry, sites: sites.map((s) => ({ call: s.call, start: s.start })) });
   }
   return out;
@@ -119,19 +123,27 @@ export async function recoverOffline(original: string, opts: OfflineOptions = {}
   /** 沙箱里算出来的调用归哪个解码函数 */
   const captured = new Map<OfflineDecoder, DecoderCapture[]>();
   const at = (p: CdpPosition): string => p.lineNumber + ':' + p.columnNumber;
+  /** 沙箱算出来的：调用的位置 → 在 source 里的开头、值 */
+  const values = new Map<string, [number, string | number]>();
+  /** 有着落的调用（开头）：算出了值的、解码代码本身里的。后面的候选不再看 */
+  const settled = new Set<number>();
+  /** 切出来用过的转数组的语句：里面的调用（经它自己的包装函数）不是业务调用，别的候选也不看 */
+  const setup: { start: number; end: number }[] = [];
+  /** 没换成的调用：归第一个试它的候选，原因也用它给的。后面的候选换成了就去掉 */
+  const open = new Map<number, { by: OfflineDecoder; why: string }>();
 
   for (const w of listWork(script, cands)) {
-    const reasons = new Reasons();
+    const sites = w.sites.filter((s) => !settled.has(s.start) && !setup.some((r) => s.start >= r.start && s.start < r.end));
+    if (!sites.length) continue;
     const info: OfflineDecoder = { name: w.cand.name as string, start: w.cand.location.start, confidence: w.cand.confidence, calls: 0, replaced: 0, reasons: [] };
-    if (!w.sites.length) continue;
-    decoders.push(info);
+    const first = sites.some((s) => !open.has(s.start));
+    const fail = (list: { start: number }[], why: string): void => { for (const s of list) if (!open.has(s.start)) open.set(s.start, { by: info, why }); };
     const mine: DecoderCapture[] = [];
-    captured.set(info, mine);
     const plans: { plan: ManualPlan; start: number }[] = [];
-    for (const s of w.sites) {
+    for (const s of sites) {
       const plan = planManualCapture(script, w.entry, info.name, s.call);
       if (plan.ok) plans.push({ plan, start: s.start });
-      else { info.calls++; reasons.add(plan.message); }
+      else fail([s], plan.message);
     }
     // 直接调用和经包装函数的调用，根名字可能不同（自替换的解码函数、同名的内层函数）：各切各的
     const byRoot = new Map<string, typeof plans>();
@@ -142,40 +154,56 @@ export async function recoverOffline(original: string, opts: OfflineOptions = {}
     }
     for (const [root, list] of byRoot) {
       const prog = planSandboxProgram(source, root, info.start);
-      if (!prog.ok) { info.calls += list.length; reasons.add(prog.message, list.length); continue; }
+      if (!prog.ok) { fail(list, prog.message); continue; }
+      if (prog.missedRotation !== undefined) { fail(list, '字符串数组要先转到位，转它的语句（第 ' + prog.missedRotation + ' 行）没有切进来，算出来的不对'); continue; }
       // 切出来的要真的是这个函数：同名的函数不止一个时，名字对得上不算数（面板在页面里核对函数文本，这里只能看位置）
-      if (!prog.statements.some((s) => info.start >= s.start && info.start < s.end)) { info.calls += list.length; reasons.add('名字 ' + root + ' 在切出的代码里是另一个函数', list.length); continue; }
+      if (!prog.statements.some((s) => info.start >= s.start && info.start < s.end)) { fail(list, '名字 ' + root + ' 在切出的代码里是另一个函数'); continue; }
+      const state = w.cand.confidence === 'high' ? null : sharedState(source, prog);
+      if (state !== null) { fail(list, '它和别处的代码共用会变的变量 ' + state + '，不能换成值'); continue; }
+      setup.push(...prog.statements.filter((s) => s.kind === 'ExpressionStatement' || s.kind === 'SequenceExpressionItem'));
       // 解码代码本身里的调用（旋转数组时每一圈算出的都不同）不换，也不算业务调用
-      const business = list.filter((p) => !prog.statements.some((s) => p.start >= s.start && p.start < s.end));
-      info.calls += business.length;
+      const business: typeof list = [];
+      for (const p of list) {
+        if (prog.statements.some((s) => p.start >= s.start && p.start < s.end)) { settled.add(p.start); open.delete(p.start); } else business.push(p);
+      }
       const usable = business.filter((p) => {
         // 顶层的 var / let 别名别的脚本能改写；这里只有这一份文件，没有别的脚本。内容读不出来的 eval 就在这份文件里，不能当它不存在
         if (!p.plan.runtimeIdentity || p.plan.runtimeIdentity.kind !== 'eval' || opts.trustEval) return true;
-        reasons.add(p.plan.runtimeIdentity.reason + '，没有页面可以核对');
+        fail([p], p.plan.runtimeIdentity.reason + '，没有页面可以核对');
         return false;
       });
       if (!usable.length) continue;
-      if (!opts.sandboxEval) { reasons.add('没有沙箱，算不了', usable.length); continue; }
+      if (!opts.sandboxEval) { fail(usable, '没有沙箱，算不了'); continue; }
       const flat = oneLine(prog);
       if (flat) info.note = '文件是格式化过的，而解码函数会检查自己有没有被格式化：按压成一行的写法算';
       const got = await runCheck(flat ?? prog, usable.map((p) => p.plan.expression), opts.sandboxEval);
-      if (typeof got === 'string') { reasons.add(got, usable.length); continue; }
-      if (got.orderDependent > 0) { reasons.add('同样的调用按不同顺序算出的值不同（' + got.orderDependent + ' 个），解码函数有内部状态', usable.length); continue; }
-      if (!got.values.some((v) => typeof v === 'string')) { reasons.add('沙箱里一个字符串也没算出来', usable.length); continue; }
+      if (typeof got === 'string') { fail(usable, got); continue; }
+      if (got.orderDependent > 0) { fail(usable, '同样的调用按不同顺序算出的值不同（' + got.orderDependent + ' 个），解码函数有内部状态'); continue; }
+      if (!got.values.some((v) => typeof v === 'string')) { fail(usable, '沙箱里一个字符串也没算出来'); continue; }
       usable.forEach((p, i) => {
         const v = got.values[i];
-        if (typeof v !== 'string' && typeof v !== 'number') { reasons.add('沙箱里算不出这个调用的值'); return; }
+        if (typeof v !== 'string' && typeof v !== 'number') { fail([p], '沙箱里算不出这个调用的值'); return; }
         const text = p.plan.bindingFingerprint;
         const built = buildManualCapture(p.plan, { success: true, result: { type: 'string', value: text } }, { success: true, result: { type: typeof v, value: v } as RuntimeValue },
           { scriptUrl: '', seq: MANUAL_SEQ_BASE + captures.length + 1, timestamp: 0 }, p.plan.runtimeIdentity ? null : undefined);
-        if (!built.ok) { reasons.add(built.message); return; }
+        if (!built.ok) { fail([p], built.message); return; }
+        settled.add(p.start);
+        open.delete(p.start);
         built.capture.manualSource = 'sandbox';
         built.capture.sandboxTrust = 'offline';
+        values.set(at(built.capture.callLocation), [p.start, v]);
         captures.push(built.capture);
         mine.push(built.capture);
       });
     }
-    info.reasons = reasons.list();
+    // 它的调用前面的候选都试过、它也没换成的：不另外列
+    if (first || mine.length) { decoders.push(info); captured.set(info, mine); }
+  }
+  for (const d of decoders) {
+    const left = [...open.values()].filter((x) => x.by === d), reasons = new Reasons();
+    for (const x of left) reasons.add(x.why);
+    d.calls = left.length + captured.get(d)!.length;
+    d.reasons = reasons.list();
   }
 
   const report = validateCaptures(captures, [script]);
@@ -194,7 +222,8 @@ export async function recoverOffline(original: string, opts: OfflineOptions = {}
     }
     d.reasons.push(...reasons.list());
   }
-  return { code: view.code, unpacked: un?.sites.filter((s) => s.inlined) ?? [], view, notSearched: tooDeep ? '代码里有一层套一层的长表达式，分析会用完栈' : '', decoders, calls: decoders.reduce((n, d) => n + d.calls, 0), replaced: decoders.reduce((n, d) => n + d.replaced, 0) };
+  const strings = swaps.length ? [] : view.runtime.applied.flatMap((a) => { const x = values.get(at(a.position)); return x ? [x] : []; });
+  return { strings, code: view.code, unpacked: un?.sites.filter((s) => s.inlined) ?? [], view, notSearched: tooDeep ? '代码里有一层套一层的长表达式，分析会用完栈' : '', decoders, calls: decoders.reduce((n, d) => n + d.calls, 0), replaced: decoders.reduce((n, d) => n + d.replaced, 0) };
 }
 
 /**

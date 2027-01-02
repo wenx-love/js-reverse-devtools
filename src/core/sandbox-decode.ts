@@ -73,6 +73,8 @@ export interface SandboxProgram {
    * 解码函数自己多半会把自己换掉（OB 的写法），不能拿来定位。只在 module 为真时给出
    */
   scopeAnchors?: ScopeAnchor[];
+  /** 转字符串数组的语句没有切进来（在第几行）：算出的值多半不对。面板用运行时的值核对，拦得下；没有页面的（命令行）不能用 */
+  missedRotation?: number;
 }
 
 /** 脚本顶层声明的一个函数：原文里的范围、函数对象的 length 与 name */
@@ -361,13 +363,36 @@ function planFromContainer(source: string, rootName: string, programPath0: NodeP
   // 原来只从第一条依赖声明往后找，旋转丢了，沙箱用没旋转的数组。声明之前的语句只收「旋转」形状的：
   // 立即调用的函数表达式、实参里有依赖声明的名字、函数体里有循环（与 Skill 的 string_table_recover.js 相同）
   let rotationsOnly = false;
+  /** 这几个变量的初值算的时候会不会用到解码函数、字符串表：初值里用到的名字，那些名字的声明里又用到的，一层层看下去。只是另起一个名字、写成函数的，声明时用不到 */
+  const touchesTable = (i: number): boolean => {
+    const seen = new Set<number>([i]), todo: number[] = [];
+    const follow = (r: StmtRefs): boolean => r.evalOrWith || [...r.top].some((n) => {
+      const j = owner.get(n);
+      if (j !== undefined && !seen.has(j)) { seen.add(j); todo.push(j); }
+      return closureNames.has(n);
+    });
+    for (const d of body[i].get('declarations') as unknown as NodePath<t.VariableDeclarator>[]) {
+      const init = d.node.init;
+      if (!init || t.isIdentifier(init) || t.isFunctionExpression(init) || t.isArrowFunctionExpression(init)) continue;
+      if (follow(refsOf(d, programPath.scope))) return true;
+    }
+    for (const j of todo) if (follow(refsAt(j))) return true;
+    return false;
+  };
   for (let i = 0; i < body.length; i++) {
     if (included.has(i)) continue;
     const st = body[i];
+    // 2027-01-02 码上爬第 12 题（jsjiami v7）：解码函数和旋转语句之间多一个分号（function f(){…};(function(…){…})(…)），空语句不是业务代码。
+    // 原来在这里停下，旋转没切进来，算出的全是乱码；命令行没有页面可以核对，乱码照样写进了结果
+    if (st.isEmptyStatement()) continue;
+    // 小红书、唯品会：var b = 解码函数; 只是另起一个名字，转数组的语句还在后面（obfuscator.io 默认设置的 414 份里有 22 份这样排）
+    if (i > lastDecl && st.isVariableDeclaration() && st.node.declarations.every((d) => t.isIdentifier(d.init) && closureNames.has(d.init.name))) continue;
     if (!st.isExpressionStatement()) {
       if (i <= lastDecl) continue;
       // 声明提升：最后一个已知依赖和旋转之间还可能有兄弟函数。越过它们只找确实转表的语句。
       if (st.isFunctionDeclaration()) { rotationsOnly = true; continue; }
+      // 京东 h5st：隔着虚拟机的几张表（var _1r5gx = ["enc", _4ekgx("…"), …]，_4ekgx 和字符串表没有关系）
+      if (st.isVariableDeclaration() && !touchesTable(i)) { rotationsOnly = true; continue; }
       break;
     }
     const expr = st.get('expression');
@@ -395,6 +420,15 @@ function planFromContainer(source: string, rootName: string, programPath0: NodeP
     } else if (i > lastDecl) break;
   }
 
+  const stateExpr = arrayStateExpr(body, closure), table = new Set(stateExpr ? [stateExpr.replace(/\(\)$/, '')] : []);
+  /** 证明得了转的就是这张表的（不到 16 项的表没有 stateExpr） */
+  const turns = (s: NodePath<t.Statement>, c: t.CallExpression): boolean => {
+    let hit = false;
+    s.traverse({ CallExpression(p) { if (p.node === c) { const b = rotatedTable(p); hit = !!b && b.scope === programPath.scope && closureNames.has(b.identifier.name); p.stop(); } } });
+    return hit;
+  };
+  const missed = body.find((s, i) => !included.has(i) && s.isExpressionStatement() && callsIn(s.node.expression).some((c) => (rotationLike(c, table) || (rotationLike(c, closureNames) && turns(s, c))) && !partial.some((x) => c.start! >= x.start && c.end! <= x.end)));
+
   const order = [...included].sort((a, b) => a - b);
   const statements = [
     ...order.map((i) => ({ start: body[i].node.start!, end: body[i].node.end!, kind: body[i].node.type, names: declaredNames(body[i].node) })),
@@ -405,8 +439,57 @@ function planFromContainer(source: string, rootName: string, programPath0: NodeP
   const strict = container.strict;
   // 解码函数声明在函数体里时 body 是那个函数体：模块作用域的函数要从程序顶层找
   const scopeAnchors = module ? scopeAnchorsOf(programPath0.get('body') as unknown as NodePath<t.Statement>[], programPath0.scope) : [];
-  return { ok: true, rootName, statements, program: instrumentLoops(text), stateExpr: arrayStateExpr(body, closure), strict, module, ...(scopeAnchors.length ? { scopeAnchors } : {}) };
+  return { ok: true, rootName, statements, program: instrumentLoops(text), stateExpr, strict, module, ...(scopeAnchors.length ? { scopeAnchors } : {}), ...(missed ? { missedRotation: missed.node.loc?.start.line ?? 0 } : {}) };
 }
+/** 浏览器自带的，只读交给它的对象 */
+const READ_ONLY = /^(?:JSON\.stringify|Object\.(?:keys|values|entries|freeze|hasOwn|getOwnPropertyNames)|Array\.(?:isArray|from)|String|Number|Boolean)$/;
+const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'set', 'add', 'delete', 'clear', 'append']);
+/**
+ * 切出的代码用到的外层变量里，别处也在用、又会变的那个（名字），没有的 null。
+ *   - 函数自己改它：function note(x) { log.push(x); return x; }，调用换成值以后，别处读的 log 就少了；
+ *   - 别处改它：var cfg = { lang: 'zh' }; function t(k) { return cfg.lang + k; } … cfg.lang = 'en'，什么时候调用，值就不一样。
+ * 真正的解码函数也改自己的缓存，所以只拿来看把握不大的候选。看的是赋值、++、delete、push 这类方法；对象、数组整个拿去用的（set(cfg)、var c = cfg、
+ * Object.assign(cfg, …)），之后在哪里改看不见，当它会变。初值是字符串、数字、函数的没有这回事
+ */
+export function sharedState(source: string, prog: SandboxProgram): string | null {
+  const { ast } = scriptTree(source), vars = prog.statements.filter((s) => s.kind === 'VariableDeclaration');
+  if (!ast || !vars.length) return null;
+  const inside = (n: t.Node): boolean => prog.statements.some((s) => n.start! >= s.start && n.end! <= s.end);
+  const changes = (ref: NodePath): boolean => {
+    let m: NodePath = ref;
+    while (m.parentPath?.isMemberExpression() && m.parentPath.node.object === m.node) m = m.parentPath;
+    const q = m.parentPath;
+    if (m === ref || !q) return false;
+    if ((q.isAssignmentExpression() && q.node.left === m.node) || q.isUpdateExpression() || q.isUnaryExpression({ operator: 'delete' })) return true;
+    const last = m.node as t.MemberExpression, name = !last.computed && t.isIdentifier(last.property) ? last.property.name : t.isStringLiteral(last.property) ? last.property.value : null;
+    // 方法名也混淆了的（log[w(0x1f)](x)）看不出改不改，当它会改
+    return q.isCallExpression() && q.node.callee === m.node && (name === null || MUTATORS.has(name));
+  };
+  const whole = (ref: NodePath): boolean => {
+    const q = ref.parentPath;
+    if (!q || (q.isMemberExpression() && q.node.object === ref.node) || q.isUnaryExpression() || q.isBinaryExpression() || q.isTemplateLiteral() || q.isIfStatement() || q.isForInStatement()) return false;
+    if (q.isConditionalExpression() && q.node.test === ref.node) return false;
+    if (!q.isCallExpression() && !q.isNewExpression()) return true;
+    const callee = q.node.callee;
+    if (callee === ref.node) return false;
+    const root = t.isMemberExpression(callee) ? callee.object : callee;
+    return !(t.isIdentifier(root) && !q.scope.getBinding(root.name) && READ_ONLY.test(source.slice(callee.start!, callee.end!)));
+  };
+  let found: string | null = null;
+  traverse(ast, {
+    VariableDeclarator(p: NodePath<t.VariableDeclarator>) {
+      if (!t.isIdentifier(p.node.id) || !vars.some((s) => s.start === p.parent.start)) return;
+      const b = p.scope.getBinding(p.node.id.name);
+      if (!b || b.path.node !== p.node) return;
+      const init = p.node.init, plain = (t.isLiteral(init) && !t.isRegExpLiteral(init)) || t.isFunction(init);
+      const writes = [...b.constantViolations, ...b.referencePaths.filter((r) => changes(r) || (!plain && whole(r)))], elsewhere = b.referencePaths.some((r) => !inside(r.node));
+      if (writes.some((w) => !inside(w.node)) || (writes.length && elsewhere)) { found = p.node.id.name; p.stop(); }
+    },
+  } as any);
+  return found;
+}
+/** 一个语句里直接执行的几次调用：(f(…), x) && (v = 1) 里的 f(…) */
+function callsIn(e: any): t.CallExpression[] { return t.isCallExpression(e) ? [e] : t.isSequenceExpression(e) ? e.expressions.flatMap(callsIn) : t.isLogicalExpression(e) ? [...callsIn(e.left), ...callsIn(e.right)] : t.isUnaryExpression(e) ? callsIn(e.argument) : t.isParenthesizedExpression(e) ? callsIn(e.expression) : []; }
 
 /**
  * 切出的代码读到的只读数组表（参数标识符 → 表）：每张表声明成与源码相同的数组。切出的代码（ranges）读到的项必须写得出来

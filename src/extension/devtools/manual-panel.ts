@@ -1051,12 +1051,13 @@ export function initManualPanel(ctx: ManualPanelContext): ManualPanel {
       const { rootName, fl, at, planned } = cut;
       let resolved = planned;
       // 2026-12-02 政采云湖南站：整套切出因为引用了页面环境被拒时，只切解码函数，字符串数组和外层变量用页面此刻的值（只能靠运行时值核对信任）
-      if (!planned.ok && planned.code === 'unsafe-global') {
+      // 转数组的语句没能切进来的（missedRotation）也一样：沙箱里的数组没有转过，页面此刻的是转好的
+      if (planned.ok ? planned.missedRotation !== undefined : planned.code === 'unsafe-global') {
         const pp = await facts.get('sandboxFromPage', vs, rootName, at);
         if (pp.ok) {
           const bound = await readPageInputs(frame, pp, perPause);
-          if (typeof bound === 'string') { lines.push('沙箱预解码没有运行（' + rootName + '）：' + planned.message + '；改用页面此刻的字符串数组也不行：' + bound); continue; }
-          resolved = bound;
+          if (typeof bound !== 'string') resolved = bound;
+          else if (!planned.ok) { lines.push('沙箱预解码没有运行（' + rootName + '）：' + planned.message + '；改用页面此刻的字符串数组也不行：' + bound); continue; }
         }
       }
       if (!resolved.ok) { lines.push('沙箱预解码没有运行（' + rootName + '）：' + resolved.message); continue; }

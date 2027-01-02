@@ -668,19 +668,23 @@ const BINARY_OPS = new Set(['+', '-', '*', '/', '%', '|', '&', '^', '<<', '>>', 
 
 /** 包装函数里的实参表达式：只含它自己的参数、数字 / 字符串字面量和算术运算；按调用点的字面量代入求值，不能求值返回 undefined 标记 */
 const NOT_STATIC = Symbol('not-static');
-function evalWrapperExpr(n: t.Node, params: Map<string, WrapperArg>): WrapperArg | typeof NOT_STATIC {
+/** 式子里读的只读常量对象的属性、数组表里的一项（见 arithmeticOf）→ 读出什么 */
+const constReads = new WeakMap<t.Node, WrapperArg>();
+/** reads：arithmeticOf 看过的，里面读的常量对象也算得出 */
+function evalWrapperExpr(n: t.Node, params: Map<string, WrapperArg>, reads = false): WrapperArg | typeof NOT_STATIC {
   if (t.isNumericLiteral(n) || t.isStringLiteral(n) || t.isBooleanLiteral(n)) return n.value;
   if (t.isNullLiteral(n)) return null;
   if (t.isIdentifier(n)) return params.has(n.name) ? params.get(n.name) : NOT_STATIC;
+  if (t.isMemberExpression(n)) return reads && constReads.has(n) ? constReads.get(n) : NOT_STATIC;
   if (t.isUnaryExpression(n) && (n.operator === '-' || n.operator === '+' || n.operator === '~' || n.operator === '!')) {
-    const v = evalWrapperExpr(n.argument, params);
+    const v = evalWrapperExpr(n.argument, params, reads);
     if (v === NOT_STATIC) return NOT_STATIC;
     const x: any = v;
     return n.operator === '-' ? -x : n.operator === '+' ? +x : n.operator === '~' ? ~x : !x;
   }
   if (t.isBinaryExpression(n) && BINARY_OPS.has(n.operator) && !t.isPrivateName(n.left)) {
-    const a: any = evalWrapperExpr(n.left, params);
-    const b: any = evalWrapperExpr(n.right, params);
+    const a: any = evalWrapperExpr(n.left, params, reads);
+    const b: any = evalWrapperExpr(n.right, params, reads);
     if (a === NOT_STATIC || b === NOT_STATIC) return NOT_STATIC;
     switch (n.operator) {
       case '+': return a + b;
@@ -704,34 +708,49 @@ function literalArg(n: t.Node): WrapperArg | typeof NOT_STATIC {
   return evalWrapperExpr(n, new Map());
 }
 
+/** 式子只由字面量、names 里的名字、只读常量对象（数组表）里的一项和算术组成。读到的记进 constReads，之后 evalWrapperExpr(…, true) 算得出 */
+function arithmeticOf(p: NodePath, names?: Set<string>): boolean {
+  const a = p.node;
+  if (t.isNumericLiteral(a) || t.isStringLiteral(a) || t.isBooleanLiteral(a) || t.isNullLiteral(a)) return true;
+  if (t.isIdentifier(a)) return !!names?.has(a.name);
+  if (t.isUnaryExpression(a)) return ['-', '+', '~', '!'].includes(a.operator) && arithmeticOf(p.get('argument') as unknown as NodePath, names);
+  if (t.isBinaryExpression(a)) return BINARY_OPS.has(a.operator) && !t.isPrivateName(a.left) && arithmeticOf(p.get('left') as unknown as NodePath, names) && arithmeticOf(p.get('right') as unknown as NodePath, names);
+  if (!t.isMemberExpression(a)) return false;
+  const v = memberArg(p as NodePath<t.MemberExpression>);
+  if (v === NOT_STATIC) return false;
+  constReads.set(a, v);
+  return true;
+}
+
 /**
  * 包装函数的形状：参数都是普通标识符（函数里没有被改写），函数体只有一句 return F(…)，实参只由参数、字面量和算术组成；
- * 不是 async / 生成器，不读 arguments、this。符合时返回内层调用的路径
+ * 不是 async / 生成器，不读 arguments、this。符合时返回内层调用的路径。
+ * 2027-01-02：实参里也可以读只读的常量对象，对象写在外面、写在它自己里面（return 前面只有这种声明）都行：
+ * function w(a, b, c) { const k = { d: 0x191 }; return 解码函数(a - -k.d, c); }，obfuscator.io 同时开 stringArrayCallsTransform 和函数包装时的写法。
+ * 原来不认，经它的调用面板、命令行都还原不了，连列都不列出来
  */
 function wrapperInnerCall(fnPath: NodePath<t.Function>): NodePath<t.CallExpression> | null {
   const f = fnPath.node;
   if (f.async || f.generator || !f.params.every((p) => t.isIdentifier(p))) return null;
-  if (!t.isBlockStatement(f.body) || f.body.body.length !== 1) return null;
-  const ret = f.body.body[0];
+  if (!t.isBlockStatement(f.body) || !f.body.body.length) return null;
+  const last = f.body.body.length - 1, ret = f.body.body[last];
+  for (const st of f.body.body.slice(0, last)) {
+    if (!t.isVariableDeclaration(st)) return null;
+    for (const d of st.declarations) { const b = t.isIdentifier(d.id) ? fnPath.scope.getBinding(d.id.name) : null; if (!b || b.path.node !== d || !constObjectOf(b)) return null; }
+  }
   if (!t.isReturnStatement(ret) || !t.isCallExpression(ret.argument) || !t.isIdentifier(ret.argument.callee)) return null;
   const names = new Set(f.params.map((p) => (p as t.Identifier).name));
   for (const name of names) {
     const b = fnPath.scope.getBinding(name);
     if (!b || b.kind !== 'param' || b.constantViolations.length > 0) return null;
   }
-  const okArg = (a: t.Node): boolean => {
-    if (t.isNumericLiteral(a) || t.isStringLiteral(a) || t.isBooleanLiteral(a) || t.isNullLiteral(a)) return true;
-    if (t.isIdentifier(a)) return names.has(a.name);
-    if (t.isUnaryExpression(a)) return ['-', '+', '~', '!'].includes(a.operator) && okArg(a.argument);
-    if (t.isBinaryExpression(a)) return BINARY_OPS.has(a.operator) && !t.isPrivateName(a.left) && okArg(a.left) && okArg(a.right);
-    return false;
-  };
-  if (!ret.argument.arguments.every((a) => okArg(a))) return null;
+  const inner = (fnPath.get('body.body.' + last + '.argument') as unknown) as NodePath<t.CallExpression>;
+  if (!(inner.get('arguments') as unknown as NodePath[]).every((a) => arithmeticOf(a, names))) return null;
   // 混淆器的包装函数至少转发一个参数（function sU(a,b,d,e){return j(a- -0xb8,b);}）；不用参数的 function f(){return j(1);} 是普通函数，不当包装函数
   let usesParam = false;
   for (const a of ret.argument.arguments) t.traverseFast(a, (n) => { if (t.isIdentifier(n) && names.has(n.name)) usesParam = true; });
   if (!usesParam) return null;
-  return (fnPath.get('body.body.0.argument') as unknown) as NodePath<t.CallExpression>;
+  return inner;
 }
 
 /** 调用点的被调用者若是包装函数，返回它的函数路径（函数声明，或 const/let/var 声明的函数表达式；绑定没有被改写） */
@@ -771,7 +790,7 @@ export function resolveWrappedCall(callPath: NodePath<t.CallExpression>, fn: Nod
     (w.fn.node.params as t.Identifier[]).forEach((p, i) => params.set(p.name, values[i]));
     const next: WrapperArg[] = [];
     for (const a of inner.node.arguments) {
-      const v = evalWrapperExpr(a, params);
+      const v = evalWrapperExpr(a, params, true);
       if (v === NOT_STATIC) return { ok: false, code: 'wrapper-shape', message: `${w.name} 的内层实参不能按字面量求值` };
       next.push(v);
     }
@@ -826,17 +845,21 @@ function constObjectOf(b: Binding): Map<string, WrapperArg> | null {
 
 /**
  * 实参的静态值：字面量，或只读常量对象的属性（读的时候对象已经建好：同一函数里在声明之后，或在内层函数里）；
- * 2026-12-06 同花顺 chameleon：或只读数组表里的一项（t[3]、别名 o[44]，见 array-tables.ts）。求不出返回 NOT_STATIC
+ * 2026-12-06 同花顺 chameleon：或只读数组表里的一项（t[3]、别名 o[44]，见 array-tables.ts）。求不出返回 NOT_STATIC。
+ * 2027-01-02：它们的算术也算（w(-k._0x2e, k._0x1f)：混淆器把负号留在对象外面）
  */
 function staticArg(argPath: NodePath): WrapperArg | typeof NOT_STATIC {
-  const n = argPath.node;
-  const lit = literalArg(n);
+  const lit = literalArg(argPath.node);
   if (lit !== NOT_STATIC) return lit;
-  if (t.isMemberExpression(n) && n.computed && !t.isStringLiteral(n.property)) {
-    const r = tableReadAt(argPath);
+  return arithmeticOf(argPath) ? evalWrapperExpr(argPath.node, new Map(), true) : NOT_STATIC;
+}
+function memberArg(argPath: NodePath<t.MemberExpression>): WrapperArg | typeof NOT_STATIC {
+  const n = argPath.node;
+  if (n.computed && !t.isStringLiteral(n.property)) {
+    const r = tableReadAt(argPath as NodePath);
     return r && r.element.kind === 'literal' ? r.element.value : NOT_STATIC;
   }
-  if (!t.isMemberExpression(n) || !t.isIdentifier(n.object)) return NOT_STATIC;
+  if (!t.isIdentifier(n.object)) return NOT_STATIC;
   const key = !n.computed && t.isIdentifier(n.property) ? n.property.name : n.computed && t.isStringLiteral(n.property) ? n.property.value : null;
   if (key === null) return NOT_STATIC;
   const b = argPath.scope.getBinding(n.object.name);
