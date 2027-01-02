@@ -217,7 +217,7 @@ export class RecorderGroup {
   /** 这个会话里一个断点的条件又判断了一次（见 condition-checks.ts） */
   onCondition(sid: string, length: number): void { this.of(sid)?.rec.onCheck(length); }
   /** 页面收发了一个请求（见 self-calls.ts）：发请求的和算签名、解密的可能不在一个会话里，都告诉 */
-  onTraffic(url: string, type: string, sent: boolean): void { for (const s of this.sides) s.rec.onTraffic(url, type, sent); }
+  onTraffic(url: string, type: string, sent: boolean, stack?: unknown): void { for (const s of this.sides) s.rec.onTraffic(url, type, sent, stack); }
   onScript(scriptId: string): void { this.sides.find((s) => s.n === targetNo(scriptId) && s.sid !== null)?.rec.onScript(scriptId); }
   onWasmScript(scriptId: string): void { this.sides.find((s) => s.n === targetNo(scriptId) && s.sid !== null)?.rec.onWasmScript(scriptId); }
 

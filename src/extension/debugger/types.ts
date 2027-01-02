@@ -233,7 +233,7 @@ export interface DebuggerPanelMessage {
     | { kind: 'call-record-rows'; rows: CallRecordRow[] }
     | { kind: 'call-record-stopped'; reason: string; total: number }
     | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number }
-    | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
+    | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' | /** 又接着记了 */ null }
     /** 2026-12-30：页面调用浏览器自带的这个函数太频繁，不再盯它了（只报主页面的；换了网页会重新盯） */
     | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] }
     /** 2026-12-14 《加密位置从值出发》：停在按写法挑出的函数入口时，往上找到的调用者（已经在它们的返回处下了断点；index 是新加的点的下标） */

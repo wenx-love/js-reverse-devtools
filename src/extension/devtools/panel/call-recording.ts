@@ -78,7 +78,7 @@ export function onCallRecordEvent(ev: CallRecordEvent): void {
     return;
   } else if (ev.kind === 'call-record-muted') {
     const m = recPoints[ev.point];
-    if (m) m.muted = ev.why;
+    if (m) m.muted = ev.why ?? undefined;
     return;
   } else if (ev.kind === 'call-record-unwatched') {
     if (!callRec.tooOften.includes(ev.what)) callRec.tooOften.push(ev.what);

@@ -291,7 +291,7 @@ cdp.setHooks({
     callRecorders.get(tabId)?.onResumed(sid);
   },
   onCondition: (tabId, sid, length) => callRecorders.get(tabId)?.onCondition(sid, length),
-  onTraffic: (tabId, url, type, sent) => callRecorders.get(tabId)?.onTraffic(url, type, sent),
+  onTraffic: (tabId, url, type, sent, stack) => callRecorders.get(tabId)?.onTraffic(url, type, sent, stack),
   onTargetReady: (tabId, target) => callRecorders.get(tabId)?.onTargetReady(target),
   onTargetReset: (tabId, target, gone) => {
     // 它的脚本编号作废：源码、WASM 模块都不留

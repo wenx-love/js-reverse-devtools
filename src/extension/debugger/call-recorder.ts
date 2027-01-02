@@ -76,7 +76,7 @@ type Send = (method: string, params?: Record<string, unknown>) => Promise<any>;
 
 export interface CallRecorderHooks {
   emit(ev: { kind: 'call-record-rows'; rows: CallRecordRow[] } | { kind: 'call-record-stopped'; reason: string; total: number }
-    | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
+    | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' | /** 又接着记了 */ null }
     | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] } | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] }): void;
   /** 继续运行（resumed 事件不交给面板）。stop：要放行的是哪一次（暂停参数里的 obStop）；那一次已经不在了的不发，报错（见 cdp-client 的 stopNow） */
   quiet(method: 'Debugger.resume', stop?: number): Promise<void>;
@@ -301,6 +301,8 @@ const scriptKeyOf = (p: CallRecordPoint): string => p.url || (p.hash ? 'h:' + p.
 /** 写给人看的脚本名字 */
 const scriptNameOf = (p: CallRecordPoint): string => (p.url ? p.url.split(/[?#]/)[0].split('/').pop() || p.url : 'eval 生成的脚本');
 const GROUP = 'ob-recover-call-record';
+/** 定时器里一遍遍发的（请求的调用栈里有 setInterval）：正好有人点着页面，也不是他点出来的 */
+const everySo = (stack: any): boolean => { for (let s = stack, n = 0; s && n < 16; s = s.parent, n++) if (s.description === 'setInterval') return true; return false; };
 /**
  * 2026-12-15 网易云音乐（用户：记录时刷新页面后卡十几秒，「怎么正确怎么来，要严谨」）：检查副作用的求值，每次都要把下了断点的函数全部重新改一遍
  * （见 OBJECTS_READER），函数越大、里面的断点越多越慢。接着电源、用它刷新后的脚本离线实测，每次求值 5.0～5.7 毫秒，没有断点时 0.36 毫秒；
@@ -357,6 +359,32 @@ const NOISE_PER_ASK = 6;
 const PAUSE_BUDGET = 150;
 /** 返回值进了要找的那个请求的函数（见 keep）：比别的猜的函数多停这么多倍才撤 */
 const KEPT_TIMES = 5;
+/**
+ * 2027-01-02 用户（码上爬第 12 题，JSVMP）：「我又点下一页插件什么都不触发，但是请求里会显示有一个新的请求」。网页自己的解释器翻一页调用五百次、套在外面的函数三百多次，
+ * 全在一段 0.1 秒的执行里，第一次翻页就停够了，撤掉以后再也不下回来。停得太多的里面，发要找的那个请求时正在执行的（见 sentFrom）、返回值进了那个请求的（见 keep），
+ * 就是要找的：不撤，只歇这一阵。请求发出去、那一段执行完了再下回来（没看到请求的最多等 REST_MS），以后只在有人点了页面的时候停。
+ *   - 平时也一直在调用的（采集鼠标、心跳）不下回来，光是判断条件就会拖慢页面：撤的时候没有人点页面，又过了 REST_NEAR_MS 才发请求的算这种；
+ *   - 有人点页面时停得太多的，不管过多久，看到它在请求路上就下回来。过了 REST_LOOK_MS 还没有请求的（网页自己有时点了也不发：不装插件，54 次里 2 次），
+ *     先下回来一次：接着再点的那一次也要记到。每个函数只给一次机会；
+ *   - 一口气发好几个请求的（隔 REST_BURST_MS 以内），这一阵最多歇 REST_TIMES 次，过去了就下回来；没等到请求的，REST_WINDOW_MS 里最多歇 REST_TIMES 次，
+ *     一共歇了 REST_BLANK 次的撤掉，等下一次发那个请求；
+ *   - 请求路上这样的函数多、十秒里已经停了很多的，每个少记几次，最少 REST_HITS_MIN 次（见 restHits）；只认最近 PATH_KEEP 次请求路上的；
+ *   - 没停下、光是判断条件就太多的（见 onCheck），没等到请求又来一次：平时也一直在调用，不再下回来；
+ *   - 没有人点页面、请求自己一直在发的，连着歇了 REST_ALONE 次以后只等人点，免得开发者工具一直闪
+ */
+const REST_MS = 6000;
+const REST_NEAR_MS = 5000;
+const REST_LOOK_MS = 1000;
+const REST_BURST_MS = 300;
+const REST_WINDOW_MS = 10_000;
+const REST_TIMES = 3;
+const REST_BLANK = 5;
+const REST_ALONE = 3;
+const REST_HITS_MIN = 8;
+const PATH_KEEP = 8;
+const LOOKS_MAX = 12;
+/** 歇着的时候换了网页：隔这么久看一次那份脚本加载到了没有 */
+const REST_LOAD_MS = 500;
 /** 按总次数撤的函数这段时间里至少停了几次（停得少的不撤：发一次请求时经过的那一串函数各停一两次） */
 const BUDGET_MIN_HITS = 10;
 /**
@@ -871,6 +899,28 @@ export class CallRecorder {
   private muted = new Set<number>();
   /** 返回值进了要找的那个请求的（见 keep） */
   private kept = new Set<number>();
+  /** 发要找的请求时正在执行的函数：最近是第几次请求（见 REST_MS） */
+  private onPath = new Map<number, number>();
+  private sentNo = 0;
+  /** 最近一次发要找的请求是什么时候（页面自己运行的时间） */
+  private sentAt = -Infinity;
+  /** 正在等页面空下来的是哪一次记录（见 comeBack） */
+  private idling: CallRecordPlan | null = null;
+  /** 停得太多、撤掉了的：什么时候撤的（页面自己运行的时间）；user：那时有人在点页面，或者早就证实过在请求路上。后来看到它在请求路上，再下回来 */
+  private hotOff = new Map<number, { at: number; user: boolean }>();
+  /** 没等到请求、先下回来过一次的 */
+  private looked = new Set<number>();
+  /** 歇着的（也在 muted 里）；正在下回来的 */
+  private resting = new Set<number>();
+  private returning = new Set<number>();
+  /** 歇过的：最近几次是什么时候（页面自己运行的时间）；连着几次没有要找的请求（checks：里面没停下、判断得太多的几次）、没有人点页面 */
+  private rests = new Map<number, { at: number[]; blank: number; checks: number; alone: number; /** 告诉过面板不再记录了 */ told?: boolean }>();
+  private restTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 要找的请求有没有在定时器、回调里发过：没有的话，下回来以后只在点击里停，点完那几秒里定时器调用的不停 */
+  private sentLate = false;
+  /** 往上找到的调用者（见 climb）：断点只下在这几个返回处，撤了要照这样下回来；整个函数从哪里到哪里（它的 start、end 只是当时停的那一处） */
+  private climbedRets = new Map<number, Map<string, { r: any; early: boolean; exact: boolean; extra: boolean }>>();
+  private climbedIn = new Map<number, { start: any; end: any }>();
   /** 算法内部的函数在别的已记录函数里面被调用的次数 */
   private nested = new Map<number, number>();
   /** 已经求过它调用的函数的 */
@@ -1207,12 +1257,22 @@ export class CallRecorder {
     this.recent.clear();
     this.muted.clear();
     this.kept.clear();
+    this.onPath.clear();
+    this.hotOff.clear();
+    this.looked.clear();
+    this.rests.clear();
+    this.stopRests();
+    this.sentLate = false;
+    this.sentNo = 0;
+    this.sentAt = -Infinity;
     this.nested.clear();
     this.resolved.clear();
     this.dull.clear();
     this.climbed.clear();
     this.climbedAt.clear();
     this.climbedIdx.clear();
+    this.climbedRets.clear();
+    this.climbedIn.clear();
     this.lazyRows = new WeakSet();
     this.heads.clear();
     this.climbs = 0;
@@ -1618,31 +1678,208 @@ export class CallRecorder {
    */
   forget(points: number[]): void {
     for (const i of points) {
-      if (!this.active || !this.plan?.points[i] || this.gone.has(i)) continue;
+      if (!this.active || !this.plan?.points[i]) continue;
+      // 晚到的「留着」、歇着的都不再把它下回来
+      this.kept.add(i);
+      for (const m of [this.resting, this.hotOff, this.onPath, this.rests]) m.delete(i);
+      if (this.gone.has(i)) continue;
       this.letGo(i);
       if (!this.muted.has(i)) this.unarm(i, null);
       this.gone.add(i);
-      this.kept.add(i); // 晚到的「留着」不再把它下回来
     }
   }
 
   /**
    * 2027-01-02：返回值进了要找的那个请求的（面板对过的）：就是要找的函数。猜的函数停得密、停得深会撤掉（见 noteNoise、noteDeep），一次翻页发十几个请求的、
-   * 在很深的调用里算签名的，第一次记到以后就撤了，再翻页一次也不停。这些不按那几条撤，已经撤了的下回来；真的太多（KEPT_TIMES 倍）还是撤，撤了不再下回来
+   * 在很深的调用里算签名的，第一次记到以后就撤了，再翻页一次也不停。这些不按那几条撤，已经撤了的下回来；真的太多（KEPT_TIMES 倍）的歇一阵（见 REST_MS）
    */
   async keep(points: number[]): Promise<void> {
     for (const i of points) {
       const p = this.plan?.points[i], doc = this.docs;
       if (!this.active || !p || this.kept.has(i)) continue;
       this.kept.add(i);
-      if (!this.muted.delete(i)) continue;
-      // 按位置下的：脚本还在的话照样下得上
-      this.gone.delete(i);
-      const r = await this.during(this.arm(i, p, doc)).catch(() => null);
+      if (this.resting.has(i)) continue; // 自己会下回来
+      const on = await this.putBack(i, false);
       if (!this.active || doc !== this.docs) return;
-      if (!r?.ok) { this.muted.add(i); if (this.byLocation(i)) this.gone.add(i); }
-      else this.hooks.log('info', '记录加密调用：' + p.label + ' 的返回值进了你选的请求，接着记录它');
+      if (on) this.hooks.log('info', '记录加密调用：' + p.label + ' 的返回值进了你选的请求，接着记录它');
     }
+  }
+
+  /** 撤掉了的下回来，下上了给 true。calm：有人点了页面才停 */
+  private async putBack(i: number, calm: boolean): Promise<boolean> {
+    const p = this.plan?.points[i], doc = this.docs, scriptId = p && this.idNow(p);
+    if (!this.active || !p || !scriptId || !this.muted.delete(i)) return false;
+    // 按位置下的：脚本还在的话照样下得上
+    this.gone.delete(i);
+    this.hotOff.delete(i);
+    if (calm) { this.quiet.add(i); if (this.sentLate) this.signs.add(i); else this.signs.delete(i); }
+    for (const m of [this.recent, this.noise, this.dull, this.stallHits]) m.delete(i);
+    this.returning.add(i);
+    const ok = await this.during(this.armAgain(i, scriptId === p.scriptId ? p : { ...p, scriptId }, doc)).catch(() => false);
+    this.returning.delete(i);
+    if (!this.active) return false;
+    // 下的时候换了网页：有地址的等新网页加载到那份脚本再下
+    if (doc !== this.docs) {
+      this.unarm(i, null);
+      if (!this.byLocation(i)) { this.resting.add(i); this.restLater(REST_LOAD_MS); }
+      return false;
+    }
+    if (ok) {
+      // 和别的点合用一个断点的（见 mateAt），条件还是原来那个的
+      if ([...this.bps.values()].some((b) => b.point === i && b.via)) this.renewAll([i]);
+      return true;
+    }
+    // 下不上：以后不再记录，告诉面板
+    this.unarm(i, 'hot');
+    return false;
+  }
+
+  private async armAgain(i: number, p: CallRecordPoint, doc: number): Promise<boolean> {
+    const rets = this.climbedRets.get(i);
+    if (!rets) return (await this.arm(i, p, doc)).ok;
+    let ok = false;
+    for (const x of [...rets.values()]) if (await this.setReturn(i, { ...p, doc }, x.r, x.early, x.exact, x.extra)) ok = true;
+    return ok;
+  }
+
+  /** 这个函数的脚本现在的编号：换过网页的按地址找（写在网页里的几段共用一个地址，看它在哪一段里）。还没加载到的给 null */
+  private idNow(p: CallRecordPoint): string | null {
+    const all = p.url ? this.hooks.scriptsAt?.(p.url) : undefined;
+    if (!all || all.includes(p.scriptId)) return p.scriptId;
+    const at = (id: string): { lineNumber: number; columnNumber: number } => { const s = this.hooks.script?.(id); return { lineNumber: s?.startLine ?? 0, columnNumber: s?.startColumn ?? 0 }; };
+    return all.filter((id) => !earlier(p.start, at(id))).sort((a, b) => (earlier(at(a), at(b)) ? 1 : -1))[0] ?? null;
+  }
+
+  /** 请求路上的（见 REST_MS） */
+  private needed(i: number): boolean { return this.kept.has(i) || (this.onPath.get(i) ?? -Infinity) > this.sentNo - PATH_KEEP; }
+
+  /** 歇过的停几次就再歇（见 REST_MS） */
+  private restHits(): number {
+    const now = Date.now(), busy = this.pauseTimes.filter((t) => now - t <= NOISE_WINDOW_MS).length > PAUSE_BUDGET;
+    return busy ? REST_HITS_MIN : Math.min(NOISE_HITS, Math.max(REST_HITS_MIN, Math.floor(PAUSE_BUDGET / Math.max(1, [...this.rests.keys()].filter((i) => this.needed(i)).length))));
+  }
+
+  /** 停得太多的：请求路上的歇一阵（见 REST_MS），别的撤掉。给 true：说过了，不用再说。checks：没停下，是条件判断得太多 */
+  private tooMany(i: number, checks = false): boolean {
+    const r = this.rests.get(i) ?? { at: [], blank: 0, checks: 0, alone: 0 }, now = this.pageTime(), needed = this.needed(i);
+    if (!needed || r.blank >= REST_BLANK || (checks && r.checks > 0)) {
+      this.unarm(i, 'hot');
+      if (!checks) { this.hotOff.set(i, { at: now, user: needed }); if (!needed) void this.noteUser(i, now); }
+      r.told = true;
+      if (needed) this.hooks.log('info', '记录加密调用：' + (this.plan?.points[i]?.label ?? '函数') + ' 在页面别处也一直被调用，先不记录它，免得拖慢页面' + (checks ? '' : '；下一次发这个请求以后再接着记'));
+      return needed;
+    }
+    if (!this.rests.has(i)) this.hooks.log('info', '记录加密调用：' + (this.plan?.points[i]?.label ?? '函数') + ' 发一次请求要调用很多次，每次只记前面一段；你再点页面时接着记');
+    r.at = [...r.at.filter((t) => now - t < REST_WINDOW_MS), now];
+    r.blank++;
+    r.alone++;
+    if (checks) r.checks++;
+    this.rests.set(i, r);
+    // 读到了参数、还没返回的那几次照样交给面板：外面几层的参数里常常就是明文
+    this.letGo(i, false);
+    this.unarm(i, null);
+    this.resting.add(i);
+    this.restLater(REST_MS);
+    return true;
+  }
+
+  /** 刚撤掉的第 i 个，是不是有人点页面带出来的（见 hotOff）。是的话，过一会儿还没有请求就先下回来一次 */
+  private async noteUser(i: number, at: number): Promise<void> {
+    const plan = this.plan, user = this.hooks.acting ? await this.hooks.acting().catch(() => false) : false, o = this.hotOff.get(i);
+    if (!user || !o || o.at !== at || this.plan !== plan) return;
+    o.user = true;
+    if (this.looked.has(i) || plan?.points[i]?.far) return;
+    await new Promise((r) => setTimeout(r, REST_LOOK_MS));
+    if (!this.active || this.plan !== plan || this.hotOff.get(i) !== o || this.sentAt >= at || this.looked.size >= LOOKS_MAX) return;
+    this.looked.add(i);
+    this.hotOff.delete(i);
+    if (!this.rests.has(i)) this.rests.set(i, { at: [], blank: 0, checks: 0, alone: 0, told: true });
+    this.resting.add(i);
+    this.restLater(0);
+  }
+
+  /** 又接着记了：告诉过面板不再记录的，告诉它 */
+  private backOn(i: number): void {
+    const r = this.rests.get(i);
+    if (r?.told) { r.told = false; this.hooks.emit({ kind: 'call-record-muted', point: i, why: null }); }
+  }
+
+  /** 过 ms 以后歇着的下回来。已经有更早的，按更早的 */
+  private restAt = Infinity;
+  private restLater(ms: number): void {
+    const at = Date.now() + ms;
+    if (this.restTimer && this.restAt <= at) return;
+    if (this.restTimer) clearTimeout(this.restTimer);
+    this.restAt = at;
+    this.restTimer = setTimeout(() => { this.restTimer = null; void this.comeBack(); }, ms);
+  }
+  private stopRests(): void {
+    if (this.restTimer) clearTimeout(this.restTimer);
+    this.restTimer = null;
+    this.resting.clear();
+  }
+
+  /** 歇着的下回来。页面还在执行的等它执行完：那一段里还在一遍遍调用，下回去又停够了 */
+  private async comeBack(): Promise<void> {
+    // 已经有一个在等了，它等到以后一起下
+    const plan = this.plan;
+    if (!plan || this.idling === plan) return;
+    this.idling = plan;
+    try { for (let n = 0; n < 200 && this.active && this.plan === plan && await this.pageIdle() === false; n++) await new Promise((r) => setTimeout(r, 50)); } finally { if (this.idling === plan) this.idling = null; }
+    const doc = this.docs, on = (): boolean => this.active && this.plan === plan && this.docs === doc;
+    let wait = Infinity;
+    for (const i of [...this.resting]) {
+      if (!on()) return;
+      // 换了网页，脚本还没加载到
+      if (!this.idNow(plan!.points[i])) { wait = Math.min(wait, REST_LOAD_MS); continue; }
+      const now = this.pageTime(), r = this.rests.get(i), l = (r?.at ?? []).filter((t) => now - t < REST_WINDOW_MS);
+      if (r && l.length >= REST_TIMES) {
+        const left = (r.blank ? l[0] + REST_WINDOW_MS : this.sentAt + REST_BURST_MS) - now;
+        if (left > 0) { wait = Math.min(wait, left); continue; }
+        r.at = [];
+      }
+      this.resting.delete(i);
+      if (await this.putBack(i, true)) this.backOn(i);
+    }
+    if (wait < Infinity && on()) this.restLater(wait);
+  }
+
+  /** 这几帧里有没有正在执行它的（连同写在它里面的） */
+  private ranIn(i: number, frames: any[]): boolean {
+    const p = this.plan?.points[i], r = this.climbedIn.get(i);
+    if (!p || !r) return this.onStack(i, frames);
+    return frames.some((f) => (p.url ? f.url === p.url : String(f.location.scriptId) === p.scriptId) && !earlier(f.location, r.start) && !earlier(r.end, f.location));
+  }
+
+  /**
+   * 要找的请求发出去了。stack：从哪里发的（Network.requestWillBeSent 的 initiator.stack，连同异步的前几段）。正在执行的猜的函数就在请求路上（见 REST_MS）：
+   * 停得太多撤掉了的下回来，歇着的不用再等
+   */
+  private sentFrom(stack: any): void {
+    const plan = this.plan, frames: any[] = [];
+    if (!plan) return;
+    if (!this.sentLate && (!stack || stack.parent || stack.parentId)) {
+      this.sentLate = true;
+      const on = [...this.rests.keys()].filter((i) => this.quiet.has(i));
+      for (const i of on) this.signs.add(i);
+      this.renewAll(on);
+    }
+    for (let s = stack, n = 0; s && n < 16; s = s.parent, n++) for (const f of Array.isArray(s.callFrames) ? s.callFrames : []) frames.push({ url: f.url, location: f });
+    this.sentNo++;
+    for (let i = 0; i < plan.points.length; i++) if (this.guessed(i) && this.ranIn(i, frames)) this.onPath.set(i, this.sentNo);
+    const back: number[] = [], now = this.pageTime(), burst = now - this.sentAt <= REST_BURST_MS;
+    this.sentAt = now;
+    // 等到了请求的都不算白歇：翻页翻得再快，每次也都记
+    for (const r of this.rests.values()) { r.blank = r.checks = 0; if (!burst) r.at = []; }
+    for (const [i, o] of [...this.hotOff]) {
+      if (!this.needed(i) || (!o.user && now - o.at > REST_NEAR_MS)) continue;
+      if (!this.rests.has(i)) back.push(i);
+      this.hotOff.delete(i);
+      if (!this.rests.has(i)) this.rests.set(i, { at: [], blank: 0, checks: 0, alone: 0, told: true });
+      this.resting.add(i);
+    }
+    if (back.length) this.hooks.log('info', '记录加密调用：刚才停得太多、不再记录的 ' + back.slice(0, 3).map((i) => plan.points[i].label).join('、') + (back.length > 3 ? ' 等 ' + back.length + ' 个' : '') + ' 就在发这个请求的路上：接着记录，每次请求只记前面一段');
+    if (this.resting.size) this.restLater(0);
   }
 
   private async addTo(plan: CallRecordPlan, points: CallRecordPoint[]): ReturnType<CallRecorder['add']> {
@@ -2279,6 +2516,7 @@ export class CallRecorder {
 
   /** 一个返回处的断点，下上了没有。early：先给前一个字符的位置，放到的不是返回处再照原位置下（见 Late） */
   private async setReturn(index: number, p: { scriptId: string; url?: string; hash?: string; doc?: number }, r: any, early: boolean, exact = false, extra = false): Promise<boolean> {
+    if (this.climbedIdx.has(index)) { const m = this.climbedRets.get(index) ?? new Map(); m.set(placeKey({ scriptId: p.scriptId, ...r }), { r, early, exact, extra }); this.climbedRets.set(index, m); }
     if (early && Number(r.columnNumber ?? 0) > 0 && await this.setAt(index, p, r, 'return', { early, exact: true }).catch(() => null)) return true;
     return !!(await this.setAt(index, p, r, 'return', { exact, extra }).catch(() => null));
   }
@@ -2782,13 +3020,13 @@ export class CallRecorder {
     for (const i of points) this.stallHits.set(i, (this.stallHits.get(i) ?? 0) + 1);
     if (now - this.probe.sent < STALL_MS || this.stallPauses < STALL_PAUSES) return;
     const sec = ((now - this.probe.sent) / 1000).toFixed(1);
-    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS * (this.kept.has(i) ? KEPT_TIMES : 1) && !this.muted.has(i)).map(([i]) => i);
+    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS * (this.needed(i) ? KEPT_TIMES : 1) && !this.muted.has(i)).map(([i]) => i);
     // 在途的那次探测不再理会：下一次停下时重新开始数
     this.probe = null;
     this.stallPauses = 0;
     this.stallHits.clear();
     for (const i of off) {
-      this.unarm(i, 'hot');
+      if (this.tooMany(i)) continue;
       this.hooks.log('info', '记录加密调用：' + (this.plan?.points[i]?.label ?? '函数') + ' 在页面一段 ' + sec + ' 秒还没执行完的脚本里一再停下，不再记录它，免得拖住页面');
     }
   }
@@ -3002,24 +3240,29 @@ export class CallRecorder {
     } catch { return false; }
   }
 
-  /** 页面发出了一个请求（sent）、收完了一个返回、收发了一条套接字消息。type：CDP 的资源类型。不知道要找的是哪个请求的，页面脚本发的都算 */
-  onTraffic(url: string, type: string, sent: boolean): void {
+  /** 页面发出了一个请求（sent；stack：从哪里发的）、收完了一个返回、收发了一条套接字消息。type：CDP 的资源类型。不知道要找的是哪个请求的，页面脚本发的都算 */
+  onTraffic(url: string, type: string, sent: boolean, stack?: unknown): void {
     if (!this.active || !/^(?:XHR|Fetch|EventSource|WebSocket|Ping|Script|Document)$/.test(type)) return;
     const want = this.plan?.want, now = this.pageTime(), wanted = want ? samePath(url, want) : !/^(?:Script|Document)$/.test(type);
     if (wanted || type !== 'Document') this.turns.request(now, wanted ? 'wanted' : 'other', sent);
-    if (wanted && want && sent && now - this.bornAt >= YOUNG_MS) void this.selfSent(now);
+    if (wanted && want && sent) this.sentFrom(stack);
+    if (wanted && want && sent && now - this.bornAt >= YOUNG_MS) void this.selfSent(now, everySo(stack));
   }
 
   /**
    * 要找的请求又发了。没有人点击、按键的，是页面自己发的（定时刷新的列表），或者滚动带出来的：这时调用的要一直记；已经安静了的刚才没停到，都恢复，等它下一次，
    * 最多等 HOLD_MS
    */
-  private async selfSent(now: number): Promise<void> {
+  private async selfSent(now: number, timed: boolean): Promise<void> {
     const doc = this.docs;
-    if (!this.hooks.acting || await this.hooks.acting() || !this.active || doc !== this.docs) return;
+    if (!this.hooks.acting) return;
+    const acting = await this.hooks.acting();
+    if (!this.active || doc !== this.docs) return;
+    if (acting) { if (!timed) for (const r of this.rests.values()) r.alone = 0; return; }
     this.turns.request(now, 'own');
     this.hold = 0;
-    const had = new Set([...this.quiet].filter((k) => !this.retried.has(k) && !this.apart.has(k)));
+    // 没有人点页面时已经歇了好几次的，只等人点（见 REST_ALONE）
+    const had = new Set([...this.quiet].filter((k) => (this.rests.get(k)?.alone ?? 0) < REST_ALONE && !this.retried.has(k) && !this.apart.has(k)));
     if (!had.size) return;
     for (const k of had) { this.quiet.delete(k); if (this.isNoisy(k)) this.retried.add(k); }
     this.hold = this.pageTime() + HOLD_MS;
@@ -3058,11 +3301,13 @@ export class CallRecorder {
       const l = recent(i);
       l.push({ t: now, at, task });
       this.noise.set(i, l);
+      // 歇过的已经知道一次请求要调用很多次（见 REST_MS）：停够了就再歇
+      if (this.rests.has(i)) { if (l.length >= this.restHits()) this.tooMany(i); continue; }
       const most = NOISE_HITS * (this.kept.has(i) ? KEPT_TIMES : 1), sent = turned(i, l);
       if (l.length - sent * NOISE_PER_ASK < most) continue;
       if (new Set(l.map((x) => x.task)).size - sent < NOISE_TASKS && (sent || (l.length < most * 2 && now - l[0].t < NOISE_LAST_MS))) continue;
       this.noise.delete(i);
-      this.unarm(i, 'hot');
+      if (this.tooMany(i)) continue;
       this.hooks.log('info', '记录加密调用：' + plan.points[i].label + ' ' + NOISE_WINDOW_MS / 1000 + ' 秒里停了 ' + l.length + ' 次（页面一直在调用它，多半是广告、上报之类的代码），不再记录它，免得拖慢页面');
     }
     this.noteScriptNoise(points, at, task);
@@ -3073,11 +3318,11 @@ export class CallRecorder {
       const l = recent(i);
       if (!l.length || this.muted.has(i)) { this.noise.delete(i); continue; }
       this.noise.set(i, l);
-      if (l.length - turned(i, l) * NOISE_PER_ASK >= BUDGET_MIN_HITS && !this.kept.has(i)) off.push([i, l.length]);
+      if (l.length - turned(i, l) * NOISE_PER_ASK >= BUDGET_MIN_HITS && !this.needed(i)) off.push([i, l.length]);
     }
     if (!off.length) return;
     off.sort((a, b) => b[1] - a[1]);
-    for (const [i] of off) { this.noise.delete(i); this.unarm(i, 'hot'); }
+    for (const [i] of off) { this.noise.delete(i); this.tooMany(i); }
     this.hooks.log('info', '记录加密调用：' + NOISE_WINDOW_MS / 1000 + ' 秒里停了 ' + total + ' 次，停得太密，撤掉这段时间里停了 ' + BUDGET_MIN_HITS + ' 次以上的 ' + off.length + ' 个猜的函数（'
       + off.slice(0, 3).map(([i, n]) => plan.points[i].label + ' ' + n + ' 次').join('、') + (off.length > 3 ? ' 等' : '') + '），免得拖慢页面');
   }
@@ -3092,7 +3337,7 @@ export class CallRecorder {
 
   /** 在停得密的脚本里（见 SCRIPT_NOISE_TASKS）、没有证实过有用的猜的函数 */
   private isNoisy(k: number): boolean {
-    return k >= 0 && this.guessed(k) && !this.kept.has(k) && this.noisyScripts.has(scriptKeyOf(this.plan!.points[k]));
+    return k >= 0 && this.guessed(k) && !this.needed(k) && this.noisyScripts.has(scriptKeyOf(this.plan!.points[k]));
   }
 
   /** 停得密的脚本里留着的一个函数又停了：SCRIPT_NOISE_MS 里停的段数，是不是比发出的请求多出 BUSY_TASKS 以上 */
@@ -3109,7 +3354,7 @@ export class CallRecorder {
     if (!this.active || !plan) return;
     let seedOwn: Set<string> | null = null;
     for (const i of new Set(points)) {
-      if (!this.guessed(i) || this.muted.has(i) || this.kept.has(i)) continue;
+      if (!this.guessed(i) || this.muted.has(i) || this.needed(i)) continue;
       const k = scriptKeyOf(plan.points[i]);
       seedOwn ??= new Set(plan.points.slice(0, this.initial).filter((p) => p.kind === 'traced').map(scriptKeyOf));
       if (seedOwn.has(k)) continue;
@@ -3118,7 +3363,7 @@ export class CallRecorder {
       l.push({ t: now, task, i });
       this.scriptNoise.set(k, l);
       // 停得最多的几个可能已经单独撤掉了（见 noteNoise）：判断时照样算上，不然剩下的不够数，还要零零散散停好几秒
-      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j) && !this.kept.has(j));
+      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j) && !this.needed(j));
       const tasks = new Set(l.map((x) => x.task)).size;
       const spread = tasks >= SCRIPT_NOISE_TASKS && seen.length >= SCRIPT_NOISE_FNS;
       const batch = tasks >= SCRIPT_BATCH_TASKS && l.length >= tasks * SCRIPT_BATCH_PER_TASK && seen.length >= SCRIPT_BATCH_FNS;
@@ -3153,10 +3398,10 @@ export class CallRecorder {
     this.unarm(i, why);
   }
 
-  /** 进了还没返回的那几次，交给面板，不再等 */
-  private letGo(i: number): void {
+  /** 进了还没返回的那几次，交给面板，不再等。bare：没读到参数的也交 */
+  private letGo(i: number, bare = true): void {
     const rows = this.open.get(i) ?? [];
-    for (const row of rows) this.push(this.noReturn(row));
+    for (const row of rows) if (bare || row.args.length) this.push(this.noReturn(row));
     if (this.primOpen.some((x) => rows.includes(x.row))) {
       this.primOpen = this.primOpen.filter((x) => !rows.includes(x.row));
       if (!this.primOpen.length) void this.disarmPrims();
@@ -3662,8 +3907,9 @@ export class CallRecorder {
     const names: string[] = [];
     for (const [k, times] of this.checks.hit(length, Date.now())) {
       if (this.isOff(k)) continue;
+      if (k >= 0) { if (!this.needed(k)) this.letGo(k); if (this.tooMany(k, true)) continue; }
       names.push(this.nameOf(k) + ' ' + times + ' 次');
-      if (k <= WASM_KEY) this.unwasm(WASM_KEY - k); else if (k < 0) this.unwatch(-1 - k); else this.muteNow(k, 'hot');
+      if (k <= WASM_KEY) this.unwasm(WASM_KEY - k); else if (k < 0) this.unwatch(-1 - k);
     }
     if (names.length) this.hooks.log('info', '记录加密调用：页面调用得太频繁，' + CHECK_WINDOW_MS / 1000 + ' 秒里光是判断要不要停就有 ' + names.slice(0, 3).join('、') + (names.length > 3 ? ' 等 ' + names.length + ' 个' : '') + '，不再记录，免得拖慢页面');
   }
@@ -3868,9 +4114,9 @@ export class CallRecorder {
   private dulled(index: number, p: CallRecordPoint, row: CallRecordRow | undefined, gen: number, extra = false): void {
     if (p.kind !== 'traced' || index < this.initial || this.ended(gen)) return;
     if (extra) { if (row?.ret) this.spares.delete(index); else this.spare(index); return; }
-    const n = row?.ret ? 0 : (this.dull.get(index) ?? 0) + 1, limit = this.climbedIdx.has(index) ? DULL_HITS_CLIMBED : DULL_HITS;
+    const n = row?.ret ? 0 : (this.dull.get(index) ?? 0) + 1, some = this.needed(index) && this.lastRet.has(index), limit = (this.climbedIdx.has(index) || this.isNoisy(index)) && !some ? DULL_HITS_CLIMBED : DULL_HITS;
     this.dull.set(index, n);
-    if (n < limit) return;
+    if (n < limit || (some && this.tooMany(index))) return;
     this.unarm(index, 'dull');
     this.hooks.log('info', '记录加密调用：' + p.label + ' 连着 ' + limit + ' 次返回的都不是字符串或字节（取对象、取模块的工具函数），不再记录它');
   }
@@ -4370,10 +4616,10 @@ export class CallRecorder {
     const l = (this.recent.get(key) ?? []).filter((t) => now - t < HOT_WINDOW_MS);
     l.push(now);
     this.recent.set(key, l);
-    const max = p.kind === 'traced' ? HOT_HITS_TRACED : HOT_HITS;
+    const usual = p.kind === 'traced' ? HOT_HITS_TRACED : HOT_HITS, max = this.rests.has(index) ? Math.min(usual, this.restHits()) : usual;
     if (l.length <= max) return false;
     if (extra) { this.dropExtra(index); return true; }
-    this.unarm(index, 'hot');
+    if (this.tooMany(index)) return true;
     this.hooks.log('info', '记录加密调用：' + p.label + ' ' + (HOT_WINDOW_MS / 1000) + ' 秒里被调用了 ' + max + ' 多次（' + (p.kind === 'traced' ? '多半是工具函数' : '算法内部的函数，或在循环里算') + '），不再记录它，免得拖慢页面');
     return true;
   }
@@ -4619,6 +4865,7 @@ export class CallRecorder {
           index = idx;
           this.climbedAt.set(key, idx);
           this.climbedFn.set(idx, fnPlace(fr));
+          if (fl && end) this.climbedIn.set(idx, { start: fl, end });
           this.climbedFrom.set(idx, look.from);
           const calls = point.url ? null : this.nestOf(frames, i);
           if (calls) this.nests.set(idx, { key, scriptId: point.scriptId, calls });
@@ -4951,6 +5198,7 @@ export class CallRecorder {
   private async end(reason: string): Promise<void> {
     this.probe = null;
     this.calmAll();
+    this.stopRests();
     if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
     // 先都算作撤掉了的（撤的过程中命中的直接继续），马上就撤：正停着读的那一次放行以后，页面不会再停在还没撤的上面
     this.dropInstr();
@@ -5051,6 +5299,9 @@ export class CallRecorder {
       for (const b of this.bps.values()) { delete b.in; delete b.old; delete b.right; }
       this.copies.clear();
       this.forgetLoops();
+      // 歇着的等新网页加载到那份脚本再下回来；按编号下的随旧网页没了
+      for (const m of [this.resting, this.hotOff, this.onPath, this.rests]) for (const i of [...m.keys()]) if (this.byLocation(i)) m.delete(i);
+      if (this.resting.size) this.restLater(REST_LOAD_MS);
       // 安静下来的又照常停：新网页加载的时候没有人操作，那时调用的也要记
       const calm = this.calmAll(this.apart);
       this.bornAt = this.pageTime();
@@ -5082,10 +5333,11 @@ export class CallRecorder {
       // 按编号下的，换了文档等脚本报上来再下（见 onScript）
       const later = [...this.planned].some(([i, pl]) => !!pl.hash && !!this.plan?.points[i]?.url);
       // 还在开始：一个都没下上也不算完，下完了再看（见 start）
-      if (this.starting || this.bps.size > 0 || this.late.size > 0 || later || this.wasmBps.size > 0 || (this.watches.length > 0 && this.firstStmt)) return;
+      if (this.starting || this.bps.size > 0 || [...this.resting, ...this.returning].some((i) => !this.byLocation(i)) || this.late.size > 0 || later || this.wasmBps.size > 0 || (this.watches.length > 0 && this.firstStmt)) return;
       reason = '页面刷新或跳转，要记录的函数都在没有地址的脚本里，记录结束';
     } else reason = '调试器断开，记录结束';
     this.active = false;
+    this.stopRests();
     if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
     this.bps.clear();
     this.ebps.clear();

@@ -69,7 +69,7 @@ export interface CaptureHooks {
   /** 一个断点的条件判断了一次（见 condition-checks.ts）：length 是 V8 编译它的那段脚本的长度 */
   onCondition?: (tabId: number, sid: string, length: number) => void;
   /** 发出了一个请求（sent）、收完了一个返回、收发了一条套接字消息。type：CDP 的资源类型（见 self-calls.ts） */
-  onTraffic?: (tabId: number, url: string, type: string, sent: boolean) => void;
+  onTraffic?: (tabId: number, url: string, type: string, sent: boolean, stack?: unknown) => void;
   /** 2026-12-18：要停收脚本通知了（见 stopScriptNotices）：记录加密调用、跟踪这些先收尾 */
   onScriptFlood?: (tabId: number) => Promise<void> | void;
   /** 2026-12-26：连上了一个子目标（Worker、跨站 iframe），还没放行：要赶在它的第一句之前下的断点在这里下 */
@@ -798,7 +798,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     noteRequest(tabId, sid, method, params);
     if (hooks.onTraffic) {
       const p = params as any;
-      if (method === 'Network.requestWillBeSent') hooks.onTraffic(tabId, String(p?.request?.url ?? ''), String(p?.type ?? ''), true);
+      if (method === 'Network.requestWillBeSent') hooks.onTraffic(tabId, String(p?.request?.url ?? ''), String(p?.type ?? ''), true, p?.initiator?.stack);
       else if (/^Network\.(?:loadingFinished|webSocketFrame(?:Sent|Received)|eventSourceMessageReceived)$/.test(method)) {
         const of = reqMetaOf(tabId).get(String(p?.requestId));
         if (of) hooks.onTraffic(tabId, of.url, of.type, method.endsWith('Sent'));

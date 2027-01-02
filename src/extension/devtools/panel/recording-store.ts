@@ -261,7 +261,7 @@ export function askToRecord(sc: Script, offset: number): void {
   if (askedFns.length > 12) askedFns.shift();
 }
 export type CallRecordEvent = { kind: 'call-record-rows'; rows: CallRecordRow[] } | { kind: 'call-record-stopped'; reason: string; total: number }
-  | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' }
+  | { kind: 'call-record-found'; point: number; found: CallRecordFound[]; tried: number } | { kind: 'call-record-muted'; point: number; why: 'hot' | 'nested' | 'dull' | 'deep' | 'heap' | /** 又接着记了 */ null }
   | { kind: 'call-record-climbed'; from: number; points: CallRecordClimbed[] } | { kind: 'call-record-unwatched'; what: CallRecordWatch['what'] };
 /** 停在浏览器自带的函数上、已经看过要不要从它往里追的那一处（脚本、行、列） */
 export const nativeSeedAsked = new Set<string>();
