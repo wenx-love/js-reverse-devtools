@@ -360,6 +360,9 @@ export async function startCallRecording(follow = false): Promise<void> {
     interface Planned { point: CallRecordPoint; key: string; depth: number; pre?: CallRecordFound[]; chain?: ChainArm[]; score?: number; sc?: Script; asked?: true }
     const say = (text: string): void => { callRec.note = text; updateCallRecBar(); };
     const selReq = selectedRequest();
+    // 2027-01-01 实测：脚本写在网页里的，不在「文件」列表里，点过字段才加进来（listFrameScripts）；没点字段就开始记录的，它里面的函数一个也没下断点，翻页一次都记不到。
+    // 开始之前也把发这次请求的调用栈上的加进来
+    if (selReq?.frames.length) await listFrameScripts(selReq.frames, () => doc === session.docStartedAt);
     // 看字段时记下的起点、要盯的函数，只有选中的还是那个接口的请求才用：试过上一个网站、在这个网站上没点字段就开始记录的，按选中的请求来
     const own = !selReq || session.fieldOf === requestPlace(selReq);
     // ① 往里追的起点：写这个字段的函数

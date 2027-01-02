@@ -311,7 +311,7 @@ export interface FlowStep {
   /** 返回值来自一个求出了定义位置的函数（还有下一层）；最后一层没有 */
   leads?: true;
 }
-/** 一路返回出来的函数按起点记住（同一个页面里函数不变；脚本重新加载后 scriptId 不同，自然是新的） */
+/** 一路返回出来的函数按起点（脚本编号、行、列）记住：同一个页面里函数不变。换了网页就清（request-list.ts 的 handlePageReset） */
 export const chainKept = new Map<string, FlowStep[]>();
 /** 这一层函数返回的东西、它把这个值交给了谁（读出来的名字）写成一句 */
 export function flowText(st: FlowStep): string {

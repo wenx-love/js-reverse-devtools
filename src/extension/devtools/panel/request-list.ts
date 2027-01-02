@@ -11,7 +11,7 @@ import { userBreakpoints } from './breakpoints.js';
 import { showRequestMenu } from './context-menu.js';
 import { clearSemanticEvidence } from './inline-values.js';
 import { aliasPairsBy, cryptoVectorsBy } from './restored-view.js';
-import { callRec, cryptoCalls, nativeCalls, primCalls, scanAheadSoon } from './recording-store.js';
+import { callRec, chainKept, cryptoCalls, nativeCalls, primCalls, scanAheadSoon } from './recording-store.js';
 import { redirectOf, riverDoc, riverTag } from './rounds.js';
 import { analysisClient } from './script-flow.js';
 import { REQ_MAX, archiveLoad, challengeBefore, listedOne, listedRequests, pendingCookies, reqCatOf, reqEmpty, reqPaneVisible, reqRowOf, reqTypeLabel, reqTypes, requests, shortReqUrl, updateRequestCounts } from './requests.js';
@@ -175,6 +175,8 @@ export function handlePageReset(reason: string): void {
   cryptoCalls.length = 0;
   nativeCalls.length = 0;
   primCalls.length = 0;
+  // 按脚本编号记的：新网页换了进程时编号从头数，会和旧的重复
+  chainKept.clear();
   // 记录着时刷新：新文档里在页面的脚本之前就盯上了浏览器自带的函数，「页面已经换掉了」不再成立
   if (callRec.active) { callRec.hooked = ''; callRec.tooOften = []; }
   session.recentValuesKept = null;

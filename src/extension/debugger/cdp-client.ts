@@ -93,9 +93,22 @@ const childMeta = new Map<string, Map<string, ScriptMetaInfo>>();
 const tk = (tabId: number, sid: string): string => tabId + '|' + sid;
 /** 很短的匿名脚本同样内容的只记最近几份：反调试每秒能新建上万段（见 tiny-scripts.ts） */
 const recentTiny = new WeakMap<Map<string, ScriptMetaInfo>, RecentTiny>();
-function noteMeta(metas: Map<string, ScriptMetaInfo>, params: any): void {
+/**
+ * 正在打开 Debugger 的会话（键见 tk）。打开时 V8 把已经有的脚本补报一遍，每一份带的调用栈是补报这一刻停在哪里，不是它在哪里生成的；补报的都在答复以前到
+ * （Edge、Chrome 159 实测，scripts/p61-enable-order.ts）。2027-01-01 用户（猿人学 match/1）：「这个网站的debugger在点记录加密调用的时候绕过不了」：先打开网页、后按 F12，
+ * DevTools 已经停在 uzt.js 的 debugger 上，插件这时才连上，eval 出来的脚本全成了「debugger 那一句生成的」。记录加密调用在那一句上下断点等它再 eval（call-recorder.ts 的
+ * evalSites），同一句上只要有一个成立的断点，「这里不再暂停」就不起作用：每 500 毫秒停一次，一直到停止记录
+ */
+const enabling = new Set<string>();
+async function enableDebugger(tabId: number, sid = ''): Promise<void> {
+  const k = tk(tabId, sid);
+  enabling.add(k);
+  try { await sendCommand(tabId, 'Debugger.enable', {}, SEND_TIMEOUT_MS, sid); } finally { enabling.delete(k); }
+}
+/** again：补报的（见 enabling），不知道是在哪里生成的 */
+function noteMeta(metas: Map<string, ScriptMetaInfo>, params: any, again: boolean): void {
   const id = String(params.scriptId);
-  const top = !params.url ? params.stackTrace?.callFrames?.[0] : undefined;
+  const top = !params.url && !again ? params.stackTrace?.callFrames?.[0] : undefined;
   metas.set(id, { ...(params.hash ? { hash: String(params.hash) } : {}), url: params.url || '', startLine: params.startLine || 0, startColumn: params.startColumn || 0,
     ...(top?.scriptId ? { from: { scriptId: String(top.scriptId), lineNumber: Number(top.lineNumber ?? 0), columnNumber: Number(top.columnNumber ?? 0) } } : {}) });
   if (!isTinyAnonymous(params)) return;
@@ -239,7 +252,7 @@ export function setSkipDebuggerStatements(tabId: number, enabled: boolean): void
     // 已经连上的 worker、iframe：现在才打开它们的 Debugger
     for (const { sid, full } of childSessions.get(tabId)?.values() ?? []) {
       if (full) continue;
-      void sendCommand(tabId, 'Debugger.enable', {}, SEND_TIMEOUT_MS, sid)
+      void enableDebugger(tabId, sid)
         .then(() => sendCommand(tabId, 'Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }, SEND_TIMEOUT_MS, sid))
         .catch(() => undefined);
     }
@@ -311,6 +324,7 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
   // 关的时候页面换了：resumeScriptNotices 已经重新打开，新页面不挂横幅、不清断点
   if (!floodOff.has(tabId)) return;
   // 这个会话的断点（「这里不再暂停」的、用户下的）随 Debugger 一起没了；worker、跨站 iframe 的会话不动
+  userBpIds.delete(tabId);
   const m = mutedDebugger.get(tabId);
   if (m) for (const [k, b] of [...m]) if (!b.sid) m.delete(k);
   for (const k of [...anonByHash.keys()]) if (k.startsWith(tk(tabId, '') + '|')) anonByHash.delete(k);
@@ -322,7 +336,7 @@ async function resumeScriptNotices(tabId: number): Promise<void> {
   floodMeters.delete(tk(tabId, ''));
   if (!floodOff.delete(tabId) || !attachedTabs.has(tabId)) return;
   try {
-    await sendCommand(tabId, 'Debugger.enable', {});
+    await enableDebugger(tabId);
     await sendCommand(tabId, 'Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }).catch(() => undefined);
     await sendCommand(tabId, 'Debugger.setAsyncCallStackDepth', { maxDepth: 16 }).catch(() => undefined);
     log(tabId, 'info', '页面换了，重新收脚本通知');
@@ -356,7 +370,7 @@ function clearDebuggerSkipState(tabId: number, keepMutes: boolean): void {
   for (const k of [...childMeta.keys()]) if (k.startsWith(tabId + '|')) childMeta.delete(k);
   for (const k of [...pausedSourceCache.keys()]) if (k.startsWith(tabId + '|')) pausedSourceCache.delete(k);
   if (!keepMutes) {
-    for (const m of [childSessions, targetNos, frameUrls, reqOwner, userBps, shownPause, waitingPauses]) m.delete(tabId);
+    for (const m of [childSessions, targetNos, frameUrls, reqOwner, userBps, userBpIds, shownPause, waitingPauses]) m.delete(tabId);
     for (const m of [groupSids, startPauses, firstStmtScripts, ownInstr, socketFeeds, resetAwaitingDocument]) for (const k of [...m.keys()]) if (k.startsWith(tabId + '|')) m.delete(k);
     mutedDebugger.delete(tabId);
     for (const k of [...anonByHash.keys()]) if (k.startsWith(tabId + '|')) anonByHash.delete(k);
@@ -525,7 +539,7 @@ function handleAttachedChild(tabId: number, params: any): void {
   void (async () => {
     try {
       if (full || !skipDebuggerOff.has(tabId)) {
-        await send('Debugger.enable');
+        await enableDebugger(tabId, sid);
         await send('Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: true }).catch(() => undefined);
       }
       if (full) {
@@ -717,6 +731,8 @@ function pageResetEvent(tabId: number): void {
   socketFeeds.get(k)?.reset();
   resetAwaitingDocument.add(k);
   reqOwner.delete(tabId);
+  // 换了进程，编号从头数：留着的话，新网页里编号撞上的脚本，它的 debugger 会当成记录器自己那一句，只放行、不设「不再暂停」，每次都停
+  firstStmtScripts.delete(k);
   // 「这里不再暂停」断点按哈希、URL 设，刷新后仍然有效（同样内容的脚本）；脚本编号作废
   clearDebuggerSkipState(tabId, true);
   void resumeScriptNotices(tabId);
@@ -755,6 +771,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
 
   if (method === 'Debugger.paused') {
     markPaused(tabId, sid, params);
+    { const mine = (Array.isArray((params as any)?.hitBreakpoints) ? (params as any).hitBreakpoints.map(String) : []).filter((id: string) => userBpIds.get(tabId)?.has(publicBp(tabId, sid, id))); if (mine.length) (params as any).obUser = mine; }
     heldOpen(k);
     pauseOurs.set(k, (Array.isArray((params as any)?.hitBreakpoints) && (params as any).hitBreakpoints.length > 0) || (params as any)?.reason === 'step');
     // 插桩暂停：不是用户的断点，不交给面板。DevTools 等其他客户端设的（例如为 source map 布断点）由设它的客户端恢复。
@@ -889,7 +906,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     if ((params as any)?.url === READ_URL || (params as any)?.url === OVER_URL) return;
     // 断点的条件（每判断一次编译一段）：也不是。记录加密调用的断点按它数判断了几次
     if (isConditionScript(params as any)) { const n = Number((params as any).length); if (!isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n); return; }
-    if (child && !child.full) { noteMeta(metasOf(tabId, sid), params); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
+    if (child && !child.full) { noteMeta(metasOf(tabId, sid), params, enabling.has(k)); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
   } else if (method === 'Runtime.executionContextCreated') {
     // 新文档的默认上下文（扩展的隔离世界 isDefault 为 false，不算）
     const ctx = (params as any)?.context;
@@ -989,7 +1006,7 @@ async function open(tabId: number, again: boolean): Promise<void> {
     await sendCommand(tabId, 'Runtime.enable', {});
     const same = [...(docContexts.get(tabId) ?? [])].some((x) => before?.has(x));
     if (before?.size ? !same : again) hooks.onReset?.(tabId, 'page changed while detached');
-    await sendCommand(tabId, 'Debugger.enable', {});
+    await enableDebugger(tabId);
     // 2026-12-01 jianyu360：obfuscator.io 的 debugProtection 在页面启动时递归生成几千段 Function("debugger")。
     // V8 只有在所有调试会话都把匿名脚本列入忽略列表时才跳过这些 debugger（几乎不花时间）；本会话先列入，
     // DevTools 那边由用户在设置 → 忽略列表里勾选「来自 eval 或控制台的匿名脚本」（插件提示）。旧版 Chrome 不支持时忽略
@@ -1156,20 +1173,29 @@ export async function setUserBreakpoint(tabId: number, at: { url?: string; scrip
     all.set(breakpointId, bp);
     userBps.set(tabId, all);
     // 同一个地址的脚本也可能在 Worker、跨站 iframe 里：现在有的都下，以后连上的在放行之前下（handleAttachedChild）
+    noteUserBp(tabId, breakpointId);
     const more = await Promise.all([...(childSessions.get(tabId)?.values() ?? [])].filter((c) => c.full).map((c) => placeUserBp(tabId, bp, c.sid)));
     return { breakpointId, location: [r?.locations, ...more].find((x) => Array.isArray(x) && x.length)?.[0] };
   }
   if (!at.scriptId) throw new Error('没有脚本地址或编号');
   const { condition, ...where } = pos as typeof pos & { condition?: string };
   const r = await sendCommand(tabId, 'Debugger.setBreakpoint', { location: { scriptId: at.scriptId, ...where }, ...(condition ? { condition } : {}) });
+  noteUserBp(tabId, String(r?.breakpointId ?? ''));
   return { breakpointId: String(r?.breakpointId ?? ''), location: r?.actualLocation };
 }
 
 /** 用户在面板里下的断点（按地址、内容哈希的）：面板拿着主页面那个会话给的编号，子目标里各有各的 */
 interface UserBp { params: Record<string, unknown>; ids: Map<string, string> }
 const userBps = new Map<number, Map<string, UserBp>>();
+/**
+ * 现在是用户的断点的编号（面板拿着的那个），连按脚本编号下的。V8 的编号是按行、列、地址拼的：记录加密调用在同一处下过、撤掉了的，编号和用户后来下的一样。
+ * 2027-01-01 实测：记录器一直记得自己撤掉过的编号，停在上面就直接放行（call-recorder.ts 的 retired），停掉记录以后在同一处下的断点永远停不住，重开 DevTools 也没用，
+ * 重新加载插件才好。停下时把用户的标出来（params.obUser），记录器不放行
+ */
+const userBpIds = new Map<number, Set<string>>();
 /** 是用户断点的条件（翻出来的代码上的）：判断多少次都是用户要的，不算到记录加密调用的断点头上（它按条件的长度认自己的，判断得太频繁就撤，见 condition-checks.ts） */
 const isUserCondition = (tabId: number, length: number): boolean => [...(userBps.get(tabId)?.values() ?? [])].some((b) => String(b.params.condition ?? '').length === length);
+function noteUserBp(tabId: number, id: string): void { if (id) userBpIds.set(tabId, (userBpIds.get(tabId) ?? new Set<string>()).add(id)); }
 async function placeUserBp(tabId: number, bp: UserBp, sid: string): Promise<any[] | undefined> {
   try {
     const r = await sendCommand(tabId, 'Debugger.setBreakpointByUrl', bp.params, SEND_TIMEOUT_MS, sid);
@@ -1186,6 +1212,7 @@ function publicBp(tabId: number, sid: string, id: string): string {
 export async function removeUserBreakpoint(tabId: number, breakpointId: string): Promise<void> {
   const ids = userBps.get(tabId)?.get(breakpointId)?.ids;
   userBps.get(tabId)?.delete(breakpointId);
+  userBpIds.get(tabId)?.delete(breakpointId);
   if (ids) await Promise.all([...ids].map(([sid, id]) => sendCommand(tabId, 'Debugger.removeBreakpoint', { breakpointId: id }, SEND_TIMEOUT_MS, sid).catch(() => undefined)));
   await sendCommand(tabId, 'Debugger.removeBreakpoint', { breakpointId });
 }
@@ -1372,7 +1399,7 @@ function metasOf(tabId: number, sid: string): Map<string, ScriptMetaInfo> {
 }
 function handleScriptParsed(tabId: number, sid: string, params: any): void {
   noteFlood(tabId, sid, params);
-  noteMeta(metasOf(tabId, sid), params);
+  noteMeta(metasOf(tabId, sid), params, enabling.has(tk(tabId, sid)));
   guardMutedStorm(tabId, sid, params.hash);
   const info: ScriptParsedInfo = {
     scriptId: params.scriptId,

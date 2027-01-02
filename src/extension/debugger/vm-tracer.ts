@@ -102,6 +102,8 @@ export class VmTracer {
     this.pendingStep = null;
     this.wasmOpen = [];
     const natives: { label: string; ok: boolean; entry?: boolean; error?: string }[] = [];
+    // 浏览器自带的函数，同一个网页进程里的标签页共用一份：只在这个网页里停（见 call-recorder.ts 的 hereOnly）
+    const origin = plan.natives.length ? await pageOrigin(this.send) : null, here = origin === null ? {} : { condition: asCondition(onlyIn(origin)) };
     for (const n of plan.natives) {
       try {
         // 只读地取函数对象（不调用）
@@ -110,7 +112,7 @@ export class VmTracer {
         if (r?.exceptionDetails || !o || o.type !== 'function' || !o.objectId) { natives.push({ label: n.label, ok: false, error: '页面里没有这个函数' }); continue; }
         const props = await this.send('Runtime.getProperties', { objectId: o.objectId, ownProperties: true });
         const entry = !!(props?.internalProperties ?? []).find((p: any) => p.name === '[[FunctionLocation]]');
-        const bp = await this.send('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId });
+        const bp = await this.send('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, ...here });
         if (!bp?.breakpointId) { natives.push({ label: n.label, ok: false, error: '设不上断点' }); continue; }
         this.bps.set(bp.breakpointId, { kind: 'native', label: n.label, result: n.result, entry });
         natives.push({ label: n.label, ok: true, ...(entry ? { entry: true } : {}) });
@@ -404,13 +406,16 @@ export class VmTracer {
   }
 
   /**
-   * 页面刷新、调试器断开：JS 的断点随旧文档失效，不用撤。2026-12-07 gdtv.cn：WASM 的不一定——V8 沿用同一个脚本时还在模块里，
+   * 页面刷新、调试器断开：脚本里的断点随旧文档失效，不用撤；浏览器自带函数上的不一定，要撤（见 call-recorder.ts 的 dropNative）。2026-12-07 gdtv.cn：WASM 的不一定——V8 沿用同一个脚本时还在模块里，
    * 记成留下的（页面刷新时；调试器断开了就管不了了）
    */
   reset(reason: string): void {
     if (!reason.startsWith('页面')) this.leftovers.clear();
     if (!this.active) return;
-    if (reason.startsWith('页面')) for (const bp of this.bps.values()) if (bp.kind === 'wasm') this.leftovers.add(bp.sid, [bp.col]);
+    if (reason.startsWith('页面')) for (const [id, bp] of this.bps) {
+      if (bp.kind === 'wasm') this.leftovers.add(bp.sid, [bp.col]);
+      else if (bp.kind === 'native') void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+    }
     this.active = false;
     if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
     for (const w of this.waiting.values()) w(null);

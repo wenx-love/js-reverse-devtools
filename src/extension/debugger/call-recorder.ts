@@ -321,6 +321,11 @@ const WRAP_UP_MS = 500;
 const EVAL_TIMEOUT_MS = 300;
 /** 停在 eval 那一处、设了「脚本开始执行前」的断点以后，这么久还没停下就撤掉（见 evalSites） */
 const EVAL_WAIT_MS = 5000;
+/**
+ * 连着停在 eval 那一处这么多次、页面又运行了 EVAL_WAIT_MS 以上，都没等到记着的函数：先改成只在有人操作的时候停，还等不到就不再停在那里。
+ * 那一处多半是页面 eval 各种代码都走的一个小函数，或者根本不是 eval（2027-01-01 match/1：认成了定时器里的 debugger 那一句）。停一次要放行两回，定时器里的会一直闪到停止记录
+ */
+const EVAL_DRY_STOPS = 10;
 /** 跟进 eval 的情况最多往日志里写这么多行 */
 const EVAL_LOGS = 12;
 /** 开始时哪些函数跟进 eval，最多往日志里写这么多行 */
@@ -786,7 +791,9 @@ export class CallRecorder {
   private evalLogs = 0;
   /** 开始时跟进 eval 的日志写了几行（见 ARM_LOGS） */
   private armLogs = 0;
-  private evalSites = new Map<string, { from: { scriptId: string; lineNumber: number; columnNumber: number }; /** 断点下在哪里；是不是带着条件（见 renewEvals） */ at?: { scriptId: string; lineNumber: number; columnNumber: number }; quiet?: boolean; id?: string; tpl: Map<number, { src: string; fn: number; body: number; end: number }> }>();
+  private evalSites = new Map<string, { from: { scriptId: string; lineNumber: number; columnNumber: number }; /** 断点下在哪里；是不是带着条件（见 renewEvals） */ at?: { scriptId: string; lineNumber: number; columnNumber: number }; quiet?: boolean; id?: string; tpl: Map<number, { src: string; fn: number; body: number; end: number }>; /** 上次等到记着的函数以后又停了几次、从什么时候起；calm：只在有人操作的时候停（见 EVAL_DRY_STOPS） */ dry?: number; dryFrom?: number; calm?: boolean }>();
+  /** 停了很多次都没等到、不再跟进的那几处（evalSites 的 key） */
+  private evalOff = new Set<string>();
   /** eval 那一处的断点编号 → evalSites 的 key */
   private ebps = new Map<string, string>();
   /** 设着的「脚本开始执行前」的断点：在哪一处 eval 时设的、什么时候（到时没停下就撤，见 EVAL_WAIT_MS） */
@@ -989,6 +996,8 @@ export class CallRecorder {
   /** WASM 断点的条件里写的是哪一份网页（开始的时间，读不到的是 null，见 onlyIn），是给第几份文档读的 */
   private wasmOrigin: number | null = null;
   private wasmDoc = -1;
+  /** 同上，给浏览器自带函数的断点用（见 hereOnly）：每次下之前现问的 */
+  private nativeOrigin: number | null = null;
   /** 下过断点的 WASM 脚本（编号）：记录着的时候新报上来的别的模块也下上 */
   private wasmArmed = new Set<string>();
   /** 这一份文档里调试器报过的 WASM 脚本（编号） */
@@ -1207,6 +1216,7 @@ export class CallRecorder {
     this.heapVia = undefined;
     this.primArmedAt = 0; this.primsSlow = false; this.primsOff = false; this.heapMin = null; this.heapAt = 0; this.heapSoft = false; this.heapOver = 0; this.heapHard = 0;
     this.wbps.clear();
+    this.nativeOrigin = null;
     this.watchGroups = [];
     this.watchRecent.clear();
     this.watchMuted.clear();
@@ -1453,6 +1463,9 @@ export class CallRecorder {
     // 求到的函数自己一组：正在读值的那次暂停、换了网页以后另一边正在下的那一轮，各放各的
     const group = GROUP + '-watch-' + ++this.groupNo;
     this.watchGroups.push(group);
+    // Worker 有自己的一份，不和别的网页共用，也没有「最外面的网页」可问
+    const origin = this.hooks.worker ? null : await pageOrigin(this.send);
+    if (doc === this.docs) this.nativeOrigin = origin;
     // 几个一起下：停在新网页最前面下的时候，页面少等一会
     return Promise.all(this.watches.map(async (w, i): Promise<{ ok: boolean; native?: boolean; error?: string }> => {
       const exprs = [WATCH_EXPR[w.what]];
@@ -1468,11 +1481,10 @@ export class CallRecorder {
           const loc = await this.locationOf(o.objectId);
           // 又换了网页：不下了，新网页最前面那次停下时下。接着下的话，这里求到的可能已经是新网页里的，两边抢着下同一处
           if (doc !== this.docs) break;
-          const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, condition: this.checks.name(-1 - i, watchStop(w, this.quiet.has(-1 - i))) });
+          const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, condition: this.watchWhen(i) });
           const id = String(bp?.breakpointId ?? '');
           if (!id) continue;
-          // 等答复的时候网页换了：它随旧网页没了（见 reset），不用撤
-          if (doc !== this.docs) break;
+          if (doc !== this.docs) { this.lateNative(id); break; }
           this.wbps.set(id, { watch: i, native: !loc, fn: String(o.objectId) });
           ok = true;
           if (native === undefined || !loc) native = !loc;
@@ -1487,6 +1499,15 @@ export class CallRecorder {
   }
 
   /**
+   * 浏览器自带函数的断点只在下它的这个网页里停。2027-01-01 用户：「每次测试完一个案例之后，另一个案例就要重新刷新这个插件……不然点记录加密调用然后翻页断点都没有触发了」。
+   * Edge 159 实测：同一个网页进程里的标签页共用浏览器自带的函数（网页用 window.open 打开的新标签页就在同一个进程里）。上一个案例的标签页还在记录时，
+   * 新标签页一调用 XMLHttpRequest.open 就停在它的断点上；新标签页的调试会话不认得这个断点，当成用户的，页面一直停着，请求发不出去，只有重新加载插件才好。
+   * 条件里写上这个网页是什么时候开始的（见 wasm-frames.ts 的 onlyIn），别的标签页、这个标签页的下一个网页都不成立
+   */
+  private hereOnly(): string[] { return this.nativeOrigin === null ? [] : [onlyIn(this.nativeOrigin)]; }
+  private watchWhen(i: number): string { return this.checks.name(-1 - i, [...this.hereOnly(), watchStop(this.watches[i], this.quiet.has(-1 - i))].join(' && ')); }
+
+  /**
    * 盯着的这几个换成现在的条件，还下在原来那个函数上：页面这时可能已经把它换成自己的了，再求一次求到的是换上去的那个。
    * 撤和下连着发；同一个函数上的断点编号不变，答复回来以前停下的照原来的认
    */
@@ -1494,7 +1515,7 @@ export class CallRecorder {
     const doc = this.docs;
     await Promise.all([...this.wbps].filter(([, b]) => list.includes(b.watch) && !this.watchMuted.has(b.watch)).map(async ([id, b]) => {
       void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
-      const r = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: b.fn, condition: this.checks.name(-1 - b.watch, watchStop(this.watches[b.watch], this.quiet.has(-1 - b.watch))) }).catch(() => null);
+      const r = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: b.fn, condition: this.watchWhen(b.watch) }).catch(() => null);
       const now = String(r?.breakpointId ?? '');
       if (now === id || doc !== this.docs) return;
       const on = this.wbps.get(id) === b;
@@ -1503,6 +1524,21 @@ export class CallRecorder {
       if (now && on) this.wbps.set(now, b); else if (now) this.discard(now);
     }));
   }
+
+  /**
+   * 换了网页：下在浏览器自带函数上的断点都撤掉，趁新网页的第一段脚本还没执行（那时才重新下，编号可能和这些一样）。
+   * 原来以为它们随旧网页没了，不撤（2026-12-16 在 Chrome 159 里核对：刷新、后退，新网页里都是另一些编号）。那是因为换网页时浏览器连调试会话一起重建；
+   * 2027-01-01 实测：浏览器不重建会话的时候（--disable-features=RenderDocument，同一个网站里换网页、刷新），它们一直留在 V8 里：新网页里同一个函数再也下不上
+   * （already exists），新网页的脚本还会停在它们上面，编号已经不认得了，当成用户的断点，页面停死。断开调试才清得掉，也就是要重新加载插件。已经没了的，撤的命令不起作用
+   */
+  private dropNative(): void {
+    for (const id of [...this.wbps.keys(), ...this.pbps.keys()]) this.discard(id);
+    this.wbps.clear();
+    this.pbps.clear();
+    this.nativeOrigin = null;
+  }
+  /** 等答复的时候网页换了的那一个：也撤。编号和新网页里已经下好的一样的不撤，撤的会是新的 */
+  private lateNative(id: string): void { if (!this.wbps.has(id) && !this.pbps.has(id)) this.discard(id); }
 
   private dropWatchGroups(): void {
     for (const objectGroup of this.watchGroups.splice(0)) void this.send('Runtime.releaseObjectGroup', { objectGroup }).catch(() => undefined);
@@ -1582,6 +1618,7 @@ export class CallRecorder {
     const body = scriptOffset(t, p.start), end = scriptOffset(t, p.end), fn = body >= 0 ? functionAt(src, body) : -1;
     if (fn < 0 || end <= body) return false;
     const key = from.scriptId + ':' + from.lineNumber + ':' + from.columnNumber;
+    if (this.evalOff.has(key)) return false;
     let site = this.evalSites.get(key);
     if (!site) {
       site = { from, tpl: new Map() };
@@ -1602,11 +1639,11 @@ export class CallRecorder {
   private renewEvals(): void {
     for (const [key, site] of this.evalSites) {
       if (!site.id || !site.at) continue;
-      const left = [...site.tpl.keys()].filter((i) => !this.muted.has(i) && !this.gone.has(i)), quiet = left.every((i) => this.quiet.has(i));
+      const left = [...site.tpl.keys()].filter((i) => !this.muted.has(i) && !this.gone.has(i)), quiet = !!site.calm || left.every((i) => this.quiet.has(i));
       if (left.length && quiet === !!site.quiet) continue;
       const id = site.id;
+      if (!left.length) { this.dropEvalSite(key); continue; }
       void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
-      if (!left.length) { this.evalSites.delete(key); this.ebps.delete(id); this.retire(id); continue; }
       site.quiet = quiet;
       // 同一处的编号不变；答复回来以前停下的照原来的认
       void this.put('Debugger.setBreakpoint', { location: site.at, ...(quiet ? { condition: asCondition(USER_ACTS) } : {}) }).catch(() => null).then((r) => {
@@ -1618,6 +1655,33 @@ export class CallRecorder {
         this.ebps.set(now, key);
       });
     }
+  }
+
+  /** 不再停在这一处 */
+  private dropEvalSite(key: string): void {
+    const id = this.evalSites.get(key)?.id;
+    this.evalSites.delete(key);
+    if (this.instr?.site === key) this.dropInstr();
+    if (!id) return;
+    this.ebps.delete(id);
+    this.retire(id);
+    void this.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined);
+  }
+
+  /** 又停在了 eval 那一处，正在等它 eval 出记着的函数。等了太多次的少停、不停（见 EVAL_DRY_STOPS）：给 true，这一次也不等了 */
+  private tooDry(key: string): boolean {
+    const site = this.evalSites.get(key), now = this.pageTime();
+    // 正等着的是别的一处：这一次没轮到它，不算
+    if (!site || (this.instr && this.instr.site !== key)) return false;
+    site.dry = (site.dry ?? 0) + 1;
+    site.dryFrom ??= now;
+    if (site.dry <= EVAL_DRY_STOPS || now - site.dryFrom < EVAL_WAIT_MS) return false;
+    this.hooks.log('info', '记录加密调用：在脚本 ' + site.from.scriptId + ' 第 ' + (site.from.lineNumber + 1) + ' 行（eval 那一处）连着停了 ' + site.dry + ' 次，都没有生成记着的函数，' + (site.calm ? '不再停在那里' : '改成只在有人操作页面的时候停'));
+    site.dry = 0;
+    site.dryFrom = undefined;
+    if (this.instr?.site === key) this.dropInstr();
+    if (!site.calm) { site.calm = true; this.renewEvals(); } else { this.evalOff.add(key); this.dropEvalSite(key); }
+    return true;
   }
 
   /**
@@ -1633,7 +1697,7 @@ export class CallRecorder {
 
   /** 停在 eval 那一处：设「脚本开始执行前」的断点再继续，接着要 eval 的那一份一开始执行就停下（见 onEvalEntry） */
   private async onEvalSite(key: string, resume: boolean, gen: number): Promise<void> {
-    if (this.active && !this.instr && this.evalSites.get(key)?.tpl.size) {
+    if (this.active && !this.tooDry(key) && !this.instr && this.evalSites.get(key)?.tpl.size) {
       // 后台的会话把匿名脚本列入了忽略列表（cdp-client 的 skipAnonymous，挡反调试的 debugger），V8 在忽略的脚本里也不停在「开始执行前」（Chrome 159 实测）：
       // 到停下为止先不忽略（见 dropInstr）。这中间页面匿名脚本里的 debugger 照样由 cdp-client 跳过
       await this.read(gen, 'Debugger.setBlackboxPatterns', { patterns: [], skipAnonymous: false }).catch(() => null);
@@ -1687,6 +1751,8 @@ export class CallRecorder {
           const fn = movedTo(tp.src, tp.fn, tp.body, tp.end, src);
           if (fn < 0) continue;
           if (this.instr === x) this.dropInstr();
+          site.dry = 0;
+          site.dryFrom = undefined;
           const by = fn - tp.fn;
           // 上一份里的断点都在已经执行完的脚本里，再也停不到：撤掉，这一份里重新下
           this.removeBps(index);
@@ -2244,7 +2310,9 @@ export class CallRecorder {
     }
     /** 停在了哪几处调用的地方（见 LoopCall）；撤掉了的和这些，都是记录自己的 */
     const sites = [...this.sites].filter(([, x]) => x.id && hits.includes(x.id));
-    const own = (h: string): boolean => this.retired.has(h) || sites.some(([, x]) => x.id === h);
+    // 编号一样、现在是用户下的（见 cdp-client.ts 的 userBpIds）：不是
+    const users: string[] = Array.isArray(params?.obUser) ? params.obUser : [];
+    const own = (h: string): boolean => !users.includes(h) && (this.retired.has(h) || sites.some(([, x]) => x.id === h));
     // WASM 导出函数的入口、出口
     const wasmHits = hits.filter((h) => this.wasmBps.has(h));
     if (wasmHits.length) {
@@ -3244,10 +3312,11 @@ export class CallRecorder {
         const o = all ? all[i] : await this.evalOne(callFrameId, pr.expr, gen);
         if (!o?.objectId || o.type !== 'function') return;
         const loc = await this.locationOf(o.objectId, (m, q) => this.read(gen, m, q));
-        const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId });
+        const here = this.hereOnly()[0];
+        const bp = await this.put('Debugger.setBreakpointOnFunctionCall', { objectId: o.objectId, ...(here ? { condition: asCondition(here) } : {}) });
         const id = String(bp?.breakpointId ?? '');
-        // 等答复的时候网页换了：它们随旧网页没了，不用撤
-        if (id && doc === this.docs) this.pbps.set(id, { prim: i, native: !loc });
+        if (!id) return;
+        if (doc === this.docs) this.pbps.set(id, { prim: i, native: !loc }); else this.lateNative(id);
       } catch { /* 这一个不记 */ }
     }));
     this.releaseGroup(gen);
@@ -4776,6 +4845,7 @@ export class CallRecorder {
     this.bps.clear();
     this.ebps.clear();
     this.evalSites.clear();
+    this.evalOff.clear();
     this.once.clear();
     this.forgetLoops();
     this.late.clear();
@@ -4820,6 +4890,9 @@ export class CallRecorder {
     this.onResumed();
     this.docs++;
     this.lastGen = this.pauseGen;
+    // 新网页、重新连上以后，脚本编号可能和以前的重复（换了进程时从头编）：旧的源码不留。2027-01-01 实测：原来只在记录着的时候清，停掉记录再去下一个网站，
+    // 记录器拿着上一个网站的源码去找调用者、调用处的实参，找不到：同一个网页第一次测记到两次，先测过别的网站只记到一次，重新加载插件才好
+    this.sources.clear();
     // 换了文档：调试器报过的 WASM 脚本要重新报；调试器断开：留下的断点也管不了了
     this.wasmLive.clear();
     if (!reason.startsWith('page')) this.leftovers.clear();
@@ -4831,6 +4904,7 @@ export class CallRecorder {
       // 2026-12-18：eval 那一处是按编号下的，随旧文档没了；设着的「脚本开始执行前」的断点撤掉
       this.ebps.clear();
       this.evalSites.clear();
+      this.evalOff.clear();
       this.dropInstr();
       // 2026-12-15：按位置下的点随旧文档没了，不再占 POINTS_MAX 的名额。往上找过的调用者只留有地址的（新文档里换了脚本编号也认得出来，
       // 见 climbKey），次数只算它们。原来都留着：CLIMB_MAX 刷新一次就用完，之后不再往上找；有地址的在新文档里换了编号，又当成新的加一遍
@@ -4854,8 +4928,7 @@ export class CallRecorder {
       }
       this.nests.clear();
       this.waiting.clear();
-      // 新文档的脚本编号可能和旧文档的重复（换了进程时从头编）：旧的源码、按编号认的都不留
-      this.sources.clear();
+      // 按编号认的也不留
       this.heads.clear();
       this.checked.clear();
       for (const pl of this.planned.values()) pl.sid = '';
@@ -4882,11 +4955,9 @@ export class CallRecorder {
       // 现在都留着：停下时按位置认（wasmAt），调试器把脚本重新报上来时在同一处重新下（onWasmScript）
       for (const b of this.wasmAt.values()) this.wasmStale.add(b.sid);
       if (this.wasmDoc >= 0) this.busy = this.busy.then(() => this.bounded(() => this.wasmHere()));
-      // 盯着的浏览器自带函数随旧文档失效：新文档的第一段脚本前重新下（「脚本第一条语句前暂停」一直开着）。下在它们上面的断点不用撤：也随旧网页没了，新网页里是另一些编号
-      // （2026-12-16 在 Chrome 159 里核对：刷新、在同一个进程里重新加载、后退回到缓存里的旧网页，都是）
-      this.wbps.clear();
+      // 盯着的浏览器自带函数随旧文档失效：新文档的第一段脚本前重新下（「脚本第一条语句前暂停」一直开着）
+      this.dropNative();
       this.dropWatchGroups();
-      this.pbps.clear();
       this.primOpen = [];
       this.watchArmed = false;
       this.hookedNow = null;
@@ -4901,6 +4972,10 @@ export class CallRecorder {
     this.active = false;
     if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null; }
     this.bps.clear();
+    this.ebps.clear();
+    this.evalSites.clear();
+    this.evalOff.clear();
+    if (this.instr) { clearTimeout(this.instr.timer); this.instr = null; }
     this.wbps.clear();
     this.wasmBps.clear();
     this.pbps.clear();
