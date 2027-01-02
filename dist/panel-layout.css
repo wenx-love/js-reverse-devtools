@@ -71,6 +71,8 @@ body { overflow: hidden; }
 .req-row .req-method { font-family: var(--mono, Menlo, Consolas, monospace); font-size: 11px; }
 .req-row .req-url { overflow: hidden; text-overflow: ellipsis; }
 .req-row .req-kind { flex: none; font-size: 11px; padding: 0 5px; border-radius: 8px; background: #f3ecdc; color: #8a5a00; }
+/* 2027-01-02：返回内容是密文（request-marks.ts） */
+.req-row .req-kind.sealed { background: #fde7e4; color: #b3261e; }
 /* 2026-12-04 用户：「界面美化」。详情：头部一行（方法、类型、地址、状态），下面按节分卡片 */
 .req-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
 .req-head-url { flex: 1; min-width: 0; font-family: var(--mono, Menlo, Consolas, monospace); font-size: 12px; color: #1f2328; word-break: break-all; }
@@ -160,7 +162,8 @@ body { overflow: hidden; }
 .req-prov-line.river-sub { padding-left: 11px; }
 .req-prov-line.river-seen { margin-top: 4px; padding-left: 11px; font-size: 11px; color: #8c959f; }
 /* 2026-12-14 用户：「把导出这一轮变成一个按钮放在最后面」：瑞数一节末尾的按钮，和上面第 4 步隔开（panel.ts 的 riverSection） */
-.req-prov-line.river-export { margin-top: 12px; }
+/* 2027-01-01 用户：「在最后放一个复现代码的按钮（位置和“导出这一轮”的地方一样，就是在最后）」（repro-row.ts） */
+.req-prov-line.river-export, .req-prov-line.repro-row { margin-top: 12px; }
 /* 参数框（panel.ts 的 paramBox）：密钥、IV 这类参数一起放在一个框里，一个参数一行——左边名字，右边上面是值、下面小字是长度、十六进制、来历 */
 .req-params { margin: 5px 0 6px; padding: 2px 10px; background: #fafbfc; border: 1px solid #dfe5ec; border-left: 3px solid #9db7d5; border-radius: 4px; }
 .req-params > .req-prov-line { display: grid; grid-template-columns: minmax(44px, max-content) 1fr; column-gap: 10px; align-items: baseline; margin: 0; padding: 6px 0; line-height: 1.5; }
@@ -171,7 +174,7 @@ body { overflow: hidden; }
 .req-params .pm { order: 1; margin-right: 10px; font-size: 11px; color: #6e7781; word-break: break-all; }
 .req-params .pm:empty, .req-params .px { display: none; }
 .req-params .pn { color: #424a53; }
-/* 请求详情的自定义算法卡片。标题在卡片外，沿用普通加密方式的字号、颜色和字重。 */
+/* 请求详情的自定义算法卡片。标题在卡片外，沿用普通加密方式的字号、颜色和字重。面板没有深色主题，卡片也不跟着系统变黑（2027-01-01） */
 .req-arith {
   container: arith / inline-size;
   --ar-line: #d5e0ec; --ar-ink: #1b344d; --ar-muted: #53687e; --ar-well: #f4f8fd;
@@ -233,8 +236,33 @@ body { overflow: hidden; }
 .req-arith .req-params .pt { color: var(--ar-blue); }
 .req-arith .req-params .pm { color: var(--ar-muted); }
 .req-arith .req-params [data-emphasis='key'] .pt { color: var(--ar-key); font-weight: 600; }
-.req-arith .arith-steps .pk { justify-self: start; padding: 1px 5px; color: var(--ar-blue); background: var(--ar-tint); border-radius: 4px; }
-.req-arith .arith-steps .req-prov-line[title]:hover { background: var(--ar-well); }
+/* 计算步骤（algorithm-card.ts 的 stepFlow）：左边圆圈里是第几步，竖线连到下一步；右边做什么、改过的常量、这次算出的值 */
+.req-arith > .req-prov-line.arith-equation:has(+ .arith-flow) { margin-bottom: 9px; }
+/* 式子、算出的值里英文用等宽字体，中文用界面上的字体（等宽字体没有中文，会换成一种不搭的） */
+.req-arith > .req-prov-line.arith-equation, .req-arith .arith-got { font-family: Consolas, Menlo, 'Microsoft YaHei UI', 'Microsoft YaHei', 'PingFang SC', monospace; }
+.arith-step { position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr); column-gap: 10px; padding-bottom: 11px; }
+.arith-step:last-child { padding-bottom: 1px; }
+.arith-step::before {
+  content: attr(data-no); grid-column: 1; grid-row: 1; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--ar-tint); color: var(--ar-blue); font-size: 11px; font-weight: 700; line-height: 20px; text-align: center;
+}
+.arith-step:not(:last-child)::after { content: ''; position: absolute; left: 9.5px; top: 23px; bottom: 3px; width: 1px; background: var(--ar-line); }
+.arith-step.final::before { background: var(--ar-green); color: #fff; }
+.arith-step > * { grid-column: 2; min-width: 0; }
+.arith-step > .req-prov-line { padding: 0; line-height: 20px; color: var(--ar-ink); }
+.arith-step .pk { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.arith-step .arith-op { font-weight: 700; }
+.arith-step .req-prov-line[title] { cursor: help; }
+.arith-out { display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 8px; margin-top: 2px; }
+.req-arith .arith-got { min-width: 0; padding: 1px 7px; border-radius: 4px; background: var(--ar-well); color: var(--ar-blue); word-break: break-all; user-select: all; }
+.req-arith .arith-got.more { cursor: pointer; }
+.arith-step.final .arith-got { color: var(--ar-green); font-weight: 600; }
+/* 一行放得下几组就放几组，上下对齐；后面带说明的单独占一行，空出来的位置由下一组补上 */
+.arith-swaps { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, max-content)); grid-auto-flow: dense; gap: 2px 20px; margin: 3px 0 4px; padding: 4px 9px 5px; border-left: 2px solid var(--ar-key); background: #f9f6ff; border-radius: 0 4px 4px 0; }
+.arith-swaps > .arith-note, .arith-swap.wide { grid-column: 1 / -1; }
+.arith-swap { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
+.arith-swap .from { color: var(--ar-muted); }
+.arith-swap .to { color: var(--ar-key); font-weight: 600; }
 @container arith (max-width: 540px) {
   .arith-pair { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .arith-arrow { display: none; }
@@ -244,18 +272,6 @@ body { overflow: hidden; }
   .arith-facts, .arith-row, .req-arith .req-params > .req-prov-line { grid-template-columns: minmax(0, 1fr); }
   .arith-row { row-gap: 2px; }
   .arith-label { color: var(--ar-muted); font-size: 11px; }
-}
-@media (prefers-color-scheme: dark) {
-  .req-arith {
-    background: #202832; --ar-line: #3b4b60; --ar-ink: #e3ebf5; --ar-muted: #abbdd1; --ar-well: #17212e;
-    --ar-blue: #98c9ff; --ar-tint: #253e5a; --ar-green: #7cddbc; --ar-key: #d4baff; --ar-key-bg: #3c3058;
-    --ar-warning: #f0bf73;
-  }
-  .rule-menu-btn { color: #abbdd1; }
-  .rule-menu-btn:hover, .rule-menu-btn[aria-expanded='true'] { background: #17212e; color: #98c9ff; }
-  .rule-menu-pop { background: #202832; border-color: #3b4b60; }
-  .rule-menu-item { color: #e3ebf5; }
-  .rule-menu-item:hover, .rule-menu-item:focus-visible { background: #253e5a; color: #98c9ff; }
 }
 /* 加密过程的每一步（panel.ts 的 processLines） */
 .req-prov-line[data-role='step'] { padding: 2px 6px; border-radius: 3px; font-family: var(--mono, Menlo, Consolas, monospace); font-size: 11.5px; word-break: break-all; }
@@ -789,6 +805,11 @@ tr.code-row.jump-line td.line-code { background: rgba(59, 130, 246, 0.16); trans
 .wasm-line { font-family: Consolas, Menlo, monospace; padding: 1px 0 1px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #303030; }
 .wasm-line .wasm-sig { color: #7a7a86; }
 .wasm-line .wasm-calls { color: #2f6f3e; font-family: inherit; }
+.wasm-line .wasm-algos { color: #1f6feb; font-family: inherit; }
+.wasm-tojs { margin-left: 10px; padding: 0 6px; border: 1px solid #d0d0d8; border-radius: 3px; background: #ffffff; color: #1f6feb; font-size: 11px; line-height: 16px; cursor: pointer; }
+.wasm-tojs:hover { background: #eef4ff; border-color: #1f6feb; }
+.wasm-algo { color: #1f6feb; cursor: help; }
+.wasm-algo.changed { color: #b35900; }
 .wasm-line.signer .wasm-name { font-weight: 600; color: #8a5a00; }
 .wasm-line.signer::before { content: '●'; color: #d08a00; font-size: 8px; margin: 0 4px 0 -10px; vertical-align: 1px; }
 .wasm-more { margin-top: 4px; }

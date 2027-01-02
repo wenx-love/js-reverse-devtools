@@ -1,6 +1,6 @@
-import { W as WasmLeftovers, a as WASM_RUNTIME, w as wasmBreakpoints, b as wasmFrameUrl, c as wasmModuleName, o as onlyIn, p as pageOrigin, n as noHits, d as wasmPauseAt, i as isWasmFrame, e as wasmParams, f as wasmStackTop, g as wasmMemory, l as longText, s as sameLong, h as isJsonType, j as sampleOf, k as observedRequest, m as noHash, r as riverPage, q as parseSetCookie, S as SseParser, t as base64ToBytes, M as MESSAGE_CHARS_MAX, T as TOTAL_CHARS, u as untag, v as heldBefore, x as stopsBefore, y as setCookieExpiry, z as targetKey, A as Tagger, B as targetNo, C as tagOf, F as FN_SOURCE_MAX, E as ENTRY_READER, D as resultExpression, G as readerExpression, H as samePlace$1, I as readText, J as readJsonOf, K as callersOf$1, L as nativeName, N as CallFinisher, O as exportedFunctions, P as wasmBytesKey } from "./chunks/wasm-code-Cdc251yk.js";
+import { W as WasmLeftovers, i as isRust, m as mayGive, a as WASM_RUNTIME, w as wasmBreakpoints, b as wasmFrameUrl, c as wasmModuleName, o as onlyIn, p as pageOrigin, n as noHits, d as wasmPauseAt, e as isWasmFrame, f as wasmMemory, g as wasmParams, h as wasmInputs, j as wasmStackTop, k as wasmOutput, N as NO_RESULT, l as longText, s as sameLong, q as isJsonType, r as sampleOf, t as observedRequest, u as noHash, v as riverPage, x as parseSetCookie, S as SseParser, y as base64ToBytes, M as MESSAGE_CHARS_MAX, T as TOTAL_CHARS, z as untag, A as heldBefore, B as stopsBefore, C as setCookieExpiry, D as targetKey, E as Tagger, F as targetNo, G as tagOf, H as FN_SOURCE_MAX, I as ENTRY_READER, J as resultExpression, K as readerExpression, L as samePlace$1, O as readText, P as readJsonOf, Q as callersOf$1, R as nativeName, U as CallFinisher, V as exportedFunctions, X as wasmBytesKey } from "./chunks/wasm-code-BUgHzVIM.js";
 import { a as STAGE2_MAX_BYTES, d as STAGE2_CAP_BYTES, P as PAGE_CAP_BYTES, f as STAGE2_MAX_SCRIPTS, g as STAGE2_CAP_COUNT, h as PAGE_CAP_COUNT, i as STAGE2_WINDOW_MS } from "./chunks/round-target-BSHv1wsf.js";
-import "./chunks/__vite-browser-external-BZPTDVZX.js";
+import "./chunks/__vite-browser-external-M86nX74u.js";
 function offsetInScript(source, lineNumber, columnNumber, startLine = 0, startColumn = 0) {
   const line = lineNumber - startLine;
   if (line < 0) return -1;
@@ -1478,6 +1478,7 @@ const CHAIN_MAX_MS = PAUSE_GUARD_MS + 500;
 const WRAP_UP_MS = 500;
 const EVAL_TIMEOUT_MS = 300;
 const EVAL_WAIT_MS = 5e3;
+const EVAL_DRY_STOPS = 10;
 const EVAL_LOGS = 12;
 const ARM_LOGS = 3;
 const NOISE_WINDOW_MS = 1e4;
@@ -1735,6 +1736,8 @@ class CallRecorder {
   /** 开始时跟进 eval 的日志写了几行（见 ARM_LOGS） */
   armLogs = 0;
   evalSites = /* @__PURE__ */ new Map();
+  /** 停了很多次都没等到、不再跟进的那几处（evalSites 的 key） */
+  evalOff = /* @__PURE__ */ new Set();
   /** eval 那一处的断点编号 → evalSites 的 key */
   ebps = /* @__PURE__ */ new Map();
   /** 设着的「脚本开始执行前」的断点：在哪一处 eval 时设的、什么时候（到时没停下就撤，见 EVAL_WAIT_MS） */
@@ -1937,6 +1940,8 @@ class CallRecorder {
   /** WASM 断点的条件里写的是哪一份网页（开始的时间，读不到的是 null，见 onlyIn），是给第几份文档读的 */
   wasmOrigin = null;
   wasmDoc = -1;
+  /** 同上，给浏览器自带函数的断点用（见 hereOnly）：每次下之前现问的 */
+  nativeOrigin = null;
   /** 下过断点的 WASM 脚本（编号）：记录着的时候新报上来的别的模块也下上 */
   wasmArmed = /* @__PURE__ */ new Set();
   /** 这一份文档里调试器报过的 WASM 脚本（编号） */
@@ -2161,6 +2166,7 @@ class CallRecorder {
     this.heapOver = 0;
     this.heapHard = 0;
     this.wbps.clear();
+    this.nativeOrigin = null;
     this.watchGroups = [];
     this.watchRecent.clear();
     this.watchMuted.clear();
@@ -2214,7 +2220,7 @@ class CallRecorder {
     return { points, watches, wasm };
   }
   /**
-   * 页面里 WASM 模块导出的、有返回值的函数：入口、出口各下断点。fresh：只下还没下过的模块（记录着的时候调试器新报上来的：
+   * 页面里 WASM 模块导出的、给得出结果的函数（有返回值，或者结果写在内存里，见 mayGive）：入口、出口各下断点。fresh：只下还没下过的模块（记录着的时候调试器新报上来的：
    * 刷新后 V8 重新编译了同样的字节、或页面新加载的模块）；同一份模块（key 相同）的函数还是同一条，已经不再记录的不下
    */
   async armWasm(fresh = false) {
@@ -2229,7 +2235,10 @@ class CallRecorder {
     const keyOf = (m, index) => (m.key ?? (/^https?:/i.test(m.url) ? m.url : m.scriptId)) + "#" + index;
     const state = /* @__PURE__ */ new Map();
     const known = (m, index) => this.wasmFns.find((x) => x.key === keyOf(m, index));
-    const cands = mods.flatMap((m) => m.funcs.filter((f) => f.results.length > 0 && !WASM_RUNTIME.test(f.name) && !known(m, f.index)?.muted).map((f) => ({ m, f })));
+    const cands = mods.flatMap((m) => {
+      const rust = isRust(m);
+      return m.funcs.filter((f) => mayGive(f, rust, WASM_SIGNER) && !WASM_RUNTIME.test(f.name) && !known(m, f.index)?.muted).map((f) => ({ m, f }));
+    });
     const order = cands.filter((x) => !known(x.m, x.f.index)).sort((a, b) => Number(WASM_SIGNER.test(b.f.name)) - Number(WASM_SIGNER.test(a.f.name))).slice(0, Math.max(0, WASM_FNS_MAX - this.wasmFns.length));
     const keep = new Set([...order, ...cands.filter((x) => known(x.m, x.f.index))].map((x) => x.f));
     await this.wasmHere();
@@ -2241,7 +2250,7 @@ class CallRecorder {
       for (const b of wasmBreakpoints(m, (f) => keep.has(f))) {
         const key = keyOf(m, b.f.index);
         let fi = this.wasmFns.findIndex((x) => x.key === key);
-        if (fi < 0) fi = this.wasmFns.push({ key, label: "WASM 导出函数 " + b.f.name + "（" + wasmModuleName(m.url) + "）", name: b.f.name, url: wasmFrameUrl(m.url), params: b.f.params.length, results: b.f.results.length, recent: [], muted: false }) - 1;
+        if (fi < 0) fi = this.wasmFns.push({ key, label: "WASM 导出函数 " + b.f.name + "（" + wasmModuleName(m.url) + "）", name: b.f.name, url: wasmFrameUrl(m.url), params: b.f.params.length, results: b.f.results.length, rust: isRust(m), recent: [], muted: false }) - 1;
         const st = state.get(fi) ?? { entry: false };
         state.set(fi, st);
         const bp = { fn: fi, role: b.role, url, sid, col: b.at };
@@ -2399,6 +2408,8 @@ class CallRecorder {
     const doc = this.docs;
     const group = GROUP$1 + "-watch-" + ++this.groupNo;
     this.watchGroups.push(group);
+    const origin = this.hooks.worker ? null : await pageOrigin(this.send);
+    if (doc === this.docs) this.nativeOrigin = origin;
     return Promise.all(this.watches.map(async (w, i) => {
       const exprs = [WATCH_EXPR[w.what]];
       if (w.what === "cookie") exprs.push("(Object.getOwnPropertyDescriptor(document, 'cookie') || {}).set");
@@ -2410,10 +2421,13 @@ class CallRecorder {
           if (r?.exceptionDetails || !o?.objectId || o.type !== "function") continue;
           const loc = await this.locationOf(o.objectId);
           if (doc !== this.docs) break;
-          const bp = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId, condition: this.checks.name(-1 - i, watchStop(w, this.quiet.has(-1 - i))) });
+          const bp = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId, condition: this.watchWhen(i) });
           const id = String(bp?.breakpointId ?? "");
           if (!id) continue;
-          if (doc !== this.docs) break;
+          if (doc !== this.docs) {
+            this.lateNative(id);
+            break;
+          }
           this.wbps.set(id, { watch: i, native: !loc, fn: String(o.objectId) });
           ok = true;
           if (native === void 0 || !loc) native = !loc;
@@ -2429,6 +2443,18 @@ class CallRecorder {
     }));
   }
   /**
+   * 浏览器自带函数的断点只在下它的这个网页里停。2027-01-01 用户：「每次测试完一个案例之后，另一个案例就要重新刷新这个插件……不然点记录加密调用然后翻页断点都没有触发了」。
+   * Edge 159 实测：同一个网页进程里的标签页共用浏览器自带的函数（网页用 window.open 打开的新标签页就在同一个进程里）。上一个案例的标签页还在记录时，
+   * 新标签页一调用 XMLHttpRequest.open 就停在它的断点上；新标签页的调试会话不认得这个断点，当成用户的，页面一直停着，请求发不出去，只有重新加载插件才好。
+   * 条件里写上这个网页是什么时候开始的（见 wasm-frames.ts 的 onlyIn），别的标签页、这个标签页的下一个网页都不成立
+   */
+  hereOnly() {
+    return this.nativeOrigin === null ? [] : [onlyIn(this.nativeOrigin)];
+  }
+  watchWhen(i) {
+    return this.checks.name(-1 - i, [...this.hereOnly(), watchStop(this.watches[i], this.quiet.has(-1 - i))].join(" && "));
+  }
+  /**
    * 盯着的这几个换成现在的条件，还下在原来那个函数上：页面这时可能已经把它换成自己的了，再求一次求到的是换上去的那个。
    * 撤和下连着发；同一个函数上的断点编号不变，答复回来以前停下的照原来的认
    */
@@ -2436,7 +2462,7 @@ class CallRecorder {
     const doc = this.docs;
     await Promise.all([...this.wbps].filter(([, b]) => list.includes(b.watch) && !this.watchMuted.has(b.watch)).map(async ([id, b]) => {
       void this.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
-      const r = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: b.fn, condition: this.checks.name(-1 - b.watch, watchStop(this.watches[b.watch], this.quiet.has(-1 - b.watch))) }).catch(() => null);
+      const r = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: b.fn, condition: this.watchWhen(b.watch) }).catch(() => null);
       const now = String(r?.breakpointId ?? "");
       if (now === id || doc !== this.docs) return;
       const on = this.wbps.get(id) === b;
@@ -2445,6 +2471,22 @@ class CallRecorder {
       if (now && on) this.wbps.set(now, b);
       else if (now) this.discard(now);
     }));
+  }
+  /**
+   * 换了网页：下在浏览器自带函数上的断点都撤掉，趁新网页的第一段脚本还没执行（那时才重新下，编号可能和这些一样）。
+   * 原来以为它们随旧网页没了，不撤（2026-12-16 在 Chrome 159 里核对：刷新、后退，新网页里都是另一些编号）。那是因为换网页时浏览器连调试会话一起重建；
+   * 2027-01-01 实测：浏览器不重建会话的时候（--disable-features=RenderDocument，同一个网站里换网页、刷新），它们一直留在 V8 里：新网页里同一个函数再也下不上
+   * （already exists），新网页的脚本还会停在它们上面，编号已经不认得了，当成用户的断点，页面停死。断开调试才清得掉，也就是要重新加载插件。已经没了的，撤的命令不起作用
+   */
+  dropNative() {
+    for (const id of [...this.wbps.keys(), ...this.pbps.keys()]) this.discard(id);
+    this.wbps.clear();
+    this.pbps.clear();
+    this.nativeOrigin = null;
+  }
+  /** 等答复的时候网页换了的那一个：也撤。编号和新网页里已经下好的一样的不撤，撤的会是新的 */
+  lateNative(id) {
+    if (!this.wbps.has(id) && !this.pbps.has(id)) this.discard(id);
   }
   dropWatchGroups() {
     for (const objectGroup of this.watchGroups.splice(0)) void this.send("Runtime.releaseObjectGroup", { objectGroup }).catch(() => void 0);
@@ -2521,6 +2563,7 @@ class CallRecorder {
     const body = scriptOffset(t, p.start), end = scriptOffset(t, p.end), fn = body >= 0 ? functionAt(src, body) : -1;
     if (fn < 0 || end <= body) return false;
     const key = from.scriptId + ":" + from.lineNumber + ":" + from.columnNumber;
+    if (this.evalOff.has(key)) return false;
     let site = this.evalSites.get(key);
     if (!site) {
       site = { from, tpl: /* @__PURE__ */ new Map() };
@@ -2543,16 +2586,14 @@ class CallRecorder {
   renewEvals() {
     for (const [key, site] of this.evalSites) {
       if (!site.id || !site.at) continue;
-      const left = [...site.tpl.keys()].filter((i) => !this.muted.has(i) && !this.gone.has(i)), quiet = left.every((i) => this.quiet.has(i));
+      const left = [...site.tpl.keys()].filter((i) => !this.muted.has(i) && !this.gone.has(i)), quiet = !!site.calm || left.every((i) => this.quiet.has(i));
       if (left.length && quiet === !!site.quiet) continue;
       const id = site.id;
-      void this.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
       if (!left.length) {
-        this.evalSites.delete(key);
-        this.ebps.delete(id);
-        this.retire(id);
+        this.dropEvalSite(key);
         continue;
       }
+      void this.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
       site.quiet = quiet;
       void this.put("Debugger.setBreakpoint", { location: site.at, ...quiet ? { condition: asCondition(USER_ACTS) } : {} }).catch(() => null).then((r) => {
         const now = String(r?.breakpointId ?? "");
@@ -2563,6 +2604,36 @@ class CallRecorder {
         this.ebps.set(now, key);
       });
     }
+  }
+  /** 不再停在这一处 */
+  dropEvalSite(key) {
+    const id = this.evalSites.get(key)?.id;
+    this.evalSites.delete(key);
+    if (this.instr?.site === key) this.dropInstr();
+    if (!id) return;
+    this.ebps.delete(id);
+    this.retire(id);
+    void this.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
+  }
+  /** 又停在了 eval 那一处，正在等它 eval 出记着的函数。等了太多次的少停、不停（见 EVAL_DRY_STOPS）：给 true，这一次也不等了 */
+  tooDry(key) {
+    const site = this.evalSites.get(key), now = this.pageTime();
+    if (!site || this.instr && this.instr.site !== key) return false;
+    site.dry = (site.dry ?? 0) + 1;
+    site.dryFrom ??= now;
+    if (site.dry <= EVAL_DRY_STOPS || now - site.dryFrom < EVAL_WAIT_MS) return false;
+    this.hooks.log("info", "记录加密调用：在脚本 " + site.from.scriptId + " 第 " + (site.from.lineNumber + 1) + " 行（eval 那一处）连着停了 " + site.dry + " 次，都没有生成记着的函数，" + (site.calm ? "不再停在那里" : "改成只在有人操作页面的时候停"));
+    site.dry = 0;
+    site.dryFrom = void 0;
+    if (this.instr?.site === key) this.dropInstr();
+    if (!site.calm) {
+      site.calm = true;
+      this.renewEvals();
+    } else {
+      this.evalOff.add(key);
+      this.dropEvalSite(key);
+    }
+    return true;
   }
   /**
    * eval 那一处要停在调用之前。scriptParsed 的调用栈给的是调用的括号那里（V8 实测：eval(code) 给的是左括号），下在那里 V8 往后挪到调用之后，
@@ -2576,7 +2647,7 @@ class CallRecorder {
   }
   /** 停在 eval 那一处：设「脚本开始执行前」的断点再继续，接着要 eval 的那一份一开始执行就停下（见 onEvalEntry） */
   async onEvalSite(key, resume2, gen) {
-    if (this.active && !this.instr && this.evalSites.get(key)?.tpl.size) {
+    if (this.active && !this.tooDry(key) && !this.instr && this.evalSites.get(key)?.tpl.size) {
       await this.read(gen, "Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: false }).catch(() => null);
       const r = await this.read(gen, "Debugger.setInstrumentationBreakpoint", { instrumentation: "beforeScriptExecution" }).catch(() => null);
       if (!r?.breakpointId) void this.send("Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }).catch(() => void 0);
@@ -2629,6 +2700,8 @@ class CallRecorder {
           const fn = movedTo(tp.src, tp.fn, tp.body, tp.end, src);
           if (fn < 0) continue;
           if (this.instr === x) this.dropInstr();
+          site.dry = 0;
+          site.dryFrom = void 0;
           const by = fn - tp.fn;
           this.removeBps(index);
           const r = await this.armHere(index, { ...p, scriptId: sid, hash: void 0, start: placeAt(t, tp.body + by), end: placeAt(t, tp.end + by) }, doc);
@@ -3174,7 +3247,8 @@ class CallRecorder {
       return true;
     }
     const sites = [...this.sites].filter(([, x]) => x.id && hits.includes(x.id));
-    const own = (h) => this.retired.has(h) || sites.some(([, x]) => x.id === h);
+    const users = Array.isArray(params?.obUser) ? params.obUser : [];
+    const own = (h) => !users.includes(h) && (this.retired.has(h) || sites.some(([, x]) => x.id === h));
     const wasmHits = hits.filter((h) => this.wasmBps.has(h));
     if (wasmHits.length) {
       const foreign2 = hits.some((h) => !this.wasmBps.has(h) && !this.bps.has(h) && !this.wbps.has(h) && !own(h)), at = wasmHits.map((h) => this.wasmBps.get(h));
@@ -4092,12 +4166,16 @@ class CallRecorder {
           const row = { seq: ++this.seq, time: Date.now(), point: -1, in: ++this.tick, label: f.label, kind: "wasm", what: "wasm", frames: frames.slice(0, 12).map(frameOf$1), args: [], ...this.underOf(frames, []) };
           if (row.frames[0] && !row.frames[0].url) row.frames[0].url = f.url;
           const ask = (m, q) => this.read(gen, m, q, true);
-          const vals = await wasmParams(ask, top, f.params).catch(() => []);
+          const memory = f.params ? wasmMemory(ask, top).catch(() => null) : void 0, vals = await wasmParams(ask, top, f.params).catch(() => []);
           if (this.missed.has(gen)) row.partial = CUT + "，参数没有记全";
+          const entry = await wasmInputs(ask, top, vals, f.rust, memory).catch(() => null);
           vals.forEach((v, i) => {
-            if (v) row.args.push({ name: "参数 " + (i + 1), frame: 0, s: v.text, at: i });
+            if (v) {
+              const x = entry?.ins[i];
+              row.args.push({ name: "参数 " + (i + 1), frame: 0, ...x ?? { s: v.text }, at: i, ...x ? { ptr: v.text } : {} });
+            }
           });
-          got.set(b.fn, row.args.map((x) => x.s));
+          got.set(b.fn, row.args.map((x) => x.s ?? x.h));
           row.read = 1;
           row.paused = Date.now() - t0;
           if (b.role === "both") {
@@ -4110,7 +4188,7 @@ class CallRecorder {
             this.push(row);
             return;
           }
-          this.wasmOpen.push({ fn: b.fn, depth: frames.length, row });
+          this.wasmOpen.push({ fn: b.fn, depth: frames.length, row, entry });
           if (this.wasmOpen.length > 64) {
             const o = this.wasmOpen.shift();
             o.row.note = "没等到返回";
@@ -4125,14 +4203,15 @@ class CallRecorder {
           if (k < 0) continue;
           const [o] = this.wasmOpen.splice(k, 1);
           const t0 = Date.now();
-          const vals = await wasmStackTop((m, q) => this.read(gen, m, q, true), top, f.results).catch(() => []);
+          const ask = (m, q) => this.read(gen, m, q, true), memory = o.entry?.marks.size || f.results ? wasmMemory(ask, top).catch(() => null) : void 0, vals = await wasmStackTop(ask, top, f.results).catch(() => []);
           o.row.out = ++this.tick;
-          const v = vals[0];
-          if (v) o.row.ret = { s: v.text };
-          else o.row.note = this.missed.has(gen) ? CUT + "，返回值没有记" : "没读到返回值";
+          const v = vals[0], w = o.entry && (v || !f.results) ? await wasmOutput(ask, top, vals, f.results, o.entry, memory).catch(() => null) : null;
+          if (w) o.row.ret = { ...w.s !== void 0 ? { s: w.s } : { h: w.h }, out: { how: w.how, ...w.arg !== void 0 ? { arg: w.arg } : {}, at: w.at, n: w.n }, ...v ? { first: v.text } : {} };
+          else if (v) o.row.ret = { s: v.text };
+          else o.row.note = this.missed.has(gen) ? CUT + "，返回值没有记" : f.results ? "没读到返回值" : NO_RESULT;
           const mem = await this.wasmTokens(top, f, (m, q) => this.read(gen, m, q)).catch(() => null);
           if (mem?.length) o.row.mem = mem;
-          got.set(b.fn, [o.row.args.map((x) => x.s), o.row.ret?.s, mem]);
+          got.set(b.fn, [o.row.args.map((x) => x.s ?? x.h), o.row.ret?.s ?? o.row.ret?.h, mem]);
           o.row.paused = (o.row.paused ?? 0) + Date.now() - t0;
           this.push(o.row);
         }
@@ -4236,9 +4315,12 @@ class CallRecorder {
         const o = all ? all[i] : await this.evalOne(callFrameId, pr.expr, gen);
         if (!o?.objectId || o.type !== "function") return;
         const loc = await this.locationOf(o.objectId, (m, q) => this.read(gen, m, q));
-        const bp = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId });
+        const here = this.hereOnly()[0];
+        const bp = await this.put("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId, ...here ? { condition: asCondition(here) } : {} });
         const id = String(bp?.breakpointId ?? "");
-        if (id && doc === this.docs) this.pbps.set(id, { prim: i, native: !loc });
+        if (!id) return;
+        if (doc === this.docs) this.pbps.set(id, { prim: i, native: !loc });
+        else this.lateNative(id);
       } catch {
       }
     }));
@@ -5823,6 +5905,7 @@ class CallRecorder {
     this.bps.clear();
     this.ebps.clear();
     this.evalSites.clear();
+    this.evalOff.clear();
     this.once.clear();
     this.forgetLoops();
     this.late.clear();
@@ -5871,6 +5954,7 @@ class CallRecorder {
     this.onResumed();
     this.docs++;
     this.lastGen = this.pauseGen;
+    this.sources.clear();
     this.wasmLive.clear();
     if (!reason.startsWith("page")) this.leftovers.clear();
     if (!this.active) return;
@@ -5880,6 +5964,7 @@ class CallRecorder {
       for (const [id, b] of [...this.bps]) if (!b.byUrl) this.bps.delete(id);
       this.ebps.clear();
       this.evalSites.clear();
+      this.evalOff.clear();
       this.dropInstr();
       if (this.plan) {
         for (let i = 0; i < this.plan.points.length; i++) if (this.byLocation(i)) this.gone.add(i);
@@ -5902,7 +5987,6 @@ class CallRecorder {
       }
       this.nests.clear();
       this.waiting.clear();
-      this.sources.clear();
       this.heads.clear();
       this.checked.clear();
       for (const pl of this.planned.values()) pl.sid = "";
@@ -5930,9 +6014,8 @@ class CallRecorder {
       }
       for (const b of this.wasmAt.values()) this.wasmStale.add(b.sid);
       if (this.wasmDoc >= 0) this.busy = this.busy.then(() => this.bounded(() => this.wasmHere()));
-      this.wbps.clear();
+      this.dropNative();
       this.dropWatchGroups();
-      this.pbps.clear();
       this.primOpen = [];
       this.watchArmed = false;
       this.hookedNow = null;
@@ -5954,6 +6037,13 @@ class CallRecorder {
       this.stopTimer = null;
     }
     this.bps.clear();
+    this.ebps.clear();
+    this.evalSites.clear();
+    this.evalOff.clear();
+    if (this.instr) {
+      clearTimeout(this.instr.timer);
+      this.instr = null;
+    }
     this.wbps.clear();
     this.wasmBps.clear();
     this.pbps.clear();
@@ -6779,9 +6869,19 @@ const scriptMeta = /* @__PURE__ */ new Map();
 const childMeta = /* @__PURE__ */ new Map();
 const tk = (tabId, sid) => tabId + "|" + sid;
 const recentTiny = /* @__PURE__ */ new WeakMap();
-function noteMeta(metas, params) {
+const enabling = /* @__PURE__ */ new Set();
+async function enableDebugger(tabId, sid = "") {
+  const k = tk(tabId, sid);
+  enabling.add(k);
+  try {
+    await sendCommand(tabId, "Debugger.enable", {}, SEND_TIMEOUT_MS, sid);
+  } finally {
+    enabling.delete(k);
+  }
+}
+function noteMeta(metas, params, again) {
   const id = String(params.scriptId);
-  const top = !params.url ? params.stackTrace?.callFrames?.[0] : void 0;
+  const top = !params.url && !again ? params.stackTrace?.callFrames?.[0] : void 0;
   metas.set(id, {
     ...params.hash ? { hash: String(params.hash) } : {},
     url: params.url || "",
@@ -6892,7 +6992,7 @@ function setSkipDebuggerStatements(tabId, enabled) {
     skipDebuggerOff.delete(tabId);
     for (const { sid, full } of childSessions.get(tabId)?.values() ?? []) {
       if (full) continue;
-      void sendCommand(tabId, "Debugger.enable", {}, SEND_TIMEOUT_MS, sid).then(() => sendCommand(tabId, "Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }, SEND_TIMEOUT_MS, sid)).catch(() => void 0);
+      void enableDebugger(tabId, sid).then(() => sendCommand(tabId, "Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }, SEND_TIMEOUT_MS, sid)).catch(() => void 0);
     }
     return;
   }
@@ -6956,6 +7056,7 @@ async function stopScriptNotices(tabId, count) {
     else resumedNow(tabId, "");
   }
   if (!floodOff.has(tabId)) return;
+  userBpIds.delete(tabId);
   const m = mutedDebugger.get(tabId);
   if (m) {
     for (const [k, b] of [...m]) if (!b.sid) m.delete(k);
@@ -6968,7 +7069,7 @@ async function resumeScriptNotices(tabId) {
   floodMeters.delete(tk(tabId, ""));
   if (!floodOff.delete(tabId) || !attachedTabs.has(tabId)) return;
   try {
-    await sendCommand(tabId, "Debugger.enable", {});
+    await enableDebugger(tabId);
     await sendCommand(tabId, "Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }).catch(() => void 0);
     await sendCommand(tabId, "Debugger.setAsyncCallStackDepth", { maxDepth: 16 }).catch(() => void 0);
     log(tabId, "info", "页面换了，重新收脚本通知");
@@ -7002,7 +7103,7 @@ function clearDebuggerSkipState(tabId, keepMutes) {
   for (const k of [...childMeta.keys()]) if (k.startsWith(tabId + "|")) childMeta.delete(k);
   for (const k of [...pausedSourceCache.keys()]) if (k.startsWith(tabId + "|")) pausedSourceCache.delete(k);
   if (!keepMutes) {
-    for (const m of [childSessions, targetNos, frameUrls, reqOwner, userBps, shownPause, waitingPauses]) m.delete(tabId);
+    for (const m of [childSessions, targetNos, frameUrls, reqOwner, userBps, userBpIds, shownPause, waitingPauses]) m.delete(tabId);
     for (const m of [groupSids, startPauses, firstStmtScripts, ownInstr, socketFeeds, resetAwaitingDocument]) for (const k of [...m.keys()]) if (k.startsWith(tabId + "|")) m.delete(k);
     mutedDebugger.delete(tabId);
     for (const k of [...anonByHash.keys()]) if (k.startsWith(tabId + "|")) anonByHash.delete(k);
@@ -7168,7 +7269,7 @@ function handleAttachedChild(tabId, params) {
   void (async () => {
     try {
       if (full || !skipDebuggerOff.has(tabId)) {
-        await send("Debugger.enable");
+        await enableDebugger(tabId, sid);
         await send("Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }).catch(() => void 0);
       }
       if (full) {
@@ -7322,6 +7423,7 @@ function pageResetEvent(tabId) {
   socketFeeds.get(k)?.reset();
   resetAwaitingDocument.add(k);
   reqOwner.delete(tabId);
+  firstStmtScripts.delete(k);
   clearDebuggerSkipState(tabId, true);
   void resumeScriptNotices(tabId);
   hooks.onReset?.(tabId, "page navigated or reloaded");
@@ -7361,6 +7463,10 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
   }
   if (method === "Debugger.paused") {
     markPaused(tabId, sid, params);
+    {
+      const mine = (Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints.map(String) : []).filter((id) => userBpIds.get(tabId)?.has(publicBp(tabId, sid, id)));
+      if (mine.length) params.obUser = mine;
+    }
     heldOpen(k);
     pauseOurs.set(k, Array.isArray(params?.hitBreakpoints) && params.hitBreakpoints.length > 0 || params?.reason === "step");
     if (params?.reason === "instrumentation") {
@@ -7430,6 +7536,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       emit(tabId, { type: "debugger-event", event: { kind: "network-response", requestId: String(p.requestId), status, mimeType: String(p.response.mimeType || ""), ...cached ? { cached: true } : {} } });
     }
   } else if (method === "Network.loadingFinished") {
+    const id = String(params?.requestId ?? "");
+    if (/^(?:XHR|Fetch|Script|Other)$/.test(reqMetaOf(tabId).get(id)?.type ?? "")) emit(tabId, { type: "debugger-event", event: { kind: "network-done", requestId: id, size: Number(params?.encodedDataLength) || 0 } });
     if (!sid) rounds.finished(tabId, String(params?.requestId ?? ""), Number(params?.encodedDataLength) || 0);
     socketFeedOf(tabId, sid).finished(String(params?.requestId ?? ""));
   } else if (method === "Network.loadingFailed") {
@@ -7492,7 +7600,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       return;
     }
     if (child && !child.full) {
-      noteMeta(metasOf(tabId, sid), params);
+      noteMeta(metasOf(tabId, sid), params, enabling.has(k));
       guardMutedStorm(tabId, sid, params?.hash);
     } else handleScriptParsed(tabId, sid, params);
   } else if (method === "Runtime.executionContextCreated") {
@@ -7578,7 +7686,7 @@ async function open(tabId, again) {
     await sendCommand(tabId, "Runtime.enable", {});
     const same = [...docContexts.get(tabId) ?? []].some((x) => before?.has(x));
     if (before?.size ? !same : again) hooks.onReset?.(tabId, "page changed while detached");
-    await sendCommand(tabId, "Debugger.enable", {});
+    await enableDebugger(tabId);
     await sendCommand(tabId, "Debugger.setBlackboxPatterns", { patterns: [], skipAnonymous: true }).catch(() => void 0);
     await sendCommand(tabId, "Debugger.setAsyncCallStackDepth", { maxDepth: 16 }).catch(() => void 0);
     await sendCommand(tabId, "Network.enable", { maxPostDataSize: 65536 }).catch(() => void 0);
@@ -7723,16 +7831,22 @@ async function setUserBreakpoint(tabId, at) {
     const breakpointId = String(r2?.breakpointId ?? ""), bp = { params, ids: /* @__PURE__ */ new Map() }, all = userBps.get(tabId) ?? /* @__PURE__ */ new Map();
     all.set(breakpointId, bp);
     userBps.set(tabId, all);
+    noteUserBp(tabId, breakpointId);
     const more = await Promise.all([...childSessions.get(tabId)?.values() ?? []].filter((c) => c.full).map((c) => placeUserBp(tabId, bp, c.sid)));
     return { breakpointId, location: [r2?.locations, ...more].find((x) => Array.isArray(x) && x.length)?.[0] };
   }
   if (!at.scriptId) throw new Error("没有脚本地址或编号");
   const { condition, ...where } = pos;
   const r = await sendCommand(tabId, "Debugger.setBreakpoint", { location: { scriptId: at.scriptId, ...where }, ...condition ? { condition } : {} });
+  noteUserBp(tabId, String(r?.breakpointId ?? ""));
   return { breakpointId: String(r?.breakpointId ?? ""), location: r?.actualLocation };
 }
 const userBps = /* @__PURE__ */ new Map();
+const userBpIds = /* @__PURE__ */ new Map();
 const isUserCondition = (tabId, length) => [...userBps.get(tabId)?.values() ?? []].some((b) => String(b.params.condition ?? "").length === length);
+function noteUserBp(tabId, id) {
+  if (id) userBpIds.set(tabId, (userBpIds.get(tabId) ?? /* @__PURE__ */ new Set()).add(id));
+}
 async function placeUserBp(tabId, bp, sid) {
   try {
     const r = await sendCommand(tabId, "Debugger.setBreakpointByUrl", bp.params, SEND_TIMEOUT_MS, sid);
@@ -7751,6 +7865,7 @@ function publicBp(tabId, sid, id) {
 async function removeUserBreakpoint(tabId, breakpointId) {
   const ids = userBps.get(tabId)?.get(breakpointId)?.ids;
   userBps.get(tabId)?.delete(breakpointId);
+  userBpIds.get(tabId)?.delete(breakpointId);
   if (ids) await Promise.all([...ids].map(([sid, id]) => sendCommand(tabId, "Debugger.removeBreakpoint", { breakpointId: id }, SEND_TIMEOUT_MS, sid).catch(() => void 0)));
   await sendCommand(tabId, "Debugger.removeBreakpoint", { breakpointId });
 }
@@ -7914,7 +8029,7 @@ function metasOf(tabId, sid) {
 }
 function handleScriptParsed(tabId, sid, params) {
   noteFlood(tabId, sid, params);
-  noteMeta(metasOf(tabId, sid), params);
+  noteMeta(metasOf(tabId, sid), params, enabling.has(tk(tabId, sid)));
   guardMutedStorm(tabId, sid, params.hash);
   const info = {
     scriptId: params.scriptId,
@@ -9034,6 +9149,7 @@ class VmTracer {
     this.pendingStep = null;
     this.wasmOpen = [];
     const natives = [];
+    const origin = plan.natives.length ? await pageOrigin(this.send) : null, here = origin === null ? {} : { condition: asCondition(onlyIn(origin)) };
     for (const n of plan.natives) {
       try {
         const r = await this.send("Runtime.evaluate", { expression: n.expression, throwOnSideEffect: true, objectGroup: OBJECT_GROUP });
@@ -9044,7 +9160,7 @@ class VmTracer {
         }
         const props = await this.send("Runtime.getProperties", { objectId: o.objectId, ownProperties: true });
         const entry = !!(props?.internalProperties ?? []).find((p) => p.name === "[[FunctionLocation]]");
-        const bp = await this.send("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId });
+        const bp = await this.send("Debugger.setBreakpointOnFunctionCall", { objectId: o.objectId, ...here });
         if (!bp?.breakpointId) {
           natives.push({ label: n.label, ok: false, error: "设不上断点" });
           continue;
@@ -9099,7 +9215,7 @@ class VmTracer {
         try {
           const r = await this.send("Debugger.setBreakpoint", { location: { scriptId: m.scriptId, lineNumber: 0, columnNumber: b.at }, ...origin === null ? {} : { condition: asCondition(onlyIn(origin)) } });
           if (!r?.breakpointId) continue;
-          this.bps.set(r.breakpointId, { kind: "wasm", label, role: b.role, params: b.f.params.length, results: b.f.results.length, key: m.scriptId + "#" + b.f.index, sid: String(m.scriptId), col: b.at });
+          this.bps.set(r.breakpointId, { kind: "wasm", label, role: b.role, params: b.f.params.length, results: b.f.results.length, rust: isRust(m), key: m.scriptId + "#" + b.f.index, sid: String(m.scriptId), col: b.at });
           this.leftovers.drop(String(m.scriptId), b.at);
           if (b.role !== "exit") st.ok = true;
         } catch (e) {
@@ -9191,19 +9307,17 @@ class VmTracer {
           if (!caller || isWasmFrame(caller)) return;
           const loc = caller.location;
           const row = { seq: ++this.seq, t: Date.now() - this.t0, kind: "wasm", label: bp.label, scriptId: loc.scriptId, lineNumber: loc.lineNumber, columnNumber: loc.columnNumber ?? 0, fn: caller.functionName || "" };
-          const args = (await wasmParams(this.send, top, bp.params)).map(wasmPreview);
-          row.data = JSON.stringify({ r: ["u"], a: args });
-          const mem = await wasmMemory(this.send, top).catch(() => null);
-          if (mem) {
-            try {
-              const m = await this.peek(mem, args);
-              if (Object.keys(m).length) row.mem = JSON.stringify(m);
-            } catch {
-            }
+          const memory = bp.params ? wasmMemory(this.send, top).catch(() => null) : void 0, vals = await wasmParams(this.send, top, bp.params);
+          row.data = JSON.stringify({ r: ["u"], a: vals.map(wasmPreview) });
+          const none = { nums: [], ins: [], marks: /* @__PURE__ */ new Map(), raw: /* @__PURE__ */ new Map(), rust: bp.rust }, entry = await wasmInputs(this.send, top, vals, bp.rust, memory).catch(() => none), seen = {};
+          for (const [i, raw] of entry.raw) {
+            const s = entry.ins[i]?.s, b = s !== void 0 ? [...new TextEncoder().encode(s)] : raw;
+            if (b.some((x) => x !== 0)) seen[String(i)] = b;
           }
+          if (Object.keys(seen).length) row.mem = JSON.stringify(seen);
           this.push(row);
           if (bp.role === "entry") {
-            this.wasmOpen.push({ key: bp.key, depth: frames.length, row });
+            this.wasmOpen.push({ key: bp.key, depth: frames.length, row, entry });
             if (this.wasmOpen.length > 64) this.wasmOpen.shift();
           }
         } else {
@@ -9214,11 +9328,13 @@ class VmTracer {
           }
           if (k < 0) return;
           const [o] = this.wasmOpen.splice(k, 1);
-          const v = (await wasmStackTop(this.send, top, bp.results))[0] ?? null;
+          const vals = await wasmStackTop(this.send, top, bp.results), v = vals[0] ?? null;
+          const w = v || !bp.results ? await wasmOutput(this.send, top, vals, bp.results, o.entry).catch(() => null) : null;
+          if (w) o.row.out = JSON.stringify(w);
           if (v) {
             const pv = wasmPreview(v);
             o.row.result = JSON.stringify(pv);
-            const mem = await wasmMemory(this.send, top).catch(() => null);
+            const mem = w ? null : await wasmMemory(this.send, top).catch(() => null);
             if (mem) {
               try {
                 const m = await this.peek(mem, [pv]);
@@ -9226,7 +9342,8 @@ class VmTracer {
               } catch {
               }
             }
-          } else o.row.error = "没读到返回值";
+          } else if (bp.results) o.row.error = "没读到返回值";
+          else if (!w) o.row.error = NO_RESULT;
           if (!this.outbox.includes(o.row)) this.outbox.push(o.row);
           this.scheduleFlush();
         }
@@ -9396,14 +9513,15 @@ class VmTracer {
     this.busy = this.busy.then(() => this.leftovers.sweep(this.send, sid)).catch(() => void 0);
   }
   /**
-   * 页面刷新、调试器断开：JS 的断点随旧文档失效，不用撤。2026-12-07 gdtv.cn：WASM 的不一定——V8 沿用同一个脚本时还在模块里，
+   * 页面刷新、调试器断开：脚本里的断点随旧文档失效，不用撤；浏览器自带函数上的不一定，要撤（见 call-recorder.ts 的 dropNative）。2026-12-07 gdtv.cn：WASM 的不一定——V8 沿用同一个脚本时还在模块里，
    * 记成留下的（页面刷新时；调试器断开了就管不了了）
    */
   reset(reason) {
     if (!reason.startsWith("页面")) this.leftovers.clear();
     if (!this.active) return;
-    if (reason.startsWith("页面")) {
-      for (const bp of this.bps.values()) if (bp.kind === "wasm") this.leftovers.add(bp.sid, [bp.col]);
+    if (reason.startsWith("页面")) for (const [id, bp] of this.bps) {
+      if (bp.kind === "wasm") this.leftovers.add(bp.sid, [bp.col]);
+      else if (bp.kind === "native") void this.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
     }
     this.active = false;
     if (this.stopTimer) {
@@ -10954,6 +11072,14 @@ function queueForward(tabId, job) {
     if (forwardChain.get(tabId) === next) forwardChain.delete(tabId);
   });
 }
+const toldErrors = /* @__PURE__ */ new Map();
+globalThis.addEventListener?.("unhandledrejection", (e) => {
+  const text = String(e.reason?.message ?? e.reason).slice(0, 200), now = Date.now();
+  if (now - (toldErrors.get(text) ?? -6e4) < 6e4) return;
+  if (toldErrors.size >= 50) toldErrors.clear();
+  toldErrors.set(text, now);
+  for (const tabId of panelPorts.keys()) postPanel(tabId, { type: "debugger-event", event: { kind: "log", level: "warn", message: "后台有一步出错：" + text } });
+});
 chrome.runtime.onConnect.addListener((port) => {
   if (!port.name.startsWith("ob-recover-panel-")) return;
   const tabId = parseInt(port.name.replace("ob-recover-panel-", ""), 10);
@@ -11027,6 +11153,16 @@ async function handlePanelCommand(msg, port) {
           const list = (Array.isArray(r?.cookies) ? r.cookies : []).slice().sort((a, b) => String(b?.path ?? "").length - String(a?.path ?? "").length);
           const cookies = list.map((c) => ({ name: String(c?.name ?? ""), value: String(c?.value ?? ""), httpOnly: !!c?.httpOnly }));
           port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: true, data: { cookies } });
+        } catch (e) {
+          port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });
+        }
+        break;
+      }
+      case "network-peek-body": {
+        try {
+          const r = await sendCommand(msg.tabId, "Network.getResponseBody", { requestId: msg.netRequestId });
+          const body = String(r?.body ?? "");
+          port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: body.length <= 2e6, data: body.length <= 2e6 ? { body, base64Encoded: !!r?.base64Encoded } : null });
         } catch (e) {
           port.postMessage({ type: "breakpoint-response", requestId: msg.requestId, ok: false, error: String(e?.message ?? e) });
         }

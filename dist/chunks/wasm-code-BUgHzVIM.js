@@ -1,4 +1,4 @@
-import { h as hexBytes, b as base64Bytes, u as utf8Bytes, a as utf8Text$1, e as evpBytesToKey, c as blockCipher, d as decryptMode, f as concatBytes, g as aesGcmDecrypt, r as rc4, i as gunzip, z as zlibInflate, j as hexOf, m as md5, s as sha256, k as unpad, K as KEY_SIZES, l as aesSbox } from "./__vite-browser-external-BZPTDVZX.js";
+import { h as hexBytes, b as base64Bytes, u as utf8Bytes, a as utf8Text$1, e as evpBytesToKey, c as blockCipher, d as decryptMode, f as concatBytes, g as aesGcmDecrypt, r as rc4, i as gunzip, z as zlibInflate, j as hexOf, m as md5, s as sha256, k as unpad, K as KEY_SIZES, l as aesSbox } from "./__vite-browser-external-M86nX74u.js";
 const SAMPLE = 64;
 function longText(s) {
   let sample = "";
@@ -6,6 +6,76 @@ function longText(s) {
   return { n: s.length, sample };
 }
 const sameLong = (a, b) => a.n === b.n && a.sample === b.sample;
+const WASM_LOW = 1024;
+const SIZE_MAX = 1 << 20;
+const sizeAfter = (nums, i) => {
+  const n = nums[i + 1];
+  return typeof n === "number" && n > 0 && n < SIZE_MAX ? n : 0;
+};
+const hex = (b) => b.map((x) => x.toString(16).padStart(2, "0")).join("");
+function utf8(b) {
+  try {
+    const s = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Uint8Array.from(b));
+    return /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(s) ? null : s;
+  } catch {
+    return null;
+  }
+}
+function chunkText(x, rust = false) {
+  if (!x) return null;
+  const sized = x.n >= (rust ? 1 : 2) && x.n <= x.b.length ? utf8(x.b.slice(0, x.n)) : null;
+  if (rust) return sized;
+  const toZero = x.start && x.zero >= 2 ? utf8(x.b.slice(0, x.zero)) : null;
+  return sized !== null && (toZero === null || x.n === x.zero || x.n >= 8 && x.n < x.zero) ? sized : toZero;
+}
+const chunkHex = (x) => x.n >= 8 && x.n <= x.b.length ? hex(x.b.slice(0, x.n)) : null;
+function chunkIn(x, rust = false) {
+  const s = chunkText(x, rust);
+  if (s !== null) return { s };
+  const h = x && (rust || x.n < WASM_LOW) ? chunkHex(x) : null;
+  return h !== null ? { h } : null;
+}
+const chunkMark = (x) => x.b.slice(0, Math.min(64, x.n || (x.zero > 0 ? x.zero : 64)));
+const changed = (x, was) => !was || was.some((v, i) => x.b[i] !== v);
+function outTries(vals, results, e) {
+  const num = (v) => v?.type === "i32" && /^-?\d+$/.test(v.text) ? Number(v.text) >>> 0 : null, v0 = num(vals[0]), v1 = num(vals[1]);
+  if (results > 1) return v0 !== null && v0 >= WASM_LOW && v1 ? [{ how: "multi", at: v0, n: v1 }] : [];
+  if (vals[0]?.type === "i64" && /^-?\d+$/.test(vals[0].text)) {
+    const x = BigInt.asUintN(64, BigInt(vals[0].text)), at = Number(x >> 32n), n = Number(x & 0xffffffffn);
+    return at >= WASM_LOW && n > 0 && n < SIZE_MAX ? [{ how: "packed", at, n }] : [];
+  }
+  const out = [], first = e.nums[0];
+  if (v0 !== null && v0 >= WASM_LOW) out.push({ how: "ptr", at: v0 });
+  if (e.rust) {
+    if (!results && typeof first === "number" && first >= WASM_LOW) out.push({ how: "pair", arg: 0, at: first, pair: true });
+    return out;
+  }
+  for (const i of e.marks.keys()) out.push({ how: "arg", arg: i, at: e.nums[i], n: v0 && v0 < SIZE_MAX ? v0 : sizeAfter(e.nums, i) });
+  return out;
+}
+function outOf(tries, got, marks) {
+  for (const [k, t] of tries.entries()) {
+    const x = got[k];
+    if (!x) continue;
+    const base = { how: t.how, ...t.arg !== void 0 ? { arg: t.arg } : {}, at: x.at };
+    if (t.how === "ptr") {
+      const s2 = chunkText(x);
+      if (s2 !== null) return { ...base, n: x.zero, s: s2 };
+      continue;
+    }
+    if (t.how === "arg") {
+      if (!changed(x, marks.get(t.arg))) continue;
+      const s2 = chunkText(x), h2 = s2 === null && x.n ? chunkHex(x) : null;
+      if (s2 !== null && s2.length >= 8) return { ...base, n: x.n && new TextEncoder().encode(s2).length === x.n ? x.n : x.zero, s: s2 };
+      if (h2 !== null) return { ...base, n: x.n, h: h2 };
+      continue;
+    }
+    const s = chunkText(x, true), h = s === null ? chunkHex(x) : null;
+    if (s !== null) return { ...base, n: x.n, s };
+    if (h !== null) return { ...base, n: x.n, h };
+  }
+  return null;
+}
 function wasmModuleName(url) {
   if (/^data:/i.test(url)) return "内嵌的 WASM 模块";
   if (!/^https?:/i.test(url)) return "WASM 模块";
@@ -150,6 +220,46 @@ async function wasmMemory(send, frame) {
   const first = (Array.isArray(pr?.result) ? pr.result : []).find((x) => x?.value?.objectId && x.value.className === "Memory");
   return first?.value?.objectId ?? null;
 }
+const CHUNKS = `function (list, cap) {
+  var b = new Uint8Array(this.buffer), z = b.length, out = [], u32 = function (p) { return (b[p] | b[p + 1] << 8 | b[p + 2] << 16 | b[p + 3] << 24) >>> 0; };
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i][0], n = list[i][1], a = [], zero = -1;
+    out[i] = null;
+    if (list[i][2]) { if (!(p >= 8 && p + 8 <= z)) continue; n = u32(p + 4); p = u32(p); if (!n || p + n > z) continue; }
+    if (!(p >= 1024 && p < z)) continue;
+    if (p + n > z) n = 0;
+    for (var j = 0, e = Math.min(cap, z - p); j < e; j++) { var v = b[p + j]; if (v === 0 && zero < 0) zero = j; else if (v < 9 && !n && zero < 0) zero = -2; if (zero !== -1 && j >= n && j >= 64) break; a[j] = v; }
+    out[i] = { at: p, n: n, b: a, zero: zero < 0 ? -1 : zero, start: b[p - 1] === 0 || p % 4 === 0 };
+  }
+  return out;
+}`;
+const CAP = 65536;
+async function chunksAt(send, memory, spots, cap) {
+  const r = await send("Runtime.callFunctionOn", { objectId: memory, functionDeclaration: CHUNKS, arguments: [{ value: spots.map((x) => [x.at, x.n ?? 0, x.pair ? 1 : 0]) }, { value: cap }], returnByValue: true, silent: true, throwOnSideEffect: true });
+  return !r?.exceptionDetails && Array.isArray(r?.result?.value) ? r.result.value : [];
+}
+const isRust = (m) => m.funcs.some((f) => /^__wbindgen_/.test(f.name));
+async function wasmInputs(send, frame, vals, rust, memory) {
+  const nums = vals.map((v) => v?.type === "i32" && /^-?\d+$/.test(v.text) ? Number(v.text) >>> 0 : null), e = { nums, ins: nums.map(() => null), marks: /* @__PURE__ */ new Map(), raw: /* @__PURE__ */ new Map(), rust };
+  const which = nums.flatMap((p, i) => p !== null && p >= WASM_LOW ? [i] : []), mem = which.length ? await (memory ?? wasmMemory(send, frame)) : null;
+  if (!mem) return e;
+  const got = await chunksAt(send, mem, which.map((i) => ({ at: nums[i], n: sizeAfter(nums, i) })), CAP);
+  which.forEach((i, k) => {
+    const x = got[k];
+    if (x) {
+      e.ins[i] = chunkIn(x, rust);
+      e.marks.set(i, chunkMark(x));
+      e.raw.set(i, x.b.slice(0, 256));
+    }
+  });
+  return e;
+}
+async function wasmOutput(send, frame, vals, results, e, memory) {
+  const tries = outTries(vals, results, e), mem = tries.length ? await (memory ?? wasmMemory(send, frame)) : null;
+  return mem ? outOf(tries, await chunksAt(send, mem, tries, CAP), e.marks) : null;
+}
+const NO_RESULT = "没有返回值，或者返回的是 JS 对象";
+const mayGive = (f, rust, signer) => f.results.length > 0 || (rust ? f.params[0] === "i32" : f.params.length >= 2 && signer.test(f.name));
 function wasmBreakpoints(m, keep) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
@@ -328,9 +438,9 @@ const C1_REMAP = {
   159: 376
 };
 function decodeAttr(s) {
-  return s.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|([a-zA-Z][a-zA-Z0-9]*)(;?))/g, (m, hex, dec, name, semi, at, str) => {
-    if (hex !== void 0 || dec !== void 0) {
-      let cp = hex !== void 0 ? parseInt(hex, 16) : parseInt(dec, 10);
+  return s.replace(/&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|([a-zA-Z][a-zA-Z0-9]*)(;?))/g, (m, hex3, dec, name, semi, at, str) => {
+    if (hex3 !== void 0 || dec !== void 0) {
+      let cp = hex3 !== void 0 ? parseInt(hex3, 16) : parseInt(dec, 10);
       if (!Number.isFinite(cp) || cp === 0 || cp > 1114111 || cp >= 55296 && cp <= 57343) return "�";
       cp = C1_REMAP[cp] ?? cp;
       return String.fromCodePoint(cp);
@@ -912,6 +1022,17 @@ function utf8TextOf(b) {
   }
   return ctl * 50 <= s.length ? s : null;
 }
+function legacyTextOf(b, mime) {
+  if (!/javascript|json|html|css|xml|^text\//i.test(mime)) return null;
+  const fine = (s2, bad) => (s2.match(bad) ?? []).length * 50 <= s2.length;
+  try {
+    const s2 = new TextDecoder("gb18030", { fatal: true }).decode(b);
+    if (fine(s2, /[\x00-\x08\x0b\x0c\x0e-\x1f\ue000-\uf8ff]/g)) return s2;
+  } catch {
+  }
+  const s = new TextDecoder("utf-8").decode(b);
+  return fine(s, /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/g) ? s : null;
+}
 function readableHead(b) {
   let n = 0;
   while (n < b.length && n < 40 && b[n] >= 32 && b[n] < 127) n++;
@@ -1062,6 +1183,25 @@ function compression(b) {
   if (b.length >= 6 && b[0] === 120 && (b[0] << 8 | b[1]) % 31 === 0 && [1, 94, 156, 218].includes(b[1])) return "zlib";
   return null;
 }
+function knownIn(text, known, within = Infinity) {
+  if (!text || !known) return null;
+  let best = null;
+  const room = Math.log2(Math.max(1, Math.min(text.length, within))), offsetOf = (i) => utf8Bytes(text.slice(0, i)).length;
+  const add = (bits, what) => {
+    if (bits > 0 && (!best || bits > best.bits)) best = { bits, what };
+  };
+  for (const v of known.values) {
+    const i = text.indexOf(v.value), n = i < 0 ? 0 : Math.min(utf8Bytes(v.value).length, within - offsetOf(i));
+    if (n >= 3) add(n * (8 - TEXT_BITS) - room - Math.log2(known.values.length), "「" + v.name + "」的值");
+  }
+  if (known.at) for (let i = 0; i + 10 <= text.length && i < 4096; i++) {
+    if (!/\d/.test(text[i])) continue;
+    const ms = /^\d{13}/.test(text.slice(i, i + 13)) && Math.abs(Number(text.slice(i, i + 13)) - known.at) < 12e4 ? 13 : /^\d{10}/.test(text.slice(i, i + 10)) && Math.abs(Number(text.slice(i, i + 10)) * 1e3 - known.at) < 12e4 ? 10 : 0;
+    const n = ms ? Math.min(ms, within - offsetOf(i)) : 0;
+    if (n >= 3) add(n * (8 - TEXT_BITS) - Math.log2(1 + (ms === 13 ? 24e4 : 240) / 10 ** (ms - n)) - room, "发请求时的时间戳");
+  }
+  return best;
+}
 const ALGOS = ["AES", "SM4", "3DES", "DES"];
 const PADDINGS = ["PKCS7", "ANSI X.923", "ISO 10126", "Zero", "None"];
 function inflated(u) {
@@ -1174,6 +1314,11 @@ function searchCipher(value, sources, opts = {}) {
   };
   let partial = null;
   const enough = (bits) => bits >= 27 + (box ? 3 : 0) + Math.log2(Math.max(1, stats.tried));
+  const seenIn = (f) => knownIn(f.text, opts.known);
+  const noted = (f) => {
+    const k = seenIn(f);
+    return k && k.bits >= 20 ? { known: k.what } : {};
+  };
   const nearIvs = mats.filter((x) => x.source.near && !x.source.derived).slice(0, 64);
   const plainCands = [];
   for (const s of sources) {
@@ -1195,7 +1340,7 @@ function searchCipher(value, sources, opts = {}) {
             stats.tried++;
             const out = decryptMode(c, mode, data, mode === "CBC" ? d.iv : null);
             const f = finish(out, il, ["PKCS7"]);
-            if (f && enough(evidenceBits(f, out.length, il))) return done({ ...base, algo, keyBits: kl * 8, mode, padding: f.padding, key: { bytes: utf8Bytes(p.text), how: "UTF-8 文本", source: p }, derived: { key: d.key, iv: d.iv, salt }, iv: null, ...plainOf(f) });
+            if (f && enough(evidenceBits(f, out.length, il) + (seenIn(f)?.bits ?? 0))) return done({ ...base, algo, keyBits: kl * 8, mode, padding: f.padding, key: { bytes: utf8Bytes(p.text), how: "UTF-8 文本", source: p }, derived: { key: d.key, iv: d.iv, salt }, iv: null, ...plainOf(f), ...noted(f) });
           }
         }
         if (late()) break;
@@ -1214,7 +1359,7 @@ function searchCipher(value, sources, opts = {}) {
         const hitBase = { ...base, algo, keyBits: m.bytes.length * 8, key: m };
         if (headLooksPlain(d1, bs, B.length === bs)) {
           const f2 = finish(decryptMode(c, "ECB", B, null), bs);
-          if (f2 && enough(evidenceBits(f2, B.length, bs))) return done({ ...hitBase, mode: "ECB", padding: f2.padding, iv: null, ...plainOf(f2) });
+          if (f2 && enough(evidenceBits(f2, B.length, bs) + (seenIn(f2)?.bits ?? 0))) return done({ ...hitBase, mode: "ECB", padding: f2.padding, iv: null, ...plainOf(f2), ...noted(f2) });
         }
         const ivsOf = () => [
           ...mats.filter((x) => x.bytes.length === bs).map((x) => ({ iv: x.bytes, m: x })),
@@ -1227,13 +1372,19 @@ function searchCipher(value, sources, opts = {}) {
           return o;
         };
         if (B.length === bs) {
-          const one = ivsOf();
+          const one = ivsOf(), byPad = [];
           for (const x of one) {
             const f2 = finish(xor(x.iv), bs);
-            if (f2 && f2.padding === "PKCS7" && (f2.compressed || f2.text !== null && isJson$1(f2.text)) && enough(evidenceBits(f2, bs, bs) - Math.log2(one.length))) {
+            const k = f2 && seenIn(f2);
+            if (f2 && (k || f2.padding === "PKCS7" && (f2.compressed || f2.text !== null && isJson$1(f2.text))) && enough(evidenceBits(f2, bs, bs) + (k?.bits ?? 0) - Math.log2(one.length))) {
               const rule = x.rule ?? (x.m && sameBytes(x.m.bytes, m.bytes.subarray(0, bs)) ? "key" : void 0);
-              return done({ ...hitBase, mode: "CBC", padding: f2.padding, iv: rule ? null : x.m, ...rule ? { ivRule: rule } : {}, ...plainOf(f2) });
+              return done({ ...hitBase, mode: "CBC", padding: f2.padding, iv: rule ? null : x.m, ...rule ? { ivRule: rule } : {}, ...plainOf(f2), ...noted(f2) });
             }
+            if (f2 && f2.padding === "PKCS7" && f2.text !== null && enough(evidenceBits(f2, bs, bs) - Math.log2(one.length)) && !byPad.some((y) => sameBytes(y.f.plain, f2.plain))) byPad.push({ x, f: f2 });
+          }
+          if (byPad.length === 1) {
+            const { x, f: f2 } = byPad[0], rule = x.rule ?? (x.m && sameBytes(x.m.bytes, m.bytes.subarray(0, bs)) ? "key" : void 0);
+            return done({ ...hitBase, mode: "CBC", padding: f2.padding, iv: rule ? null : x.m, ...rule ? { ivRule: rule } : { ivLikely: true, ivWhy: "密文只有一个分组，候选里只有用它解出来填充合法、也读得通" }, ...plainOf(f2) });
           }
           continue;
         }
@@ -1285,12 +1436,13 @@ function searchCipher(value, sources, opts = {}) {
           }
           return null;
         })();
-        const fit = fits.find((y) => y.json || y.f.compressed) ?? (fits.length === 1 ? fits[0] : null);
-        const sure = exact ?? (fit && enough(evidenceBits(fit.f, B.length, bs) - Math.min(bs * TEXT_BITS, Math.log2(ivs.length))) ? fit : null);
-        const strict = !!sure && (sure === exact || !!fit?.json || !!sure.f.compressed);
+        const told = fits.find((y) => (knownIn(y.f.text, opts.known, bs)?.bits ?? 0) >= 20 + Math.log2(ivs.length)) ?? null;
+        const fit = fits.find((y) => y.json || y.f.compressed) ?? told ?? (fits.length === 1 ? fits[0] : null);
+        const sure = exact ?? (fit && enough(evidenceBits(fit.f, B.length, bs) + (seenIn(fit.f)?.bits ?? 0) - Math.min(bs * TEXT_BITS, Math.log2(ivs.length))) ? fit : null);
+        const strict = !!sure && (sure === exact || !!fit?.json || !!sure.f.compressed || sure === told);
         const hitOf = (s, sureIv) => {
           const rule = s.x.rule ?? (s.x.m && sameBytes(s.x.m.bytes, m.bytes.subarray(0, bs)) ? "key" : void 0);
-          return { ...hitBase, mode: "CBC", padding: s.f.padding, iv: rule ? null : s.x.m, ...rule ? { ivRule: rule } : {}, ...sureIv ? {} : { ivLikely: true }, ...plainOf(s.f) };
+          return { ...hitBase, mode: "CBC", padding: s.f.padding, iv: rule ? null : s.x.m, ...rule ? { ivRule: rule } : {}, ...sureIv ? {} : { ivLikely: true }, ...plainOf(s.f), ...noted(s.f) };
         };
         if (sure && strict) return done(hitOf(sure, true));
         const dec = declaredFor(algo, bs, m.bytes);
@@ -1302,7 +1454,7 @@ function searchCipher(value, sources, opts = {}) {
             const f2 = finish(concatBytes(p1, rest), bs);
             if (f2 && (f2.compressed || f2.text !== null && !brokenJson(f2.text))) ok.push({ x, f: f2 });
           }
-          if (ok.length === 1 && dec.own.includes(ok[0].x) && enough(evidenceBits(ok[0].f, B.length, bs) - Math.log2(dec.all.length))) {
+          if (ok.length === 1 && dec.own.includes(ok[0].x) && enough(evidenceBits(ok[0].f, B.length, bs) + (seenIn(ok[0].f)?.bits ?? 0) - Math.log2(dec.all.length))) {
             const x = ok[0].x;
             const why = x.source.maybe ?? (dec.maybe ? "用这把密钥的另一处调用 " + dec.maybe.call.call + " 写明的 iv " + dec.maybe.source.maybe : void 0);
             return done({ ...hitBase, mode: "CBC", padding: ok[0].f.padding, iv: x, ...why ? { ivLikely: true, ivWhy: why } : { ivDeclared: true }, ...plainOf(ok[0].f) });
@@ -1310,7 +1462,7 @@ function searchCipher(value, sources, opts = {}) {
         }
         if (sure) return done(hitOf(sure, false));
         const f = finish(rest, bs);
-        if (f && (f.text !== null || f.compressed) && enough(evidenceBits(f, rest.length, bs))) {
+        if (f && (f.text !== null || f.compressed) && enough(evidenceBits(f, rest.length, bs) + (seenIn(f)?.bits ?? 0))) {
           const whole = !!f.compressed || isJson$1(f.text);
           const h = { ...hitBase, mode: "CBC", padding: f.padding, iv: null, ...plainOf(f), ...whole ? { ivRule: "prefix" } : { ivUnknown: true } };
           if (whole) return done(h);
@@ -1361,7 +1513,7 @@ function searchCipher(value, sources, opts = {}) {
           if (!headLooksPlain(head, bs, x.data.length <= 2 * bs)) continue;
           const out = decryptMode(c, mode, x.data, x.iv);
           const f = finish(out, bs, x.data.length % bs === 0 ? ["PKCS7", "None"] : ["None"]);
-          if (f && enough(evidenceBits(f, out.length, bs))) return done({ ...base, algo, keyBits: m.bytes.length * 8, mode, padding: f.padding, key: m, iv: x.m, ...x.rule ? { ivRule: x.rule } : {}, ...plainOf(f) });
+          if (f && enough(evidenceBits(f, out.length, bs) + (seenIn(f)?.bits ?? 0))) return done({ ...base, algo, keyBits: m.bytes.length * 8, mode, padding: f.padding, key: m, iv: x.m, ...x.rule ? { ivRule: x.rule } : {}, ...plainOf(f), ...noted(f) });
         }
         if (late()) break outer;
       }
@@ -1372,7 +1524,8 @@ function searchCipher(value, sources, opts = {}) {
       stats.tried++;
       if (!textStart(rc4(key, B.subarray(0, Math.min(B.length, 48))))) continue;
       const text = readableText(rc4(key, B));
-      if (text !== null && B.length >= 16 && enough(B.length * TEXT_BITS + (text.trim().length >= 4 && isJson$1(text) ? 16 : 0))) return done({ ...base, algo: "RC4", keyBits: key.length * 8, mode: null, padding: null, key: { bytes: key, how: "UTF-8 文本", source: p }, iv: null, plain: utf8Bytes(text), text });
+      const k = knownIn(text, opts.known);
+      if (text !== null && (B.length >= 16 || k) && enough(B.length * TEXT_BITS + (k?.bits ?? 0) + (text.trim().length >= 4 && isJson$1(text) ? 16 : 0))) return done({ ...base, algo: "RC4", keyBits: key.length * 8, mode: null, padding: null, key: { bytes: key, how: "UTF-8 文本", source: p }, iv: null, plain: utf8Bytes(text), text });
       if (late()) break;
     }
   }
@@ -1438,7 +1591,7 @@ function describeHit(h) {
     out.push("S 盒：脚本里写的 256 个数里有 " + h.sbox.filter((v, i) => v !== std[i]).length + " 个和标准的不同，标准库解不开");
   }
   if (h.padding) out.push("填充：" + (h.padding === "None" ? h.mode === "CTR" || h.mode === "CFB" || h.mode === "OFB" ? "不填充（" + h.mode + " 模式不需要填充：明文多长，密文就多长）" : "不填充（明文长度正好是分组的整数倍）" : h.padding === "Zero" ? "末尾补 0" : h.padding));
-  out.push("依据：用上面的密钥在本地按" + (h.sbox ? "" : "标准 ") + cipherName(h) + " 解这段密文，" + (h.mode === "GCM" ? "认证标签对得上" : (h.padding && h.padding !== "None" && h.padding !== "Zero" ? "填充合法、" : "") + (h.compressed ? "解出来是 " + h.compressed + " 压缩数据，解压成功、校验和（" + (h.compressed === "gzip" ? "CRC-32" : "Adler-32") + "）对得上" : "解出来整段是读得通的文本")) + "——密钥、模式、填充有一样不对都得不到这个结果" + (h.ivDeclared || h.ivWhy ? "；IV 是调用里写明的那个，开头的分组用它解出来也读得通" : ""));
+  out.push("依据：用上面的密钥在本地按" + (h.sbox ? "" : "标准 ") + cipherName(h) + " 解这段密文，" + (h.mode === "GCM" ? "认证标签对得上" : (h.padding && h.padding !== "None" && h.padding !== "Zero" ? "填充合法、" : "") + (h.compressed ? "解出来是 " + h.compressed + " 压缩数据，解压成功、校验和（" + (h.compressed === "gzip" ? "CRC-32" : "Adler-32") + "）对得上" : "解出来整段是读得通的文本")) + "——密钥、模式、填充有一样不对都得不到这个结果" + (h.known ? "；明文里有" + (h.known.startsWith("「") ? "这个请求的" : "") + h.known : "") + (h.ivDeclared || h.ivWhy ? "；IV 是调用里写明的那个，开头的分组用它解出来也读得通" : ""));
   return out;
 }
 const PAGE_SECRETS_FN = `function(value){
@@ -2058,11 +2211,11 @@ function messageParts(m) {
 function cipherStart(body, others, seen = []) {
   const n = body.length;
   if (n < 17) return { at: 0, sure: false };
-  let hex = null;
+  let hex3 = null;
   for (const h of seen) {
     if (h.length < 32 || h.length >= n * 2) continue;
-    hex ??= hexOfBytes(latin1Bytes(body));
-    if (hex.endsWith(h.toLowerCase())) return { at: n - h.length / 2, sure: true };
+    hex3 ??= hexOfBytes(latin1Bytes(body));
+    if (hex3.endsWith(h.toLowerCase())) return { at: n - h.length / 2, sure: true };
   }
   const k = n % 16;
   if (k < 2) return { at: 0, sure: false };
@@ -2808,9 +2961,37 @@ class R {
     return s;
   }
   limits() {
-    const flag = this.byte();
-    this.u32();
-    if (flag & 1) this.u32();
+    const flag = this.byte(), min = this.u32();
+    return { min, max: flag & 1 ? this.u32() : null };
+  }
+  /** 内存读写的立即数：返回偏移 */
+  memArg() {
+    const align = this.u32();
+    if (align & 64) this.u32();
+    return this.u32();
+  }
+  /** 跳过这条指令的立即数 */
+  skip(op) {
+    skipImmediates(this, op);
+  }
+  /** 常量表达式的值：一条常量指令的，写成 JS 的写法；别的（读页面给的全局变量……）null */
+  constValue() {
+    const from = this.p, op = this.byte();
+    let v = null;
+    if (op === 65) v = String(this.sleb(32));
+    else if (op === 66) v = this.sleb(64) + "n";
+    else if (op === 67 || op === 68) {
+      const d = new DataView(this.b.buffer, this.b.byteOffset + this.p, 8 - (op === 67 ? 4 : 0));
+      v = String(op === 67 ? d.getFloat32(0, true) : d.getFloat64(0, true));
+      this.p += op === 67 ? 4 : 8;
+    }
+    if (v !== null && this.b[this.p] === 11) {
+      this.p++;
+      return v;
+    }
+    this.p = from;
+    this.skipConstExpr();
+    return null;
   }
   skipConstExpr() {
     for (let guard = 0; guard < 64; guard++) {
@@ -3015,9 +3196,10 @@ function scanExits(b, entry, end) {
   }
   return { exits: [last], partial: true };
 }
+const readModule = (bytes) => parseModule(bytes);
 function parseModule(b) {
   if (b.length < 8 || b[0] !== 0 || b[1] !== 97 || b[2] !== 115 || b[3] !== 109) throw new Error("不是 WASM 模块（开头不是 \\0asm）");
-  const out = { types: [], funcType: [], imported: 0, exports: [], bodies: [], importNames: [], data: [] };
+  const out = { types: [], funcType: [], imported: 0, exports: [], bodies: [], importNames: [], data: [], elems: [], elemAt: [], importList: [], memory: null, globals: [], start: null, tables: [] };
   const r = new R(b, 8);
   while (r.p < b.length) {
     const id = r.byte();
@@ -3041,19 +3223,19 @@ function parseModule(b) {
     } else if (id === 2) {
       const n = s.vec();
       for (let i = 0; i < n; i++) {
-        s.name();
-        const nm = s.name();
+        const from = s.name(), nm = s.name();
         const k = s.byte();
         if (k === 0) {
           out.funcType.push(s.u32());
           out.imported++;
           out.importNames.push(nm);
+          out.importList.push({ module: from, name: nm });
         } else if (k === 1) {
-          s.byte();
-          s.limits();
-        } else if (k === 2) s.limits();
+          const type = valType(s.byte());
+          out.tables.push({ type, min: s.limits().min });
+        } else if (k === 2) out.memory ??= s.limits();
         else if (k === 3) {
-          s.byte();
+          out.globals.push({ type: valType(s.byte()), value: null });
           s.byte();
         } else if (k === 4) {
           s.byte();
@@ -3063,6 +3245,27 @@ function parseModule(b) {
     } else if (id === 3) {
       const n = s.vec();
       for (let i = 0; i < n; i++) out.funcType.push(s.u32());
+    } else if (id === 4) {
+      try {
+        const n = s.vec();
+        for (let i = 0; i < n; i++) {
+          const type = valType(s.byte());
+          if (type !== "funcref" && type !== "externref") break;
+          out.tables.push({ type, min: s.limits().min });
+        }
+      } catch {
+      }
+    } else if (id === 5) {
+      if (s.vec()) out.memory ??= s.limits();
+    } else if (id === 6) {
+      const n = s.vec();
+      for (let i = 0; i < n; i++) {
+        const type = valType(s.byte());
+        s.byte();
+        out.globals.push({ type, value: s.constValue() });
+      }
+    } else if (id === 8) {
+      out.start = s.u32();
     } else if (id === 7) {
       const n = s.vec();
       for (let i = 0; i < n; i++) {
@@ -3070,6 +3273,34 @@ function parseModule(b) {
         const k = s.byte();
         const index = s.u32();
         if (k === 0 && out.exports.length < MAX_EXPORTS) out.exports.push({ name, index });
+      }
+    } else if (id === 9) {
+      try {
+        const n = s.vec();
+        for (let i = 0; i < n; i++) {
+          const flag = s.u32(), passive = (flag & 1) === 1, exprs = (flag & 4) === 4;
+          if (!passive && flag & 2) s.u32();
+          const base = passive ? null : s.constValue();
+          if (passive || flag & 2) s.byte();
+          const cnt = s.vec(), put = (k, f) => {
+            out.elems.push(f);
+            if (base !== null) out.elemAt.push({ at: Number(base) + k, f });
+          };
+          for (let k = 0; k < cnt; k++) {
+            if (!exprs) {
+              put(k, s.u32());
+              continue;
+            }
+            if (s.b[s.p] === 210) {
+              const save = s.p;
+              s.p++;
+              put(k, s.u32());
+              s.p = save;
+            }
+            s.skipConstExpr();
+          }
+        }
+      } catch {
       }
     } else if (id === 10) {
       const n = s.vec();
@@ -3167,6 +3398,69 @@ function wasmCallGraph(bytes) {
     open.push(o);
   }
   return { imported: m.imported, importNames: m.importNames, exports: m.exports, callees, open };
+}
+function scanModule(bytes) {
+  const m = parseModule(bytes), sig = (i) => JSON.stringify(m.types[i] ?? i), byType = /* @__PURE__ */ new Map();
+  for (const f of new Set(m.elems)) {
+    const k = sig(m.funcType[f]), l = byType.get(k);
+    if (l) l.push(f);
+    else byType.set(k, [f]);
+  }
+  const bodies = m.bodies.map((body) => {
+    const f = { consts: /* @__PURE__ */ new Set(), consts64: /* @__PURE__ */ new Set(), offsets: /* @__PURE__ */ new Set(), xors: /* @__PURE__ */ new Set(), open: false }, calls = /* @__PURE__ */ new Set(), maybe = /* @__PURE__ */ new Set();
+    if (body.end - body.entry > MAX_SCAN_BODY) return { ...f, calls: [], maybe: [], open: true };
+    const r = new R(bytes, body.entry, body.end);
+    let near = null, last = null;
+    try {
+      while (r.p < body.end) {
+        const op = r.byte();
+        last = near;
+        near = null;
+        if (op === 16 || op === 18) calls.add(r.u32());
+        else if (op === 17 || op === 19) {
+          f.open = true;
+          const l = byType.get(sig(r.u32())) ?? [];
+          r.u32();
+          if (l.length <= 16) for (const x of l) maybe.add(x);
+        } else if (op === 65) {
+          near = Number(r.sleb(32)) >>> 0;
+          f.consts.add(near);
+        } else if (op === 66) {
+          const v = BigInt.asUintN(64, r.sleb(64));
+          near = Number(v & 0xffffffffn);
+          f.consts64.add(v);
+        } else if (op === 253 && bytes[r.p] === 12) {
+          r.p++;
+          const v = bytes.subarray(r.p, r.p + 16);
+          if (v.every((x) => x === v[0])) {
+            near = v[0] * 16843009 >>> 0;
+            f.consts.add(near);
+          }
+          r.p += 16;
+        } else if (op >= 40 && op <= 62) {
+          const align = r.u32();
+          if (align & 64) r.u32();
+          f.offsets.add(r.u32());
+        } else if (op === 31) {
+          skipBlockType(r);
+          const n = r.vec();
+          for (let i = 0; i < n; i++) {
+            const k = r.byte();
+            if (k < 2) r.u32();
+            r.u32();
+          }
+        } else {
+          if ((op === 115 || op === 133 || op === 253 && bytes[r.p] === 81) && last !== null) f.xors.add(last);
+          if (op === 20 || op === 21) f.open = true;
+          skipImmediates(r, op);
+        }
+      }
+    } catch {
+      f.open = true;
+    }
+    return { ...f, calls: [...calls], maybe: [...maybe] };
+  });
+  return { imported: m.imported, exports: m.exports, bodies, data: m.data };
 }
 function reachedImports(g, from) {
   const imports = /* @__PURE__ */ new Set();
@@ -3727,104 +4021,114 @@ function uses64(e) {
   return false;
 }
 export {
-  reachedImports as $,
-  Tagger as A,
-  targetNo as B,
-  tagOf as C,
-  resultExpression as D,
-  ENTRY_READER as E,
-  FN_SOURCE_MAX as F,
-  readerExpression as G,
-  samePlace as H,
-  readText as I,
-  readJsonOf as J,
-  callersOf as K,
-  nativeName as L,
+  rangeCondition as $,
+  heldBefore as A,
+  stopsBefore as B,
+  setCookieExpiry as C,
+  targetKey as D,
+  Tagger as E,
+  targetNo as F,
+  tagOf as G,
+  FN_SOURCE_MAX as H,
+  ENTRY_READER as I,
+  resultExpression as J,
+  readerExpression as K,
+  samePlace as L,
   MESSAGE_CHARS_MAX as M,
-  CallFinisher as N,
-  exportedFunctions as O,
-  wasmBytesKey as P,
-  msTimestampNear as Q,
-  isBinaryString as R,
+  NO_RESULT as N,
+  readText as O,
+  readJsonOf as P,
+  callersOf as Q,
+  nativeName as R,
   SseParser as S,
   TOTAL_CHARS as T,
-  dispatchExpression as U,
-  rangeCondition as V,
+  CallFinisher as U,
+  exportedFunctions as V,
   WasmLeftovers as W,
-  responseIsJson as X,
-  copyHeaders as Y,
-  latin1Bytes as Z,
-  binaryFacts as _,
+  wasmBytesKey as X,
+  msTimestampNear as Y,
+  isBinaryString as Z,
+  dispatchExpression as _,
   WASM_RUNTIME as a,
-  heldPulled as a0,
-  searchCipher as a1,
-  keyMaterial as a2,
-  cipherName as a3,
+  scanModule as a0,
+  readModule as a1,
+  R as a2,
+  skipBlockType as a3,
   decodeOnly as a4,
-  bytesArgCode as a5,
-  bytesString as a6,
-  MessageStore as a7,
-  messageShape as a8,
-  messageParts as a9,
-  utf8TextOf as aA,
-  knownBinaryFormat as aB,
-  hexDump as aC,
-  dataHasText as aD,
-  wasmCallGraph as aE,
-  functionExpr as aF,
-  evalExpr as aG,
-  exprText as aH,
-  functionJs as aI,
-  messagePreview as aJ,
-  cipherStart as aa,
-  describeHit as ab,
-  plainId as ac,
-  wasmStringTokens as ad,
-  expiryText as ae,
-  valueLifecycle as af,
-  sharedBlock as ag,
-  neverChanged as ah,
-  hexOfBytes as ai,
-  socketPython as aj,
-  pythonCode as ak,
-  fetchCode as al,
-  rmScriptSrcs as am,
-  htmlTags as an,
-  secretHeaders as ao,
-  pickSamples as ap,
-  notWhole as aq,
-  defaultPath as ar,
-  setCookieAttrs as as,
-  isDeletion as at,
-  SAMPLE_MAX as au,
-  msTimestampParam as av,
-  utf8Text as aw,
-  sourcesFromPage as ax,
-  encodingFacts as ay,
-  PAGE_SECRETS_FN as az,
+  knownBinaryFormat as a5,
+  latin1Bytes as a6,
+  binaryFacts as a7,
+  reachedImports as a8,
+  heldPulled as a9,
+  secretHeaders as aA,
+  pickSamples as aB,
+  notWhole as aC,
+  defaultPath as aD,
+  setCookieAttrs as aE,
+  isDeletion as aF,
+  SAMPLE_MAX as aG,
+  msTimestampParam as aH,
+  utf8Text as aI,
+  sourcesFromPage as aJ,
+  encodingFacts as aK,
+  PAGE_SECRETS_FN as aL,
+  utf8TextOf as aM,
+  legacyTextOf as aN,
+  hexDump as aO,
+  functionExpr as aP,
+  evalExpr as aQ,
+  exprText as aR,
+  functionJs as aS,
+  messagePreview as aT,
+  searchCipher as aa,
+  keyMaterial as ab,
+  cipherName as ac,
+  responseIsJson as ad,
+  copyHeaders as ae,
+  bytesArgCode as af,
+  bytesString as ag,
+  describeHit as ah,
+  plainId as ai,
+  wasmStringTokens as aj,
+  MessageStore as ak,
+  messageShape as al,
+  messageParts as am,
+  cipherStart as an,
+  expiryText as ao,
+  valueLifecycle as ap,
+  sharedBlock as aq,
+  neverChanged as ar,
+  dataHasText as as,
+  wasmCallGraph as at,
+  hexOfBytes as au,
+  socketPython as av,
+  pythonCode as aw,
+  fetchCode as ax,
+  rmScriptSrcs as ay,
+  htmlTags as az,
   wasmFrameUrl as b,
   wasmModuleName as c,
   wasmPauseAt as d,
-  wasmParams as e,
-  wasmStackTop as f,
-  wasmMemory as g,
-  isJsonType as h,
-  isWasmFrame as i,
-  sampleOf as j,
-  observedRequest as k,
+  isWasmFrame as e,
+  wasmMemory as f,
+  wasmParams as g,
+  wasmInputs as h,
+  isRust as i,
+  wasmStackTop as j,
+  wasmOutput as k,
   longText as l,
-  noHash as m,
+  mayGive as m,
   noHits as n,
   onlyIn as o,
   pageOrigin as p,
-  parseSetCookie as q,
-  riverPage as r,
+  isJsonType as q,
+  sampleOf as r,
   sameLong as s,
-  base64ToBytes as t,
-  untag as u,
-  heldBefore as v,
+  observedRequest as t,
+  noHash as u,
+  riverPage as v,
   wasmBreakpoints as w,
-  stopsBefore as x,
-  setCookieExpiry as y,
-  targetKey as z
+  parseSetCookie as x,
+  base64ToBytes as y,
+  untag as z
 };
