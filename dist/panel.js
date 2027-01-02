@@ -2606,8 +2606,8 @@ function buildExportCheck(plan, values, args, opts = {}) {
     body.push("}");
     body.push("return JSON.stringify(__ob_out);");
   }
-  const fnText = "(function () {\n" + body.join("\n") + "\n})()";
-  const inst = instrumentLoops(fnText);
+  const fnText2 = "(function () {\n" + body.join("\n") + "\n})()";
+  const inst = instrumentLoops(fnText2);
   const head2 = "var __ob_guard = 0;\n";
   const rest = inst.startsWith(head2) ? inst.slice(head2.length) : inst;
   return "(function () { var __ob_guard = 0" + (opts.node?.length ? ", __ob_g = globalThis" : "") + "; return " + rest + "; })()";
@@ -19596,14 +19596,14 @@ function checkCode(list2) {
   const calls = list2.map((x) => "[(" + x.js + "), " + JSON.stringify(x.calls) + "]").join(",\n");
   return "(function (" + ABSENT$1.join(", ") + ") {\nvar all = [" + calls + "];\nreturn JSON.stringify(all.map(function (x) { return x[1].map(function (a) { try { return { value: x[0].apply(null, a) }; } catch (e) { return { error: String(e && e.message || e) }; } }); }));\n})()";
 }
-const pathOf$1 = (url) => {
+const pathOf$2 = (url) => {
   try {
     return new URL(url).pathname;
   } catch {
     return "/";
   }
 };
-const signCalls = (tests) => tests.map((t) => [t.url, pathOf$1(t.url), t.params, t.time, "", t.method]);
+const signCalls = (tests) => tests.map((t) => [t.url, pathOf$2(t.url), t.params, t.time, "", t.method]);
 const same$1 = (got, want2) => !!got && typeof got === "object" && Object.keys(got).length === Object.keys(want2).length && Object.keys(want2).every((k) => got[k] === want2[k]);
 function settleSigner(drafts, rows, why) {
   const exact = drafts.map((d2, i) => d2.tests.filter((t, k) => same$1(rows[i]?.[k]?.value, t.expect)).length);
@@ -30492,6 +30492,52 @@ function escapesOfNames(names2) {
   const h2 = codes.filter((c) => c < 256).map((c) => c.toString(16).padStart(2, "0"));
   return new RegExp("\\\\(?:" + (h2.length ? "x(?:" + h2.join("|") + ")|" : "") + "u(?:" + h.map((x) => x.padStart(4, "0")).join("|") + ")|u\\{0*(?:" + h.join("|") + ")\\})", "i");
 }
+const session = {
+  anonDuplicates: 0,
+  activeScript: null,
+  rtPausedScriptId: null,
+  pickSeq: 0,
+  documentIdentity: null,
+  docStartedAt: 0,
+  pauseMark: null,
+  pageLoadId: randomId(),
+  loadStore: null,
+  inlinePause: null,
+  evidenceFresh: false,
+  branchPause: null,
+  jumpSeq: 0,
+  lastJump: null,
+  reqSelected: null,
+  reqSealed: null,
+  fieldOf: null,
+  provSeq: 0,
+  actedAt: 0,
+  pageDocsKept: null,
+  liveHtmlKept: null,
+  scanAheadWanted: false,
+  recAddSeq: 0,
+  traceSeedsFor: null,
+  hookSeedsKept: null,
+  recentValuesKept: null,
+  watchFor: null,
+  openedRead: null,
+  btoaWanted: null,
+  pauseSeq: 0,
+  rtPort: null,
+  vmPanel: null,
+  wasmPanel: null,
+  rtStatus: "disconnected",
+  rtIsPaused: false,
+  rtPauseInfo: null,
+  pausesWaiting: [],
+  connectWanted: false,
+  connectOff: false,
+  linkNotice: null,
+  portRetry: null,
+  manualPanel: null,
+  mapped: null,
+  bytecode: null
+};
 const discoveredScripts = /* @__PURE__ */ new Map();
 const allCandidates = [];
 const candidateScript = /* @__PURE__ */ new WeakMap();
@@ -30648,11 +30694,12 @@ function renameUnlisted(to) {
   for (const id of [...tinyTried]) if (to(id) !== id) tinyTried.delete(id);
 }
 const isInlineDiscovered = (d) => !!d.url && ((d.startLine ?? 0) > 0 || (d.startColumn ?? 0) > 0);
+const isAddedDiscovered = (d) => !!d.url && !isInlineDiscovered(d) && (/^(?:blob|data):/i.test(d.url) || !!session.documentIdentity && d.url.split("#")[0] === session.documentIdentity.href.split("#")[0]);
 function unlistedScriptOf(id, url, src, startLine, startColumn) {
   const kept2 = unlistedObj.get(id);
   if (kept2 && kept2.source === src) return kept2;
   const inline = !!url && (startLine > 0 || startColumn > 0);
-  const sc = { url, source: src, size: src.length, ...url ? {} : { scriptId: id }, ...inline ? { startLine, startColumn } : {} };
+  const sc = { url, source: src, size: src.length, ...url ? {} : { scriptId: id }, ...inline ? { startLine, startColumn } : url ? { byHash: true } : {} };
   unlistedObj.set(id, sc);
   unlistedIdOf.set(sc, id);
   return sc;
@@ -31025,52 +31072,6 @@ function cipherCallCode(m, c, want2) {
 const refCode = (r, params) => (r.json ? PARSED + (r.arg || "") : params[r.arg]) + prop(r.path);
 const valueAt$1 = (r, args) => r.path.reduce((v, k) => v?.[k], r.json ? JSON.parse(String(args[r.arg].value)) : args[r.arg].value);
 const PARSED = "input";
-const session = {
-  anonDuplicates: 0,
-  activeScript: null,
-  rtPausedScriptId: null,
-  pickSeq: 0,
-  documentIdentity: null,
-  docStartedAt: 0,
-  pauseMark: null,
-  pageLoadId: randomId(),
-  loadStore: null,
-  inlinePause: null,
-  evidenceFresh: false,
-  branchPause: null,
-  jumpSeq: 0,
-  lastJump: null,
-  reqSelected: null,
-  reqSealed: null,
-  fieldOf: null,
-  provSeq: 0,
-  actedAt: 0,
-  pageDocsKept: null,
-  liveHtmlKept: null,
-  scanAheadWanted: false,
-  recAddSeq: 0,
-  traceSeedsFor: null,
-  hookSeedsKept: null,
-  recentValuesKept: null,
-  watchFor: null,
-  openedRead: null,
-  btoaWanted: null,
-  pauseSeq: 0,
-  rtPort: null,
-  vmPanel: null,
-  wasmPanel: null,
-  rtStatus: "disconnected",
-  rtIsPaused: false,
-  rtPauseInfo: null,
-  pausesWaiting: [],
-  connectWanted: false,
-  connectOff: false,
-  linkNotice: null,
-  portRetry: null,
-  manualPanel: null,
-  mapped: null,
-  bytecode: null
-};
 function unlistedScripts(similar = false) {
   const out = [];
   const seen2 = /* @__PURE__ */ new Set();
@@ -31088,7 +31089,7 @@ function unlistedScripts(similar = false) {
   for (let i = all2.length - 1; i >= 0; i--) {
     const d = all2[i];
     if (retiredScriptIds.has(d.scriptId) || typeof d.source !== "string") continue;
-    if (d.url && !isInlineDiscovered(d)) continue;
+    if (d.url && !isInlineDiscovered(d) && !isAddedDiscovered(d)) continue;
     take(d.scriptId, d.url, d.source, d.startLine ?? 0, d.startColumn ?? 0);
   }
   for (const [id, src] of [...tinySource].reverse()) if (!discoveredScripts.has(id) && !retiredScriptIds.has(id)) take(id, "", src, 0, 0);
@@ -31275,7 +31276,7 @@ function valuedScripts() {
 }
 const requests = [];
 const placeOf = (r) => r.target ? r.target.type + " " + r.target.url.replace(/^(blob:[a-z][a-z0-9+.-]*:\/\/[^/]*).*$/i, "$1").replace(/[?#][^]*$/, "") : "";
-const samePlace = (a, b) => a === b || !a.target && !b.target || placeOf(a) === placeOf(b);
+const samePlace$1 = (a, b) => a === b || !a.target && !b.target || placeOf(a) === placeOf(b);
 const targetWord = (t) => !t ? "" : t.type === "worker" ? "Worker" : "iframe";
 const targetTitle = (t) => "在" + (t.type === "worker" ? " Worker " : "跨站 iframe ") + "里运行" + (t.url ? "：" + t.url : "");
 const isGoneId = (id) => /~\d+$/.test(String(id ?? ""));
@@ -34438,7 +34439,9 @@ const callRec = {
   doc: 0,
   page: "",
   cut: false,
-  followed: 0
+  followed: 0,
+  /** 2027-01-02：开始记录时选中的是哪个请求（地址） */
+  want: ""
 };
 const ENTRY_SCAN_MAX = 8e6;
 const ONE_SCRIPT_MAX = ENTRY_SCAN_MAX;
@@ -34524,7 +34527,7 @@ function seedsElsewhere(r) {
 }
 const recKeyTo = /* @__PURE__ */ new Map();
 const recAdds = /* @__PURE__ */ new Map();
-const recKey = (sc, d, bodyStart) => (/^https?:/.test(sc.url) ? sc.url : "id:" + d.scriptId) + "#" + bodyStart;
+const recKey = (sc, d, bodyStart) => (/^https?:/.test(sc.url) && !sc.byHash ? sc.url : "id:" + d.scriptId) + "#" + bodyStart;
 const returnUnseen = (c) => !c.ret && !(c.out !== void 0 && (!c.note || /不是字符串或字节$/.test(c.note)));
 function unseenLabels(l) {
   const names2 = [...new Set(l.map((c) => c.label + (/^返回的是 Promise/.test(c.note ?? "") ? "，返回的是 Promise" : "")))];
@@ -34564,8 +34567,8 @@ function moveBack(shift) {
 const mayNest = (b, a) => nestedIn(b, a) || !!a.waits && nestedIn(b, { ...a, waits: void 0 }) && ranIn(b, a, false);
 const mixedUp = (a) => a.waits && a.in !== void 0 && a.out !== void 0 ? cryptoCalls.filter((b) => b.in !== void 0 && a.in < b.in && b.in < a.out && ranIn(b, a, false) && !ranIn(b, a, true)) : [];
 function pointWhere(sc, d) {
-  if (/^https?:/.test(sc.url)) return { url: sc.url };
-  const hash = sc.url ? void 0 : cdpHashOf.get(d.scriptId);
+  if (/^https?:/.test(sc.url) && !sc.byHash) return { url: sc.url };
+  const hash = sc.url && !sc.byHash ? void 0 : cdpHashOf.get(d.scriptId);
   return hash ? { hash } : {};
 }
 function tracedPoint(sc, d, fn, label) {
@@ -34637,6 +34640,13 @@ function inRequests(ret, vals) {
   return s.length >= 16 && s.length <= 2e5 && vals.long.some((v) => v.includes(s) || s.includes(v));
 }
 const EVAL_PLAN_MAX = 3;
+let freshHook = null;
+function onFreshScript(f) {
+  freshHook = f;
+}
+function freshScript() {
+  if (callRec.active) freshHook?.();
+}
 function restoreRecordingDispatch(sc) {
   if (viewInFlight.has(sc) || !/\bswitch\s*\(\s*[\w$]+\s*\[\s*[\w$]+\s*\+\+\s*\]\s*\)/.test(sc.source)) return;
   if (typeof sc.recovered === "string" && (sc.stats?.dispatchCount != null || sc.stats?.runtime > 0)) return;
@@ -37641,7 +37651,7 @@ const hostOf = (u) => {
     return "";
   }
 };
-const pathOf = (u) => {
+const pathOf$1 = (u) => {
   try {
     const x = new URL(u);
     return x.origin + x.pathname;
@@ -37675,8 +37685,8 @@ function riverRoundOf(r, pages, chains, asStage2) {
   const best = (page) => {
     const x = whole(page);
     if (page.status !== 200) return x;
-    const at = pathOf(page.url);
-    return after2((s) => s.loaderId === page.round?.loaderId) ?? (x.stage2?.linked ? x : after2((_, url) => pathOf(url) === at) ?? x);
+    const at = pathOf$1(page.url);
+    return after2((s) => s.loaderId === page.round?.loaderId) ?? (x.stage2?.linked ? x : after2((_, url) => pathOf$1(url) === at) ?? x);
   };
   if (r.loaderId) {
     const own2 = pages.find((p) => p.round?.loaderId === r.loaderId);
@@ -38932,6 +38942,7 @@ function listScript(script, labelText) {
   if (!scripts.includes(script)) scripts.push(script);
   if (labelText) script.label = labelText;
   scanAheadSoon();
+  freshScript();
   scriptCountEl.textContent = String(scripts.length);
   const li = document.createElement("li");
   const label = labelText ?? (script.url ? shortUrl(script.url) : "VM" + (plainId(script.scriptId) || "?") + "（动态执行）");
@@ -39349,11 +39360,11 @@ function messageRequest(m) {
 const peersKept = /* @__PURE__ */ new WeakMap();
 function peersOf(r) {
   const m = r.message;
-  if (!m) return requests.some((x) => x.target) ? requests.filter((x) => samePlace(x, r)) : requests;
+  if (!m) return requests.some((x) => x.target) ? requests.filter((x) => samePlace$1(x, r)) : requests;
   const kept2 = peersKept.get(r);
   if (kept2 && kept2.at === version) return kept2.list;
   const shape2 = shapeOf(m), same2 = [];
-  for (const c of requests) if (bare(c.url) === r.url && samePlace(c, r)) {
+  for (const c of requests) if (bare(c.url) === r.url && samePlace$1(c, r)) {
     for (const x of sockets.list(c.requestId)) if (x.dir === m.dir && !x.truncated && shapeOf(x) === shape2) same2.push(x);
   }
   same2.sort((a, b) => a.time - b.time);
@@ -39592,7 +39603,7 @@ function archiveLoad(upTo) {
   if (pastLoads.length > PAST_LOADS) pastLoads.splice(0, pastLoads.length - PAST_LOADS);
 }
 function sameFieldIn(x, r, f) {
-  if (hostOf$1(x.url) !== hostOf$1(r.url) || reqCatOf(x) !== reqCatOf(r) || !samePlace(x, r)) return [];
+  if (hostOf$1(x.url) !== hostOf$1(r.url) || reqCatOf(x) !== reqCatOf(r) || !samePlace$1(x, r)) return [];
   if (f.where === "raw-body" && requestLabel({ method: x.method, url: x.url }) !== requestLabel({ method: r.method, url: r.url })) return [];
   const name = f.where === "header" ? f.path.toLowerCase() : f.path;
   return wireFieldsOf(x).filter((g2) => g2.where === f.where && (f.where === "header" ? g2.path.toLowerCase() : g2.path) === name).map((g2) => g2.value);
@@ -39966,6 +39977,7 @@ function handleScriptDiscovered(script) {
     existingScript.startColumn = script.startColumn;
   }
   if (existingScript) markTarget(existingScript);
+  freshScript();
   if (existingScript && existingScript === session.activeScript && script.sourceMapURL) offerSourceMap(existingScript);
   if (!script.source) {
     rtLog("warn", `脚本 ${script.scriptId} 源码为空`);
@@ -40020,7 +40032,7 @@ function watchesFor(r) {
   } catch {
     path = "";
   }
-  const tail = path.replace(/^\/+/, "");
+  const tail = path.split(/\/\d+(?=\/|$)/).map((x) => x.replace(/^\/+/, "")).sort((a, b) => b.length - a.length)[0];
   const urls = tail.length >= 3 ? { urls: [tail] } : {};
   const out = [{ what: "xhr-open", ...urls }, { what: "fetch", ...urls }];
   const hs = names2("header"), cs = names2("cookie");
@@ -40993,6 +41005,7 @@ function onCallRecordEvent(ev) {
 const plannedScripts = /* @__PURE__ */ new Set();
 const scriptMarks = (sc) => [...sc.url ? [sc.url] : [], sc.url.split(/[?#]/)[0] + "|" + sc.source.length];
 const samePath = (a, b) => !!a && a.split(/[?#]/)[0] === b.split(/[?#]/)[0];
+const samePlace = (a, b) => a.split(/[?#]/)[0].replace(/\d+/g, "0") === b.split(/[?#]/)[0].replace(/\d+/g, "0");
 const pageHref = () => session.documentIdentity?.href ?? "";
 const justFollowed = () => callRec.followed > 0 && ![...cryptoCalls, ...nativeCalls].some((c) => c.time > callRec.followed);
 let followTimer = 0;
@@ -41105,19 +41118,7 @@ async function armChildren(index) {
   if (!send2.length || !callRec.active || !session.rtPort) return;
   for (const k of send2) recKeyTo.set(k.key, -1);
   callRec.traced += send2.length;
-  const id = ++session.recAddSeq;
-  const data = await new Promise((resolve) => {
-    recAdds.set(id, resolve);
-    window.setTimeout(() => {
-      if (recAdds.delete(id)) resolve(null);
-    }, 3e4);
-    try {
-      session.rtPort.postMessage({ type: "call-record-add", tabId: inspectedTabId, id, points: send2.map((k) => k.point) });
-    } catch {
-      recAdds.delete(id);
-      resolve(null);
-    }
-  });
+  const data = await askAdd(send2.map((k) => k.point));
   const base = Number(data?.base ?? -1);
   if (recPoints[index] !== meta) return;
   if (!data?.success || base < 0) {
@@ -41137,19 +41138,7 @@ async function armSeeds(list2, field) {
   const send2 = list2.filter((k) => !recKeyTo.has(k.key)).slice(0, Math.max(0, TRACE_POINTS_MAX - callRec.traced));
   if (!send2.length || !callRec.active || !session.rtPort) return;
   for (const k of send2) recKeyTo.set(k.key, -1);
-  const id = ++session.recAddSeq;
-  const data = await new Promise((resolve) => {
-    recAdds.set(id, resolve);
-    window.setTimeout(() => {
-      if (recAdds.delete(id)) resolve(null);
-    }, 3e4);
-    try {
-      session.rtPort.postMessage({ type: "call-record-add", tabId: inspectedTabId, id, points: send2.map((k) => k.point) });
-    } catch {
-      recAdds.delete(id);
-      resolve(null);
-    }
-  });
+  const data = await askAdd(send2.map((k) => k.point));
   const base = Number(data?.base ?? -1);
   if (!data?.success || base < 0) {
     for (const k of send2) if (recKeyTo.get(k.key) === -1) recKeyTo.delete(k.key);
@@ -41190,11 +41179,30 @@ async function seedFromNative(row) {
     if (tp) await armSeeds([tp], field);
   }
 }
+const keptTold = /* @__PURE__ */ new Set();
+function tellKept() {
+  if (!callRec.active || !callRec.want) return;
+  const sent = requests.slice(-40).filter((r) => r.time >= callRec.startedAt && (samePath(r.url, callRec.want) || samePlace(r.url, callRec.want)));
+  const rows = sent.length ? cryptoCalls.slice(-300).filter((c) => c.ret && c.time >= callRec.startedAt && !keptTold.has(c.point) && /^(?:shape|traced)$/.test(recPoints[c.point]?.kind ?? "")) : [];
+  if (!rows.length) return;
+  const exact = new Set(sent.flatMap(requestValuesOf)), vals = { exact, lower: new Set([...exact].map((v) => v.toLowerCase())), long: [...exact].filter((v) => v.length >= 16 && v.length <= 262144) };
+  const points = [...new Set(rows.filter((c) => inRequests(c.ret, vals)).map((c) => c.point))];
+  if (!points.length) return;
+  for (const i of points) {
+    keptTold.add(i);
+    if (recPoints[i]) recPoints[i].muted = void 0;
+  }
+  try {
+    session.rtPort?.postMessage({ type: "call-record-keep", tabId: inspectedTabId, points });
+  } catch {
+  }
+}
 let expandTimer = 0;
 function scheduleExpand() {
   if (expandTimer || !callRec.active) return;
   expandTimer = window.setTimeout(() => {
     expandTimer = 0;
+    tellKept();
     expandOnPath();
   }, 300);
 }
@@ -41252,6 +41260,169 @@ function expandOnPath() {
       }
     })();
   }
+}
+function entriesIn(sc, d, got) {
+  const out = [];
+  const named = got.entries.filter((e) => e.kind === "named");
+  const inner2 = got.inner;
+  for (const e of got.entries) {
+    const start = cdpPosOf(sc, e.bodyStart, d), end = cdpPosOf(sc, e.end, d);
+    if (!start || !end) continue;
+    const fn = e.kind === "named" ? inner2[named.indexOf(e)] ?? null : null;
+    const resolve = fn && fn.bodyStart === e.bodyStart && fn.callees.length ? { resolve: fn.callees } : {};
+    out.push({ key: recKey(sc, d, e.bodyStart), depth: e.kind === "named" ? 1 : -1, sc, body: [e.bodyStart, e.end], point: { label: e.label + "（" + scriptLabel(sc) + "）", kind: e.kind, what: e.what, scriptId: d.scriptId, ...pointWhere(sc, d), start, end, ...resolve } });
+  }
+  return out;
+}
+function shapesIn(sc, d, got, known2) {
+  const out = [];
+  for (const c of got.shapes) {
+    const k = recKey(sc, d, c.bodyStart);
+    if (known2.has(k)) continue;
+    const start = cdpPosOf(sc, c.bodyStart, d), end = cdpPosOf(sc, c.end, d);
+    if (!start || !end) continue;
+    known2.add(k);
+    out.push({ key: k, depth: -1, score: c.score, sc, body: [c.bodyStart, c.end], point: { label: c.label + "（" + scriptLabel(sc) + "）", kind: "shape", what: "fn", scriptId: d.scriptId, ...pointWhere(sc, d), start, end } });
+  }
+  return out;
+}
+function looseScripts() {
+  const all2 = unlistedScripts(true).filter((x) => !!runtimeOf(x) && !!scanWants(x));
+  const some = (page, entries) => all2.filter((x) => !!x.url === page && !!scanWants(x).entries === entries).slice(0, EVAL_PLAN_MAX);
+  return [...some(false, true), ...some(true, true), ...some(false, false), ...some(true, false)];
+}
+const JOIN_WAIT_MS = 150, JOIN_SCRIPTS = 80, JOIN_ENTRIES = 30, JOIN_SHAPES = 12, JOIN_VERSIONS = 3, JOIN_POINTS = 200;
+let joinSeen = /* @__PURE__ */ new WeakSet();
+const joinTexts = /* @__PURE__ */ new Map();
+let joinAdded = [];
+const joinNear = /* @__PURE__ */ new Set();
+let joinTimer = 0, joining = false, joinCount = 0, joinLogs = 0, joinSealed = false;
+const pathOf = (url) => url.split(/[?#]/)[0];
+const ownHost = (sc) => /^https?:/.test(sc.url) && hostOf$1(sc.url) === hostOf$1(pageHref());
+const looseKey = (sc) => sc.source.length + "\n" + sc.source.slice(0, 200);
+const fnText = (x) => x.sc && x.body ? x.sc.source.slice(...x.body) : "";
+function joinBegin(seen2, sent, near2, sealed) {
+  joinSeen = seen2;
+  joinTexts.clear();
+  joinAdded = [];
+  joinNear.clear();
+  for (const sc of near2) if (sc.url) joinNear.add(pathOf(sc.url));
+  for (const x of sent) if (x.sc && !x.sc.url) {
+    const k = looseKey(x.sc);
+    joinTexts.set(k, [...joinTexts.get(k) ?? [], fnText(x)]);
+  }
+  joinCount = joinLogs = 0;
+  joinSealed = sealed;
+  joinSoon();
+}
+function joinSoon() {
+  if (!callRec.active || joinTimer) return;
+  joinTimer = window.setTimeout(() => {
+    joinTimer = 0;
+    void joinFresh();
+  }, JOIN_WAIT_MS);
+}
+onFreshScript(joinSoon);
+function freshScripts() {
+  const loose = unlistedScripts(true).filter((x) => !joinSeen.has(x)), listed2 = scripts.filter((x) => !joinSeen.has(x)).reverse(), out = [];
+  for (const sc of [...loose, ...listed2]) {
+    if (!runtimeOf(sc)) continue;
+    joinSeen.add(sc);
+    if (!scanWants(sc)) continue;
+    const had = sc.url ? void 0 : joinTexts.get(looseKey(sc));
+    if (had?.length && had.every((x) => x && sc.source.includes(x))) continue;
+    out.push(sc);
+  }
+  return out;
+}
+async function joinFresh() {
+  if (joining || !callRec.active || callRec.starting || callRec.doc !== session.docStartedAt) return;
+  joining = true;
+  const began = callRec.startedAt, on = () => callRec.active && callRec.startedAt === began && callRec.doc === session.docStartedAt;
+  try {
+    for (let list2 = freshScripts(); list2.length && on(); list2 = freshScripts()) {
+      for (const sc of list2) {
+        if (joinCount >= JOIN_SCRIPTS || !on()) return;
+        joinCount++;
+        for (const m of scriptMarks(sc)) plannedScripts.add(m);
+        const got = await scanForRecord(sc, "rec"), d = runtimeOf(sc);
+        if (!got || !d || !on()) continue;
+        const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known2 = /* @__PURE__ */ new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
+        const shapes = shapesIn(sc, d, got, known2).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all2 = [...entries, ...shapes];
+        if (all2.length) await joinPoints(sc, all2, entries.length, on);
+      }
+    }
+  } finally {
+    joining = false;
+  }
+}
+async function joinPoints(sc, all2, entries, on) {
+  const far = !!sc.url && !sc.byHash && joinNear.size > 0 && !joinNear.has(pathOf(sc.url)) && !isInlineScript(sc) && !ownHost(sc);
+  for (const x of all2) recKeyTo.set(x.key, -1);
+  const data = await askAdd(all2.map((x) => far && skipsWhenFar(x.point, joinSealed) ? { ...x.point, far: true } : x.point)), base = Number(data?.base ?? -1);
+  if (!on()) return;
+  if (!data?.success || base < 0) {
+    for (const x of all2) if (recKeyTo.get(x.key) === -1) recKeyTo.delete(x.key);
+    return;
+  }
+  const points = [];
+  all2.forEach((x, j) => {
+    const ok = !!data.points?.[j]?.ok;
+    recPoints[base + j] = { label: x.point.label, kind: x.point.kind, ok, depth: x.depth, key: x.key, armedAt: Date.now(), kids: [], unlisted: 0, ...x.point.url ? { url: x.point.url } : {} };
+    recKeyTo.set(x.key, base + j);
+    if (ok) {
+      points.push(base + j);
+      if (j < entries) callRec.points++;
+      else callRec.shapes++;
+    }
+  });
+  if (!points.length) return;
+  if (entries) callRec.scripts++;
+  if (!sc.url) joinTexts.set(looseKey(sc), all2.map(fnText));
+  const now = { where: sc.url && !sc.byHash ? pathOf(sc.url) : sc.url ? "(插进网页的)" : "(eval)", size: sc.source.length, kinds: all2.map((x) => x.point.kind).join(" "), points };
+  joinAdded.push(now);
+  const same2 = joinAdded.filter((v) => v.where === now.where && v.kinds === now.kinds && Math.abs(v.size - now.size) <= now.size * 0.15), old = same2.slice(0, Math.max(0, same2.length - JOIN_VERSIONS));
+  let total = joinAdded.filter((v) => !old.includes(v)).reduce((n, v) => n + v.points.length, 0);
+  for (const v of joinAdded) {
+    if (total <= JOIN_POINTS) break;
+    if (v !== now && !old.includes(v)) {
+      old.push(v);
+      total -= v.points.length;
+    }
+  }
+  joinAdded = joinAdded.filter((v) => !old.includes(v));
+  const gone = old.flatMap((v) => v.points);
+  if (gone.length) {
+    for (const i of gone) {
+      const m = recPoints[i];
+      if (!m) continue;
+      if (m.kind === "shape") callRec.shapes--;
+      else callRec.points--;
+      if (recKeyTo.get(m.key) === i) recKeyTo.delete(m.key);
+      m.ok = false;
+    }
+    try {
+      session.rtPort?.postMessage({ type: "call-record-drop", tabId: inspectedTabId, points: gone });
+    } catch {
+    }
+  }
+  if (joinLogs++ < 10) rtLog("info", "记录加密调用：网页新" + (sc.url && !sc.byHash ? "加载了 " + shortUrl(sc.url) : "生成了一段脚本（" + sc.source.length + " 个字符）") + "，里面的 " + points.length + " 个函数也记录" + (gone.length ? "；更早的那一版不再执行，" + gone.length + " 个撤掉" : ""));
+  updateCallRecBar();
+}
+function askAdd(points) {
+  const id = ++session.recAddSeq;
+  return new Promise((resolve) => {
+    recAdds.set(id, resolve);
+    window.setTimeout(() => {
+      if (recAdds.delete(id)) resolve(null);
+    }, 3e4);
+    try {
+      session.rtPort.postMessage({ type: "call-record-add", tabId: inspectedTabId, id, points });
+    } catch {
+      recAdds.delete(id);
+      resolve(null);
+    }
+  });
 }
 async function startCallRecording(follow = false) {
   if (callRec.starting || callRec.active) return;
@@ -41315,8 +41486,8 @@ async function startCallRecording(follow = false) {
     }
     const points = [];
     let withEntries = 0;
-    const list2 = scripts.filter((sc) => !!runtimeOf(sc) && !!scanWants(sc));
-    for (const sc of unlistedScripts(true).filter((x) => !x.url && !!runtimeOf(x) && !!scanWants(x)?.entries).slice(0, EVAL_PLAN_MAX)) list2.push(sc);
+    const seen2 = new WeakSet([...scripts, ...unlistedScripts(true)]), list2 = scripts.filter((sc) => !!runtimeOf(sc) && !!scanWants(sc));
+    list2.push(...looseScripts());
     const scans = /* @__PURE__ */ new Map();
     const todo = list2.filter((sc) => {
       const hit = scanBy.get(scanWants(sc).key);
@@ -41340,18 +41511,9 @@ async function startCallRecording(follow = false) {
     for (const sc of list2) {
       const d = runtimeOf(sc), got = scans.get(sc);
       if (!d || !got) continue;
-      const entries = got.entries;
-      if (!entries.length) continue;
+      if (!got.entries.length) continue;
       withEntries++;
-      const named = entries.filter((e) => e.kind === "named");
-      const inner2 = got.inner;
-      for (const e of entries) {
-        const start = cdpPosOf(sc, e.bodyStart, d), end = cdpPosOf(sc, e.end, d);
-        if (!start || !end) continue;
-        const fn = e.kind === "named" ? inner2[named.indexOf(e)] ?? null : null;
-        const resolve = fn && fn.bodyStart === e.bodyStart && fn.callees.length ? { resolve: fn.callees } : {};
-        points.push({ key: recKey(sc, d, e.bodyStart), depth: e.kind === "named" ? 1 : -1, sc, point: { label: e.label + "（" + scriptLabel(sc) + "）", kind: e.kind, what: e.what, scriptId: d.scriptId, ...pointWhere(sc, d), start, end, ...resolve } });
-      }
+      points.push(...entriesIn(sc, d, got));
     }
     for (const a of askedFns) {
       const sc = scripts.find((x) => x.url === a.url && x.source === a.source), d = sc && runtimeOf(sc);
@@ -41366,16 +41528,8 @@ async function startCallRecording(follow = false) {
     const shapes = [];
     const knownKeys = new Set(points.map((x) => x.key));
     for (const sc of list2) {
-      const d = runtimeOf(sc);
-      if (!d) continue;
-      for (const c of scans.get(sc)?.shapes ?? []) {
-        const k = recKey(sc, d, c.bodyStart);
-        if (knownKeys.has(k)) continue;
-        const start = cdpPosOf(sc, c.bodyStart, d), end = cdpPosOf(sc, c.end, d);
-        if (!start || !end) continue;
-        knownKeys.add(k);
-        shapes.push({ key: k, depth: -1, score: c.score, sc, point: { label: c.label + "（" + scriptLabel(sc) + "）", kind: "shape", what: "fn", scriptId: d.scriptId, ...pointWhere(sc, d), start, end } });
-      }
+      const d = runtimeOf(sc), got = scans.get(sc);
+      if (d && got) shapes.push(...shapesIn(sc, d, got, knownKeys));
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     const wf = (own2 ? session.watchFor : null) ?? (selReq ? { field: "", watches: watchesFor(selReq) } : null);
@@ -41397,9 +41551,13 @@ async function startCallRecording(follow = false) {
       const at = frameScriptOffset(fr);
       if (at) near2.add(at.sc);
     }
+    if (near2.size) {
+      for (const sc of list2) if (sc.url && (sc.byHash || isInlineScript(sc))) near2.add(sc);
+    }
+    const beside = (sc) => !!sc && ownHost(sc);
     const nearShapes = shapeList.filter((x) => !!x.sc && near2.has(x.sc));
     const perScript = /* @__PURE__ */ new Map();
-    const farShapes = seeds.length ? [] : shapeList.filter((x) => !(x.sc && near2.has(x.sc)) && perScript.set(x.sc, (perScript.get(x.sc) ?? 0) + 1).get(x.sc) <= SHAPE_PER_SCRIPT);
+    const others = shapeList.filter((x) => !(x.sc && near2.has(x.sc))), farShapes = seeds.length ? [] : [...others.filter((x) => beside(x.sc)), ...others.filter((x) => !beside(x.sc))].filter((x) => perScript.set(x.sc, (perScript.get(x.sc) ?? 0) + 1).get(x.sc) <= SHAPE_PER_SCRIPT);
     const shapeOrder = [...nearShapes, ...farShapes];
     const room = Math.max(0, CALL_POINTS_MAX - seeds.length);
     let shapeTake = Math.min(shapeOrder.length, SHAPE_POINTS_MAX, room);
@@ -41409,7 +41567,7 @@ async function startCallRecording(follow = false) {
     const allCount = seeds.length + entryList.length + shapeList.length;
     const sent = all2.slice(0, CALL_POINTS_MAX);
     const sealed = !!selReq && selReq.requestId === session.reqSealed;
-    const plan = { points: sent.map((x) => near2.size && x.sc && !near2.has(x.sc) && skipsWhenFar(x.point, sealed) ? { ...x.point, far: true } : x.point), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 6e4, ...watches.length ? { watches } : {}, ...selReq?.target ? { target: selReq.target.n } : {}, ...selReq ? { want: selReq.url } : {} };
+    const plan = { points: sent.map((x) => near2.size && x.sc && !near2.has(x.sc) && !beside(x.sc) && skipsWhenFar(x.point, sealed) ? { ...x.point, far: true } : x.point), maxRows: CRYPTO_CALLS_MAX, maxMs: 15 * 6e4, ...watches.length ? { watches } : {}, ...selReq?.target ? { target: selReq.target.n } : {}, ...selReq ? { want: selReq.url } : {} };
     say2(plan.points.length ? "正在 " + plan.points.length + " 个函数上下断点…" : watches.length ? "正在浏览器自带的 " + watchText(watches) + " 上下断点…" : "正在 WASM 导出函数上下断点…");
     const data = await new Promise((resolve) => {
       callRecReply = resolve;
@@ -41450,6 +41608,9 @@ async function startCallRecording(follow = false) {
     const seedOk = sent.filter((x, i) => x.point.kind === "traced" && armed[i]?.ok).length;
     const shapeOk = sent.filter((x, i) => x.point.kind === "shape" && armed[i]?.ok).length;
     callRec.active = true;
+    joinBegin(seen2, sent, near2, sealed);
+    keptTold.clear();
+    callRec.want = selReq?.url ?? "";
     callRec.doc = doc;
     callRec.page = page;
     callRec.cut = doc !== session.docStartedAt;
@@ -52717,7 +52878,7 @@ function handleDebuggerEvent(msg) {
     case "script-flood": {
       rtLog("warn", "主页面 " + ev.seconds + " 秒内新建了 " + ev.count + " 段很短的匿名脚本（反调试），插件停收了脚本通知；刷新页面后重新开始");
       const flood = document.getElementById("script-flood");
-      if (flood && !scriptFloodClosed) flood.hidden = false;
+      if (flood && (!scriptFloodClosed || callRec.active || callRec.starting || /停收了脚本通知/.test(callRec.note))) flood.hidden = false;
       for (const id of ["antidebug-banner", "antidebug-hold"]) {
         const b = document.getElementById(id);
         if (b) b.hidden = true;

@@ -502,14 +502,14 @@ function ownCallee(text) {
   }
   return [...keys].some((k) => !numbers.has(k));
 }
-const NAME$1 = "[\\w$\\u00a0-\\uffff]+";
-const NAMES = "(?:" + NAME$1 + "\\s*,\\s*)*" + NAME$1 + "\\s*";
-const OPERAND = "(?:#?" + NAME$1 + `|"[^"\\\\
+const NAME$2 = "[\\w$\\u00a0-\\uffff]+";
+const NAMES = "(?:" + NAME$2 + "\\s*,\\s*)*" + NAME$2 + "\\s*";
+const OPERAND = "(?:#?" + NAME$2 + `|"[^"\\\\
 ]*"|'[^'\\\\
 ]*')\\s*`;
 const BINARY = "(?:[=!]==?|=(?![=>])|(?:\\*\\*|<<|>>>?|[+\\-*%^<>]|&(?!&)|\\|(?!\\|))=?|,|(?:in|instanceof)(?![\\w$]))";
 const ONWARD = "(?:\\(\\s*|(?:[!~+\\-]|(?:typeof|void|delete)(?![\\w$]))\\s*|" + OPERAND + "(?:\\.(?!\\.)|" + BINARY + "|(?:\\+\\+|--)\\s*(?=[=!<>*%&|^,i])" + BINARY + ")\\s*)*(?:" + OPERAND + ")?";
-const STRAIGHT = new RegExp(`^\\s*(?:(?:\\{|;|(["'])use \\w+\\1\\s*;|(?:var|let)\\s+` + NAMES + ";|" + NAME$1 + "\\s*:|(?:do|try)\\b|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\(\\s*(?:1|!0|true)\\s*\\))\\s*)*(?:(?:for\\s*\\(\\s*)?(?:var|let|const)\\s+" + NAMES + "=\\s*|for\\s*\\(\\s*;\\s*|(?:if|switch|with|while)\\s*\\(\\s*|(?:return|throw)\\b\\s*)?" + ONWARD + "$");
+const STRAIGHT = new RegExp(`^\\s*(?:(?:\\{|;|(["'])use \\w+\\1\\s*;|(?:var|let)\\s+` + NAMES + ";|" + NAME$2 + "\\s*:|(?:do|try)\\b|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\(\\s*(?:1|!0|true)\\s*\\))\\s*)*(?:(?:for\\s*\\(\\s*)?(?:var|let|const)\\s+" + NAMES + "=\\s*|for\\s*\\(\\s*;\\s*|(?:if|switch|with|while)\\s*\\(\\s*|(?:return|throw)\\b\\s*)?" + ONWARD + "$");
 function reachedFirst(src, from, at) {
   return from >= 0 && at >= from && at - from <= 400 && STRAIGHT.test(src.slice(from, at).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, " "));
 }
@@ -784,7 +784,7 @@ function paramsOf(src, fn) {
   if (code === null || code.includes("\\")) return null;
   const names = /* @__PURE__ */ new Set();
   let depth = 0, value = -1;
-  for (const m of code.matchAll(new RegExp(NAME$1 + "|=>|[=!<>]=+|[()\\[\\]{},=]", "g"))) {
+  for (const m of code.matchAll(new RegExp(NAME$2 + "|=>|[=!<>]=+|[()\\[\\]{},=]", "g"))) {
     const t = m[0];
     if ("([{".includes(t)) depth++;
     else if (")]}".includes(t)) {
@@ -812,7 +812,7 @@ function asyncOnly(src, fn) {
   const t1 = backToken(src, fn), t2 = t1 && backToken(src, t1.s);
   return t1?.text !== "*" && t2?.text !== "*";
 }
-const PLAIN = `\\{|;|(["'])use \\w+\\1\\s*;|(?:var|let)\\s+` + NAMES + ";|" + NAME$1 + "\\s*:|try\\b";
+const PLAIN = `\\{|;|(["'])use \\w+\\1\\s*;|(?:var|let)\\s+` + NAMES + ";|" + NAME$2 + "\\s*:|try\\b";
 const LEAD = "(?:" + PLAIN + "|do\\b|for\\s*\\(\\s*;\\s*;\\s*\\)|while\\s*\\(\\s*(?:1|!0|true)\\s*\\))\\s*";
 const FOR_HEAD = new RegExp("^\\s*(?:" + LEAD + ")*for\\s*(?:await\\s*)?\\(");
 const LOOP_LEAD = /(?<![\w$.])(?:do(?![\w$])|while\s*\(|for\s*\(\s*;)/;
@@ -865,7 +865,7 @@ function firstPlace(src, from, places) {
   return { i: j, sure: onward(src, start, places[j]), loop };
 }
 const PLAIN_LEAD = new RegExp("^\\s*(?:(?:" + PLAIN + ")\\s*)*");
-const NESTED_STATEMENT = new RegExp("^(?:(?:if|try|switch|with|function|class|async|let|const|var)(?![\\w$])|" + NAME$1 + "\\s*:)");
+const NESTED_STATEMENT = new RegExp("^(?:(?:if|try|switch|with|function|class|async|let|const|var)(?![\\w$])|" + NAME$2 + "\\s*:)");
 function loopEnd(src, i, depth = 0) {
   const word = /^(?:do|while|for)(?![\w$])/.exec(src.slice(i, i + 6))?.[0];
   if (!word || depth > 8) return -1;
@@ -1072,7 +1072,7 @@ function ownReturns(src, body, end) {
   if (code === null) return null;
   const returns = [], loops = [];
   const parens = [], braces = [];
-  let pair = { open: -1, close: -1 }, inside = 0, value = null;
+  let pair = { open: -1, close: -1 }, inside2 = 0, value = null;
   let ended = { close: -1, guard: -1 }, each2 = { close: -1, of: -1 };
   const bare = [];
   const mute = (from) => {
@@ -1093,7 +1093,7 @@ function ownReturns(src, body, end) {
       const open2 = parens.pop();
       if (open2 === void 0) return null;
       pair = { open: open2, close: k };
-      const word = inside || !loops.length ? -1 : loops[loops.length - 1] - body;
+      const word = inside2 || !loops.length ? -1 : loops[loops.length - 1] - body;
       if (word >= 0 && EACH_HEAD.test(code.slice(word, open2)) && eachOf(code.slice(open2 + 1, k))) {
         over(word);
         each2 = { close: k, of: returns.length };
@@ -1104,8 +1104,8 @@ function ownReturns(src, body, end) {
       const fn = k > 0 && (lead.endsWith("=>") || p === pair.close && !BLOCK_HEAD.test(code.slice(Math.max(0, pair.open - 40), pair.open)) && (!code.slice(p, k).includes("\n") || /(?<![\w$.])function\s*\*?\s*[\w$\u0080-￿]*\s*$/.test(code.slice(Math.max(0, pair.open - 200), pair.open))));
       const b = { fn, guard: -1, of: -1 };
       braces.push(b);
-      if (fn) inside++;
-      else if (!inside) {
+      if (fn) inside2++;
+      else if (!inside2) {
         const to = p === pair.close ? pair.open : k, from = Math.max(0, to - 200);
         const word = /(?<![\w$.\u0080-￿])(try|catch)$/.exec(code.slice(from, to).trimEnd()), at = word ? from + word.index : -1;
         if (word?.[1] === "try") {
@@ -1117,11 +1117,11 @@ function ownReturns(src, body, end) {
     } else if (c === "}") {
       const b = braces.pop();
       if (!b) return null;
-      if (b.fn) inside--;
-      else if (value && !inside && braces.length < value.depth) over(k);
+      if (b.fn) inside2--;
+      else if (value && !inside2 && braces.length < value.depth) over(k);
       if (b.guard >= 0) ended = { close: k, guard: b.guard };
       if (b.of >= 0) mute(b.of);
-    } else if (inside) continue;
+    } else if (inside2) continue;
     else if (c === ";") {
       if (value && braces.length === value.depth) over(k);
     } else if (c === "finally") {
@@ -1132,7 +1132,7 @@ function ownReturns(src, body, end) {
       value = { at: body + k, end: -1, depth: braces.length };
     }
   }
-  if (braces.length || parens.length || inside) return null;
+  if (braces.length || parens.length || inside2) return null;
   for (const [a, b] of bare) for (const r of returns) if (r.at > a && r.at < b) r.mute = true;
   return { returns, loops };
 }
@@ -1176,7 +1176,7 @@ const ASSIGN_MAX = 2e5;
 const STORE = "\\s*(?:[-+*/%&|^]|\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?)?=(?![=>])", STEP = "(?:\\+\\+|--)";
 const MUTATE = "\\s*\\??\\.\\s*(?:push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin|set)\\s*\\(";
 const ARGUMENTS = /(?<![\w$]|(?<!\.\.)\.\s*)arguments(?![\w$])/g, ARGUMENTS_READ = new RegExp("(?<![\\w$]|\\.\\s*)(?<!" + STEP + "\\s*)(?<!delete\\s+)arguments\\s*(?:\\.\\s*length(?![\\w$])|\\[[^\\[\\]]*\\])(?!" + STORE + "|\\s*" + STEP + ")|\\.\\s*apply\\s*\\([^()]*,\\s*arguments\\s*\\)|\\.\\s*slice\\s*\\.\\s*call\\s*\\(\\s*arguments(?![\\w$])|(?:\\.\\.\\.|(?<![\\w$.])of\\s)\\s*arguments\\s*\\)", "g");
-const NESTED_FUNCTION = new RegExp("(?<![\\w$\\u0080-\\uffff]|\\.\\s*)function(?![\\w$\\u0080-\\uffff])\\s*\\*?\\s*(?:" + NAME$1 + "\\s*)?\\(", "g");
+const NESTED_FUNCTION = new RegExp("(?<![\\w$\\u0080-\\uffff]|\\.\\s*)function(?![\\w$\\u0080-\\uffff])\\s*\\*?\\s*(?:" + NAME$2 + "\\s*)?\\(", "g");
 function ownArgumentsOnly(code) {
   let out = "", done = 0;
   NESTED_FUNCTION.lastIndex = 0;
@@ -1195,7 +1195,7 @@ function plainHead(src, fn, from) {
 }
 let lastCode = null;
 function mayAssign(src, fn, from, end, name) {
-  if (end - from > ASSIGN_MAX || !new RegExp("^" + NAME$1 + "(?:\\.|$)").test(name)) return true;
+  if (end - from > ASSIGN_MAX || !new RegExp("^" + NAME$2 + "(?:\\.|$)").test(name)) return true;
   if (lastCode?.src !== src || lastCode.fn !== fn || lastCode.from !== from || lastCode.end !== end) {
     let code2 = plainHead(src, fn, from) ? codeOnly(src, from, end) : null;
     const own = code2 === null ? "" : ownArgumentsOnly(code2);
@@ -1247,11 +1247,11 @@ function staysSame(src, fn, from, end, name) {
 }
 function paramNames(src, fn, from) {
   const head = fn >= 0 && fn < from ? codeOnly(src, fn, from + (src[from] === "{" ? 0 : src[from - 1] === "{" ? -1 : 0)) : null;
-  const m = head === null ? null : new RegExp("^(?:async(?![\\w$\\u00a0-\\uffff]))?\\s*(?:\\(([^()]*)\\)|(" + NAME$1 + "))\\s*(?:=>\\s*)?$").exec(head);
+  const m = head === null ? null : new RegExp("^(?:async(?![\\w$\\u00a0-\\uffff]))?\\s*(?:\\(([^()]*)\\)|(" + NAME$2 + "))\\s*(?:=>\\s*)?$").exec(head);
   if (!m) return null;
   const list = (m[1] ?? m[2]).split(",").map((x) => x.trim());
   if (!list[list.length - 1]) list.pop();
-  return list.every((x) => new RegExp("^" + NAME$1 + "$").test(x)) ? list : null;
+  return list.every((x) => new RegExp("^" + NAME$2 + "$").test(x)) ? list : null;
 }
 function shapeOf(src, fn, end) {
   if (!(fn >= 0 && end > fn && end <= src.length)) return null;
@@ -1399,7 +1399,7 @@ const capReturns = (locs) => {
   const r = locs.filter((l) => l?.type === "return");
   return r.length > RETURNS_MAX ? [...r.slice(0, RETURNS_MAX - 1), r[r.length - 1]] : r;
 };
-const placeKey = (l) => (l?.scriptId ?? "") + ":" + (l?.lineNumber ?? 0) + ":" + (l?.columnNumber ?? 0);
+const placeKey$1 = (l) => (l?.scriptId ?? "") + ":" + (l?.lineNumber ?? 0) + ":" + (l?.columnNumber ?? 0);
 const placeOf = (l) => ({ scriptId: String(l?.scriptId ?? ""), lineNumber: Number(l?.lineNumber ?? 0), columnNumber: Number(l?.columnNumber ?? 0) });
 const samePlace = (a, b) => a?.lineNumber === b?.lineNumber && (a?.columnNumber ?? 0) === (b?.columnNumber ?? 0);
 const earlier = (a, b) => a?.lineNumber < b?.lineNumber || a?.lineNumber === b?.lineNumber && (a?.columnNumber ?? 0) < (b?.columnNumber ?? 0);
@@ -1426,7 +1426,7 @@ function isUrlOf(text, want) {
   const own = text.split(/[?#]/)[0].replace(/^[a-z]+:\/\/[^/]+/i, "");
   return path.length > 3 && own.length > 3 && (own === path || path.endsWith(own) && (own[0] === "/" || path[path.length - own.length - 1] === "/"));
 }
-const callersOf = (stack, from = 1) => stack.slice(from, from + 64).map((f) => placeKey(f?.location)).join(" ");
+const callersOf = (stack, from = 1) => stack.slice(from, from + 64).map((f) => placeKey$1(f?.location)).join(" ");
 const exactUrl = (url) => "^" + url.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&") + "$";
 function callerLocations(look, scriptId, locations) {
   if (!Array.isArray(locations)) return [];
@@ -1479,11 +1479,13 @@ const WRAP_UP_MS = 500;
 const EVAL_TIMEOUT_MS = 300;
 const EVAL_WAIT_MS = 5e3;
 const EVAL_DRY_STOPS = 10;
+const EVAL_MISSES = 8;
 const EVAL_LOGS = 12;
 const ARM_LOGS = 3;
 const NOISE_WINDOW_MS = 1e4;
 const NOISE_HITS = 24;
 const PAUSE_BUDGET = 150;
+const KEPT_TIMES = 5;
 const BUDGET_MIN_HITS = 10;
 const SCRIPT_NOISE_MS = 3e3;
 const SCRIPT_NOISE_HITS = 60;
@@ -1786,6 +1788,8 @@ class CallRecorder {
   coresIn = /* @__PURE__ */ new WeakMap();
   recent = /* @__PURE__ */ new Map();
   muted = /* @__PURE__ */ new Set();
+  /** 返回值进了要找的那个请求的（见 keep） */
+  kept = /* @__PURE__ */ new Set();
   /** 算法内部的函数在别的已记录函数里面被调用的次数 */
   nested = /* @__PURE__ */ new Map();
   /** 已经求过它调用的函数的 */
@@ -2113,6 +2117,7 @@ class CallRecorder {
     this.open.clear();
     this.recent.clear();
     this.muted.clear();
+    this.kept.clear();
     this.nested.clear();
     this.resolved.clear();
     this.dull.clear();
@@ -2516,6 +2521,38 @@ class CallRecorder {
     const plan = this.plan;
     return this.active && plan ? this.during(this.addTo(plan, points)) : { base: -1, points: [] };
   }
+  /**
+   * 这几个函数所在的脚本不会再执行了（网页每次翻页换一份，面板说的）：撤掉断点，POINTS_MAX 的名额也空出来。不算「不再记录」，不用告诉面板。
+   * 正在执行、还没返回的那几次照样交出去
+   */
+  forget(points) {
+    for (const i of points) {
+      if (!this.active || !this.plan?.points[i] || this.gone.has(i)) continue;
+      this.letGo(i);
+      if (!this.muted.has(i)) this.unarm(i, null);
+      this.gone.add(i);
+      this.kept.add(i);
+    }
+  }
+  /**
+   * 2027-01-02：返回值进了要找的那个请求的（面板对过的）：就是要找的函数。猜的函数停得密、停得深会撤掉（见 noteNoise、noteDeep），一次翻页发十几个请求的、
+   * 在很深的调用里算签名的，第一次记到以后就撤了，再翻页一次也不停。这些不按那几条撤，已经撤了的下回来；真的太多（KEPT_TIMES 倍）还是撤，撤了不再下回来
+   */
+  async keep(points) {
+    for (const i of points) {
+      const p = this.plan?.points[i], doc = this.docs;
+      if (!this.active || !p || this.kept.has(i)) continue;
+      this.kept.add(i);
+      if (!this.muted.delete(i)) continue;
+      this.gone.delete(i);
+      const r = await this.during(this.arm(i, p, doc)).catch(() => null);
+      if (!this.active || doc !== this.docs) return;
+      if (!r?.ok) {
+        this.muted.add(i);
+        if (this.byLocation(i)) this.gone.add(i);
+      } else this.hooks.log("info", "记录加密调用：" + p.label + " 的返回值进了你选的请求，接着记录它");
+    }
+  }
   async addTo(plan, points) {
     const base = plan.points.length, doc = this.docs;
     const take = points.slice(0, Math.max(0, POINTS_MAX - (base - this.gone.size)));
@@ -2710,6 +2747,10 @@ class CallRecorder {
         if ((got.length || miss.length) && this.evalLogs++ < EVAL_LOGS) this.hooks.log(miss.length ? "warn" : "info", "记录加密调用：新 eval 出来的脚本 " + sid + " 里" + (got.length ? "下上了 " + got.length + " 个函数：" + got.join("、") : "") + (miss.length ? (got.length ? "；" : "") + "没下上 " + miss.join("、") : ""));
       }
     }
+    if (x && this.instr === x && ((x.miss = (x.miss ?? 0) + 1) >= EVAL_MISSES || frames.length >= DEEP_FRAMES || x.miss > 1 && !fromSite && stackHasRecursion(frames))) {
+      this.dropInstr();
+      if (this.evalLogs++ < EVAL_LOGS) this.hooks.log("info", "记录加密调用：停在 eval 那一处以后，" + x.miss + " 段新脚本都不是要找的，这一次不等了");
+    }
     await this.resumeIf(gen);
   }
   /** 一个函数：问 V8 它里面可以停的位置，第一个是入口，类型是 return 的是返回处；各下一个断点 */
@@ -2824,18 +2865,18 @@ class CallRecorder {
     if (!fl) return "yes";
     if (this.sameText(pl, sid)) {
       const at = this.hooks.script?.(sid);
-      const inside = (loc) => scriptOffset(at ? { ...pl.text, line: at.startLine, column: at.startColumn } : pl.text, loc);
-      if (bp.role === "entry" && inside(top.location) === pl.entry) {
-        pl.fn = inside(fl);
+      const inside2 = (loc) => scriptOffset(at ? { ...pl.text, line: at.startLine, column: at.startColumn } : pl.text, loc);
+      if (bp.role === "entry" && inside2(top.location) === pl.entry) {
+        pl.fn = inside2(fl);
         return "yes";
       }
       const moved = !!at && (at.startLine !== pl.text.line || at.startColumn !== pl.text.column);
       if (moved && (bp.role === "entry" || !top.returnValue)) return "no";
-      if (pl.fn < 0 || !moved && !this.atEnd(bp, pl) || inside(fl) === pl.fn) return "yes";
+      if (pl.fn < 0 || !moved && !this.atEnd(bp, pl) || inside2(fl) === pl.fn) return "yes";
       return moved ? "no" : "never";
     }
     if (pl.fn < 0 || pl.end < 0) return "yes";
-    const key = bp.role + index + " " + frameFn(top) + (bp.role === "entry" ? " " + placeKey(top.location) : "");
+    const key = bp.role + index + " " + frameFn(top) + (bp.role === "entry" ? " " + placeKey$1(top.location) : "");
     const had = this.checked.get(key);
     if (had !== void 0) return had ? "yes" : "no";
     const doc = this.docs, t = await this.sourceOf(sid);
@@ -3060,7 +3101,7 @@ class CallRecorder {
     const pos = how.early ? { ...at, columnNumber: at.columnNumber - 1 } : at;
     const byUrl = !!(p.url || p.hash), doc = this.docs, usual = this.usual(index), loud = !!usual && !this.stopWhen(index).condition;
     if (!byUrl && p.doc !== void 0 && p.doc !== doc) return null;
-    if (!byUrl) this.dropSite(placeKey({ scriptId: p.scriptId, ...pos }));
+    if (!byUrl) this.dropSite(placeKey$1({ scriptId: p.scriptId, ...pos }));
     let r, via;
     try {
       r = byUrl ? await this.put("Debugger.setBreakpointByUrl", { ...p.url ? how.exact ? { urlRegex: exactUrl(p.url) } : { url: p.url } : { scriptHash: p.hash }, ...pos, ...this.stopWhen(index) }) : await this.put("Debugger.setBreakpoint", { location: { scriptId: p.scriptId, ...pos }, ...this.stopWhen(index) });
@@ -3679,7 +3720,7 @@ class CallRecorder {
     for (const i of points) this.stallHits.set(i, (this.stallHits.get(i) ?? 0) + 1);
     if (now - this.probe.sent < STALL_MS || this.stallPauses < STALL_PAUSES) return;
     const sec = ((now - this.probe.sent) / 1e3).toFixed(1);
-    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS && !this.muted.has(i)).map(([i]) => i);
+    const off = [...this.stallHits].filter(([i, n]) => n >= STALL_POINT_HITS * (this.kept.has(i) ? KEPT_TIMES : 1) && !this.muted.has(i)).map(([i]) => i);
     this.probe = null;
     this.stallPauses = 0;
     this.stallHits.clear();
@@ -3956,7 +3997,7 @@ class CallRecorder {
       const l = recent(i);
       l.push(now);
       this.noise.set(i, l);
-      if (l.length < NOISE_HITS) continue;
+      if (l.length < NOISE_HITS * (this.kept.has(i) ? KEPT_TIMES : 1)) continue;
       this.noise.delete(i);
       this.unarm(i, "hot");
       this.hooks.log("info", "记录加密调用：" + plan.points[i].label + " " + NOISE_WINDOW_MS / 1e3 + " 秒里停了 " + l.length + " 次（页面一直在调用它，多半是广告、上报之类的代码），不再记录它，免得拖慢页面");
@@ -3972,7 +4013,7 @@ class CallRecorder {
         continue;
       }
       this.noise.set(i, l);
-      if (l.length >= BUDGET_MIN_HITS) off.push([i, l.length]);
+      if (l.length >= BUDGET_MIN_HITS && !this.kept.has(i)) off.push([i, l.length]);
     }
     if (!off.length) return;
     off.sort((a, b) => b[1] - a[1]);
@@ -3989,7 +4030,7 @@ class CallRecorder {
     const task = this.probe ? this.probe.gen : -1 - ++this.looseTasks;
     let seedOwn = null;
     for (const i of new Set(points)) {
-      if (!this.guessed(i) || this.muted.has(i)) continue;
+      if (!this.guessed(i) || this.muted.has(i) || this.kept.has(i)) continue;
       const k = scriptKeyOf(plan.points[i]);
       seedOwn ??= new Set(plan.points.slice(0, this.initial).filter((p) => p.kind === "traced").map(scriptKeyOf));
       if (seedOwn.has(k)) continue;
@@ -4000,7 +4041,7 @@ class CallRecorder {
       const l = (this.scriptNoise.get(k) ?? []).filter((x) => now - x.t <= SCRIPT_NOISE_MS);
       l.push({ t: now, task, i });
       this.scriptNoise.set(k, l);
-      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j));
+      const seen = [...new Set(l.map((x) => x.i))], fns = seen.filter((j) => !this.muted.has(j) && !this.kept.has(j));
       const tasks = new Set(l.map((x) => x.task)).size;
       const spread = tasks >= SCRIPT_NOISE_TASKS && seen.length >= SCRIPT_NOISE_FNS;
       const batch = tasks >= SCRIPT_BATCH_TASKS && l.length >= tasks * SCRIPT_BATCH_PER_TASK && seen.length >= SCRIPT_BATCH_FNS;
@@ -4019,7 +4060,7 @@ class CallRecorder {
     const plan = this.plan;
     if (!this.active || !plan) return;
     for (const i of new Set(points)) {
-      if (this.muted.has(i) || !this.guessed(i)) continue;
+      if (this.muted.has(i) || !this.guessed(i) || this.kept.has(i)) continue;
       this.muteNow(i, "deep");
       this.hooks.log("info", "记录加密调用：" + plan.points[i].label + " 在 " + depth + " 层深的调用里停下：调用栈越深，页面每停一次等得越久、占的内存越多，读完这一次就不再记录它");
     }
@@ -4095,7 +4136,7 @@ class CallRecorder {
     this.primsOff = true;
     if (this.primOpen.length || this.pbps.size) void this.disarmPrims();
     let n = 0;
-    for (let i = 0; i < plan.points.length; i++) if (this.guessed(i) && !this.muted.has(i)) {
+    for (let i = 0; i < plan.points.length; i++) if (this.guessed(i) && !this.muted.has(i) && !this.kept.has(i)) {
       this.muteNow(i, "heap");
       n++;
     }
@@ -4124,16 +4165,16 @@ class CallRecorder {
    */
   insideKnown(index, p, stack, count) {
     const now = Date.now();
-    let inside = false;
+    let inside2 = false;
     for (const [k, l] of this.open) {
       const kind = this.plan?.points[k]?.kind;
       if (kind !== "helper" && kind !== "named") continue;
       if (l.some((r) => now - r.time < OPEN_MAX_MS && this.stillRunning(r, stack))) {
-        inside = true;
+        inside2 = true;
         break;
       }
     }
-    if (!inside || !count) return inside;
+    if (!inside2 || !count) return inside2;
     const n = (this.nested.get(index) ?? 0) + 1;
     this.nested.set(index, n);
     if (n >= NESTED_HITS) {
@@ -4573,7 +4614,7 @@ class CallRecorder {
     this.retired.add(id);
   }
   unarm(index, why) {
-    this.hooks.emit({ kind: "call-record-muted", point: index, why });
+    if (why) this.hooks.emit({ kind: "call-record-muted", point: index, why });
     this.muted.add(index);
     this.quiet.delete(index);
     this.turns.forget(index);
@@ -4613,7 +4654,7 @@ class CallRecorder {
    */
   insideRecorded(index, p, stack) {
     const now = Date.now();
-    let inside = false;
+    let inside2 = false;
     let last = null;
     let traced = null;
     for (const [k, l] of [...this.open]) {
@@ -4630,11 +4671,11 @@ class CallRecorder {
           for (const r of running) if (!traced || (r.in ?? 0) > (traced.in ?? 0)) traced = r;
           continue;
         }
-        inside = true;
+        inside2 = true;
         for (const r of running) if (!last || (r.in ?? 0) > (last.in ?? 0)) last = r;
       } else this.open.delete(k);
     }
-    if (!inside) {
+    if (!inside2) {
       if (!traced) return false;
       let per = this.coresIn.get(traced);
       if (!per) {
@@ -4984,7 +5025,7 @@ class CallRecorder {
   }
   /** 这一次的调用处（LoopCall 的 site）的断点在那里放着：再从那里调用时先停得到（见 keepSites） */
   siteOk(c) {
-    return !!c.site && !c.loose && (this.siteStops.get(placeKey(c.site)) ?? 0) < SITE_STOPS;
+    return !!c.site && !c.loose && (this.siteStops.get(placeKey$1(c.site)) ?? 0) < SITE_STOPS;
   }
   /** 开头就是循环的函数进去了一次（见 LoopCall）。停在半路、再也没有接着执行的会攒下来，一个函数最多留 64 次 */
   loopIn(index, at, stack) {
@@ -5001,7 +5042,7 @@ class CallRecorder {
   calledFrom(index, stack) {
     const loc = stack[1] && !isWasmFrame(stack[1]) ? stack[1].location : null;
     if (!loc?.scriptId) return null;
-    const k = placeKey(loc), l = this.callers.get(index) ?? /* @__PURE__ */ new Map();
+    const k = placeKey$1(loc), l = this.callers.get(index) ?? /* @__PURE__ */ new Map();
     l.delete(k);
     l.set(k, placeOf(loc));
     for (const x of [...l.keys()].slice(0, -6)) l.delete(x);
@@ -5062,7 +5103,7 @@ class CallRecorder {
     const want = /* @__PURE__ */ new Map();
     for (const c of this.loops) {
       if (c.away) continue;
-      if (c.site) want.set(placeKey(c.site), c.site);
+      if (c.site) want.set(placeKey$1(c.site), c.site);
       if (this.once.has(c.index)) for (const [k, loc] of this.callers.get(c.index) ?? []) want.set(k, loc);
     }
     for (const k of [...want.keys()]) if ((this.siteStops.get(k) ?? 0) >= SITE_STOPS) want.delete(k);
@@ -5172,7 +5213,7 @@ class CallRecorder {
     const doc = this.docs;
     const put = (await Promise.all(off.map(async ([id, b]) => {
       b.off = false;
-      if (!b.byUrl) this.dropSite(placeKey({ scriptId: b.in?.[0], ...b.at }));
+      if (!b.byUrl) this.dropSite(placeKey$1({ scriptId: b.in?.[0], ...b.at }));
       const r = await (b.byUrl ? this.send("Debugger.setBreakpointByUrl", { ...p.url ? { url: p.url } : { scriptHash: p.hash }, ...b.at, ...this.stopWhen(index) }) : this.send("Debugger.setBreakpoint", { location: { scriptId: b.in?.[0] ?? "", ...b.at }, ...this.stopWhen(index) })).catch(() => null);
       const now = String(r?.breakpointId ?? id);
       if (doc !== this.docs) {
@@ -5189,7 +5230,7 @@ class CallRecorder {
         } else this.discard(now);
       }
       const locs = r?.actualLocation ? [r.actualLocation] : Array.isArray(r?.locations) ? r.locations : [];
-      const at = locs.map(placeKey), right = known.map(placeKey);
+      const at = locs.map(placeKey$1), right = known.map(placeKey$1);
       if (b.byUrl) {
         b.stray = at.some((x) => !right.includes(x));
         b.old = locs.map((x) => String(x?.scriptId ?? ""));
@@ -5197,7 +5238,7 @@ class CallRecorder {
       return at;
     }))).flat();
     if (!this.active || this.muted.has(index) || doc !== this.docs) return;
-    await Promise.all(known.filter((x) => !put.includes(placeKey(x))).map((x) => this.setAt(index, { scriptId: x.scriptId }, x, "entry").catch(() => null)));
+    await Promise.all(known.filter((x) => !put.includes(placeKey$1(x))).map((x) => this.setAt(index, { scriptId: x.scriptId }, x, "entry").catch(() => null)));
   }
   /**
    * 现在停着的这一段代码执行完的时候，开头就是循环的函数没有一次还在执行了（见 loopsOver）。停着的时候就问：V8 在微任务里答复，正好是这一段执行完、下一段
@@ -6159,6 +6200,296 @@ class FloodMeter {
     return t;
   }
 }
+const SET$1 = /^Debugger\.setBreakpoint(ByUrl|OnFunctionCall)?$/;
+const WAIT_MS = 1e3;
+function breakpointIdOf(method, params) {
+  if (method === "Debugger.setBreakpointOnFunctionCall") return "7:";
+  if (method === "Debugger.setBreakpoint") {
+    const l = params?.location;
+    return "4:" + Number(l?.lineNumber ?? 0) + ":" + Number(l?.columnNumber ?? 0) + ":" + String(l?.scriptId ?? "");
+  }
+  const [type, by] = params?.urlRegex ? [2, params.urlRegex] : params?.url ? [1, params.url] : [3, params?.scriptHash ?? ""];
+  return type + ":" + Number(params?.lineNumber ?? 0) + ":" + Number(params?.columnNumber ?? 0) + ":" + String(by);
+}
+class Placing {
+  on = /* @__PURE__ */ new Map();
+  /** 一条命令发出去了（key：哪个会话）。是下断点的，返回答复到了（或者不等了）时要调的 */
+  sent(key, method, params) {
+    if (!SET$1.test(method)) return null;
+    let end = () => void 0;
+    const row = { id: breakpointIdOf(method, params), done: new Promise((r) => {
+      end = r;
+    }) }, rows = this.on.get(key) ?? /* @__PURE__ */ new Set();
+    this.on.set(key, rows.add(row));
+    return () => {
+      end();
+      rows.delete(row);
+      if (!rows.size && this.on.get(key) === rows) this.on.delete(key);
+    };
+  }
+  /** 停下时命中的（不带子目标的前缀）里有正在下的：等它们的答复都处理完；没有给 null */
+  wait(key, hits) {
+    const bare = hits.map((h) => h.replace(/^br:/, ""));
+    const rows = [...this.on.get(key) ?? []].filter((r) => bare.some((h) => r.id === "7:" ? h.startsWith("7:") : h === r.id));
+    if (!rows.length) return null;
+    const answered = Promise.all(rows.map((r) => r.done)).then(() => new Promise((r) => {
+      setTimeout(r, 0);
+    }));
+    return Promise.race([answered, new Promise((r) => {
+      setTimeout(r, WAIT_MS);
+    })]);
+  }
+}
+const SAME_MS = 2e3, SAME_MAX = 200;
+const SITES_MAX = 200, TRAPS_MAX = 80;
+const HITS_MAX = 40, HITS_FEW = 12;
+const LOOK_MS = 200;
+const TRIES = 4;
+const BACKLOG_MS = 15e3, STILL_MAX = 1e3;
+const cutIf = (name) => "(() => { try { const f = arguments.callee; let g = f.caller, n = 0; while (g && g !== f && ++n < 5 && g.arguments.length === arguments.length + 1 && [].includes.call(g.arguments, f)) g = g.caller; if (g === f && [].every.call(arguments, (x) => Object(x) !== x) && " + name + " === f) " + name + " = function () {} } catch {} return false })()";
+const SHALLOW = '(() => { try { const E = Error, l = E.stackTraceLimit; let s; E.stackTraceLimit = 40; try { s = new E().stack } finally { E.stackTraceLimit = l } const a = s.split("\\n").slice(3); return a.length < 34 && new Set(a).size < a.length } catch { return false } })()';
+const makesDebugger = (code) => code.length < 500 && /debugger|['"`](?:de?b?u?g?|d?e?b?ugger|b?ugger|gger|ger)['"`]|while\s*\(\s*(?:true|1|!0|!!\[\])\s*\)\s*\{?\s*\}?/.test(code);
+const KNOWN = "065efe9d7b1cbf5a6ede6e5597adda2e2d4ed4fedb8a3bd7d72be15924440cb8";
+const NAME$1 = /^[A-Za-z_$][\w$]*$/;
+const placeKey = (p) => String(p?.scriptId ?? "") + ":" + Number(p?.lineNumber ?? 0) + ":" + Number(p?.columnNumber ?? 0);
+const FRESH_MAX = 50, FRAMES_MAX = 200;
+function inside(x, f) {
+  const s = f?.scopeChain?.find((y) => y?.type === "local"), p = x?.functionLocation, [from, to] = [s?.startLocation, s?.endLocation];
+  const before = (a, b) => a.lineNumber < b.lineNumber || a.lineNumber === b.lineNumber && a.columnNumber < b.columnNumber;
+  return !!p && !!from && !!to && p.scriptId === from.scriptId && before(from, p) && before(p, to);
+}
+const runsAway = (name, code) => new RegExp("(?:^|[^\\w$])" + name.replace(/\$/g, "\\$&") + "\\s*[(,]\\s*\\+\\+\\s*[A-Za-z_$]").test(code);
+class DebuggerSource {
+  constructor(io) {
+    this.io = io;
+  }
+  sites = /* @__PURE__ */ new Map();
+  /** 下着的断点，按编号 */
+  traps = /* @__PURE__ */ new Map();
+  /** 没能换掉的函数（位置）：不再试 */
+  failed = /* @__PURE__ */ new Set();
+  /** 看过源码、确实是反调试的那几种内容（哈希） */
+  bad = /* @__PURE__ */ new Set([KNOWN]);
+  /** 上一次停下以后生成的那几小段脚本（编号）：停在它们里面时，生成它们的在外面 */
+  fresh = /* @__PURE__ */ new Set();
+  /** 上一次停在 debugger 上时，生成它的函数（位置）和它连同下面一共几层 */
+  last = null;
+  made = 0;
+  /** 设置里关了「自动跳过 debugger」：下着的都撤掉 */
+  stop() {
+    for (const t of new Set(this.traps.values())) this.drop(t);
+    this.clear();
+  }
+  /** 换了网页：断点随旧网页的脚本没了 */
+  clear() {
+    this.traps.clear();
+    this.sites.clear();
+    this.failed.clear();
+    this.fresh.clear();
+    this.last = null;
+  }
+  /**
+   * 新建了一段很短的匿名脚本（scriptParsed 的参数。打开调试时补报的不要给：那些的调用栈不是生成它的地方）。
+   * 是这里管着的那几处生成的给 true：不算进 tiny-scripts.ts 的 FloodMeter，来得再密也不用关 Debugger
+   */
+  parsed(params) {
+    this.fresh.add(String(params?.scriptId));
+    if (this.fresh.size > FRESH_MAX) this.fresh.delete(this.fresh.keys().next().value);
+    const top = params?.stackTrace?.callFrames?.[0], hash = String(params?.hash ?? "");
+    if (!top?.scriptId || !hash) return false;
+    const at = { scriptId: String(top.scriptId), lineNumber: Number(top.lineNumber ?? 0), columnNumber: Number(top.columnNumber ?? 0) }, key = placeKey(at), now = Date.now();
+    let s = this.sites.get(key);
+    if (s) this.sites.delete(key);
+    else s = { n: 0, since: now, hash, sample: "", at, fn: String(top.functionName ?? "") };
+    this.sites.set(key, s);
+    if (this.sites.size > SITES_MAX) this.sites.delete(this.sites.keys().next().value);
+    if (s.failed) return false;
+    if (!s.on && s.hash !== hash || now - s.since > SAME_MS) {
+      s.hash = hash;
+      s.n = 0;
+      s.since = now;
+    }
+    s.n++;
+    if (s.on) {
+      if (now - s.on > BACKLOG_MS && s.n > STILL_MAX) s.failed = true;
+      return !s.failed;
+    }
+    s.sample = String(params.scriptId);
+    if (s.n < SAME_MAX) return false;
+    s.on = now;
+    void this.start(key, s);
+    return true;
+  }
+  giveUp(key) {
+    const s = this.sites.get(key);
+    if (s) s.failed = true;
+  }
+  async start(key, s) {
+    try {
+      if (!this.bad.has(s.hash)) {
+        if (!makesDebugger(String((await this.io.send("Debugger.getScriptSource", { scriptId: s.sample }))?.scriptSource ?? ""))) {
+          s.failed = true;
+          return;
+        }
+        this.bad.add(s.hash);
+      }
+      const code = NAME$1.test(s.fn) ? String((await this.io.send("Debugger.getScriptSource", { scriptId: s.at.scriptId }).catch(() => null))?.scriptSource ?? "") : "";
+      if (this.sites.get(key) === s) await this.arm(key, code && new RegExp("function\\s+" + s.fn.replace(/\$/g, "\\$&") + "\\s*\\(").test(code) && runsAway(s.fn, code) ? "cut" : "stop", s.at, s.fn);
+    } catch {
+      s.failed = true;
+    }
+  }
+  async arm(key, kind, at, fn) {
+    const text = kind === "stop" ? SHALLOW : cutIf(fn), condition = asCondition(text + " ".repeat(kind === "stop" ? 0 : ++this.made % 400)), params = { location: at, condition }, id = breakpointIdOf("Debugger.setBreakpoint", params);
+    if (this.traps.has(id)) return;
+    const t = { key, kind, at, fn, length: condition.length, hits: 0, since: 0, tries: 0 };
+    this.traps.set(id, t);
+    const r = await this.io.send("Debugger.setBreakpoint", params).catch(() => null), now = String(r?.breakpointId ?? "");
+    if (this.traps.get(id) !== t) {
+      if (now && !this.traps.has(now)) void this.io.send("Debugger.removeBreakpoint", { breakpointId: now }).catch(() => void 0);
+      return;
+    }
+    if (now !== id) {
+      this.traps.delete(id);
+      if (now) this.traps.set(now, t);
+      else this.giveUp(key);
+    }
+    if (this.traps.size > TRAPS_MAX) this.drop([...this.traps.values()][0]);
+  }
+  drop(t) {
+    for (const [id, x] of [...this.traps]) if (x === t) {
+      this.traps.delete(id);
+      void this.io.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
+    }
+  }
+  /** 一个断点的条件判断了一次（length：那段脚本的长度）。是这里的给 true */
+  condition(length) {
+    const t = [...this.traps.values()].find((x) => x.length === length && x.kind !== "stop");
+    if (!t) return false;
+    const now = Date.now();
+    if (now - t.since > SAME_MS) {
+      t.since = now;
+      t.hits = 0;
+    }
+    if (++t.hits > HITS_MAX) {
+      this.drop(t);
+      if (t.kind === "cut") void this.arm(t.key, "stop", t.at, t.fn);
+      else this.giveUp(t.key);
+      return true;
+    }
+    if (!t.told) {
+      t.told = true;
+      setTimeout(() => {
+        if (t.hits <= HITS_FEW && [...this.traps.values()].includes(t)) this.say(t.at.scriptId, t.fn);
+      }, LOOK_MS);
+    }
+    return true;
+  }
+  /** 停在 stop 那种断点上没有（同时还停在别的断点上的不算，交给别人） */
+  mine(params) {
+    const hits = Array.isArray(params?.hitBreakpoints) ? params.hitBreakpoints.map(String) : [];
+    return hits.length > 0 && hits.every((x) => this.traps.has(x));
+  }
+  /** 停在上面了：认出那个函数换掉。由调用的人放行 */
+  async onTrap(params) {
+    const on = params.hitBreakpoints.flatMap((x) => this.traps.get(String(x)) ?? []), got = await this.cut(params.callFrames, true);
+    for (const t of on) {
+      if (got === "unsure" && ++t.tries < TRIES) continue;
+      this.drop(t);
+      if (got !== "done") this.giveUp(t.key);
+    }
+  }
+  on(frame, expression) {
+    return this.io.send("Debugger.evaluateOnCallFrame", { callFrameId: frame.callFrameId, expression, silent: true, objectGroup: "ob-recover-source" }).catch(() => null);
+  }
+  props(v) {
+    return v?.objectId ? this.io.send("Runtime.getProperties", { objectId: v.objectId, ownProperties: true }).catch(() => null) : Promise.resolve(null);
+  }
+  /** 一个函数写在哪里。不是函数、浏览器自带的给空的 */
+  async placeOf(v) {
+    const at = v?.type === "function" ? ((await this.props(v))?.internalProperties ?? []).find((x) => x?.name === "[[FunctionLocation]]")?.value?.value : null;
+    return at ? placeKey(at) : "";
+  }
+  /** 这一层收到的参数。看不到的（箭头函数、不在函数里的代码）null */
+  async args(frame) {
+    const r = (await this.on(frame, "arguments"))?.result, p = r?.className === "Arguments" ? await this.props(r) : null;
+    return p?.result ? p.result.filter((x) => /^\d+$/.test(String(x?.name))).map((x) => x.value) : null;
+  }
+  /** 转手函数（function (f, x) { return f(x) }）：要调用的函数（key：写在哪里）是别人当参数交给它的。native：交给它的是浏览器自带的 Function、eval 也算 */
+  async handed(args, key, native = false) {
+    for (const v of args ?? []) if (v?.type === "function" && (native && /^function (?:Function|eval)\(\)/.test(String(v.description)) || key && await this.placeOf(v) === key)) return true;
+    return false;
+  }
+  /**
+   * 现在停着，有一个函数在不停地调用自己、每一层生成一段 debugger：把它换成空函数。这一层接着执行完，再调用自己时调用的已经是空函数，一层层退出去。
+   * 以后的每一轮由留在它里面的断点管（见 arm）。done 换成了；no 名字不让改；unsure 认不出是哪个函数。flood：同一处已经生成了很多段（停在 stop 那种断点上）。
+   * 停在「脚本开始执行前」（插桩断点）的时候不能用：求值本身也是一段新脚本，又要停在开始执行前，Edge 159 里两边等着，网页再也不动（Node 22 里不会）。
+   *
+   * 调用栈里重复出现的不一定是它：webpack 的 __webpack_require__（一个模块加载时执行了一次 debugger）、遍历一棵树的、字节码解释器，都是网页自己要用的。
+   * 原来凡是重复出现的都换，webpack 打包的网页一打开就报错（2027-01-02）。现在几样都要对得上：
+   *  1. 是它自己的代码生成的：最里面除了生成出来的那几小段、转手函数，第一个就是它，或者写在它里面（猿人学 match/10 在里面又包了两层小函数）；
+   *  2. 它直接调用自己，中间最多隔着转手函数：收下的正好是它和给它的那几个参数（webpack 的模块也收到 __webpack_require__，不过一共收三个）；
+   *  3. 传给自己的没有对象、函数（混淆器的只传一个计数），源码里就写着没有出口的递归（runsAway）；
+   *  4. 停在 debugger 上的，还要连着两圈都一样，又比上一次停下时正好深了一圈：只执行一次 debugger 的不算。flood 的已经看到了很多段，不用再看这一条。
+   */
+  async cut(frames, flood = false) {
+    try {
+      return await this.cutIn(Array.isArray(frames) ? frames : [], flood);
+    } finally {
+      void this.io.send("Runtime.releaseObjectGroup", { objectGroup: "ob-recover-source" }).catch(() => void 0);
+    }
+  }
+  async cutIn(frames, flood) {
+    const keys = frames.slice(0, FRAMES_MAX).map((f2, i2) => f2?.functionLocation?.scriptId ? placeKey(f2.functionLocation) : "?" + i2), again = (i2) => keys.indexOf(keys[i2], i2 + 1);
+    let i = 0, made = "", args = null;
+    for (; i < keys.length; i++) {
+      if (!flood && again(i) < 0 && this.fresh.has(String(frames[i].location?.scriptId))) {
+        made = keys[i];
+        continue;
+      }
+      args = await this.args(frames[i]);
+      if (!await this.handed(args, made, true)) break;
+    }
+    const maker = frames[i];
+    if (i < keys.length && again(i) < 0) {
+      do
+        i++;
+      while (i < keys.length && !(again(i) > 0 && inside(maker, frames[i])));
+      args = i < keys.length ? await this.args(frames[i]) : null;
+    }
+    const f = frames[i], key = keys[i], next = i < keys.length ? again(i) : -1, ring = next - i, was = this.last, now = Date.now(), depth = frames.length - i;
+    this.last = next < 0 ? null : { key, depth, at: now };
+    this.fresh.clear();
+    if (next < 0 || !args || !flood && !made || args.some((v) => v?.type === "function" || v?.type === "object" && v.subtype !== "null")) return "unsure";
+    if (this.failed.has(key)) return "no";
+    const deeper = keys[next + ring] === key && keys.slice(i, next).join() === keys.slice(next, next + ring).join() && was?.key === key && depth === was.depth + ring && now - was.at < SAME_MS;
+    if (!flood && !deeper) return "unsure";
+    for (let j = i + 1; j < next; j++) {
+      if (inside(frames[j], f)) continue;
+      const a = await this.args(frames[j]);
+      if (a?.length !== args.length + 1 || !await this.handed(a, key)) return "unsure";
+    }
+    const name = String(f.functionName ?? "").split(".").pop(), place = async () => this.placeOf((await this.on(f, name))?.result);
+    if (!NAME$1.test(name) || await place() !== key || !runsAway(name, String((await this.on(f, "Function.prototype.toString.call(" + name + ")"))?.result?.value ?? ""))) return "unsure";
+    await this.on(f, name + " = function () {}");
+    const to = await place(), script = String(f.functionLocation.scriptId);
+    if (!to || to === key) {
+      this.failed.add(key);
+      this.io.log("warn", "反调试：" + this.io.nameOf(script) + " 里的函数 " + name + " 不停地生成 debugger，没能停掉它");
+      return "no";
+    }
+    this.say(script, name);
+    await this.arm(key, "inner", { scriptId: String(f.location?.scriptId ?? script), lineNumber: Number(f.location?.lineNumber ?? 0), columnNumber: Number(f.location?.columnNumber ?? 0) }, name);
+    return "done";
+  }
+  saidFor = /* @__PURE__ */ new Set();
+  say(scriptId, name) {
+    const k = scriptId + name;
+    if (this.saidFor.has(k)) return;
+    this.saidFor.add(k);
+    this.io.log("info", "反调试：" + this.io.nameOf(scriptId) + " 里的 " + (name || "一个函数") + " 不停地调用自己、每一层生成一段 debugger，已经从源头停掉，免得拖垮开发者工具；网页的别的代码没有动");
+  }
+}
 const CHALLENGE_STATUSES = /* @__PURE__ */ new Set([202, 401, 403, 412, 429, 503]);
 const REDIRECTS = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 const CHALLENGE_SCRIPT_MAX = 3e6;
@@ -6743,46 +7074,6 @@ class SocketFeed {
     this.emit({ kind: "socket-messages", list, ...dropped ? { dropped } : {} });
   }
 }
-const SET$1 = /^Debugger\.setBreakpoint(ByUrl|OnFunctionCall)?$/;
-const WAIT_MS = 1e3;
-function breakpointIdOf(method, params) {
-  if (method === "Debugger.setBreakpointOnFunctionCall") return "7:";
-  if (method === "Debugger.setBreakpoint") {
-    const l = params?.location;
-    return "4:" + Number(l?.lineNumber ?? 0) + ":" + Number(l?.columnNumber ?? 0) + ":" + String(l?.scriptId ?? "");
-  }
-  const [type, by] = params?.urlRegex ? [2, params.urlRegex] : params?.url ? [1, params.url] : [3, params?.scriptHash ?? ""];
-  return type + ":" + Number(params?.lineNumber ?? 0) + ":" + Number(params?.columnNumber ?? 0) + ":" + String(by);
-}
-class Placing {
-  on = /* @__PURE__ */ new Map();
-  /** 一条命令发出去了（key：哪个会话）。是下断点的，返回答复到了（或者不等了）时要调的 */
-  sent(key, method, params) {
-    if (!SET$1.test(method)) return null;
-    let end = () => void 0;
-    const row = { id: breakpointIdOf(method, params), done: new Promise((r) => {
-      end = r;
-    }) }, rows = this.on.get(key) ?? /* @__PURE__ */ new Set();
-    this.on.set(key, rows.add(row));
-    return () => {
-      end();
-      rows.delete(row);
-      if (!rows.size && this.on.get(key) === rows) this.on.delete(key);
-    };
-  }
-  /** 停下时命中的（不带子目标的前缀）里有正在下的：等它们的答复都处理完；没有给 null */
-  wait(key, hits) {
-    const bare = hits.map((h) => h.replace(/^br:/, ""));
-    const rows = [...this.on.get(key) ?? []].filter((r) => bare.some((h) => r.id === "7:" ? h.startsWith("7:") : h === r.id));
-    if (!rows.length) return null;
-    const answered = Promise.all(rows.map((r) => r.done)).then(() => new Promise((r) => {
-      setTimeout(r, 0);
-    }));
-    return Promise.race([answered, new Promise((r) => {
-      setTimeout(r, WAIT_MS);
-    })]);
-  }
-}
 const SET = /^Debugger\.setBreakpoint(ByUrl|OnFunctionCall)?$/, GO = /^Debugger\.(resume|step(Into|Over|Out))$/;
 function ready(l, x, ahead) {
   if (x.kind === "call") return !l.sets && !ahead.some((y) => y.kind === "set");
@@ -7003,6 +7294,24 @@ function setSkipDebuggerStatements(tabId, enabled) {
     for (const b of m.values()) if (b.id) void sendCommand(tabId, "Debugger.removeBreakpoint", { breakpointId: b.id }, SEND_TIMEOUT_MS, b.sid).catch(() => void 0);
   }
   for (const [k, st] of anonByHash) if (k.startsWith(tabId + "|")) delete st.mute;
+  for (const [k, s] of sources) if (k.startsWith(tabId + "|")) s.stop();
+}
+const sources = /* @__PURE__ */ new Map();
+function sourceOf(tabId, sid) {
+  const k = tk(tabId, sid);
+  let s = sources.get(k);
+  if (!s) {
+    s = new DebuggerSource({
+      send: (method, params) => sendCommand(tabId, method, params, SEND_TIMEOUT_MS, sid),
+      log: (level, message) => log(tabId, level, message),
+      nameOf: (id) => {
+        const u = metaOf(tabId, sid, id)?.url;
+        return u ? u.split(/[?#]/)[0].split("/").pop() || u : "eval 生成的脚本";
+      }
+    });
+    sources.set(k, s);
+  }
+  return s;
 }
 const floodMeters = /* @__PURE__ */ new Map();
 const pauseOurs = /* @__PURE__ */ new Map();
@@ -7010,8 +7319,14 @@ const floodOff = /* @__PURE__ */ new Set();
 const scriptNoticesOff = (tabId) => floodOff.has(tabId);
 const FLOOD_OFF_WHY = "这一页的主页面每秒新建上千段脚本（反调试），插件停收了脚本通知，断点和记录加密调用用不了；刷新页面后重新开始";
 function noteFlood(tabId, sid, params) {
-  if (!sid && floodOff.has(tabId) || !isTinyAnonymous(params)) return;
   const k = tk(tabId, sid);
+  if (!sid && floodOff.has(tabId) || enabling.has(k) || !isTinyAnonymous(params)) return;
+  if (!skipDebuggerOff.has(tabId) && sourceOf(tabId, sid).parsed(params)) {
+    const ak = k + "|" + params.hash, st = anonByHash.get(ak);
+    if (st) st.storm = true;
+    else anonByHash.set(ak, { storm: true, parsed: [] });
+    return;
+  }
   let m = floodMeters.get(k);
   if (!m) {
     m = new FloodMeter();
@@ -7057,6 +7372,7 @@ async function stopScriptNotices(tabId, count) {
   }
   if (!floodOff.has(tabId)) return;
   userBpIds.delete(tabId);
+  sources.get(tk(tabId, ""))?.clear();
   const m = mutedDebugger.get(tabId);
   if (m) {
     for (const [k, b] of [...m]) if (!b.sid) m.delete(k);
@@ -7119,6 +7435,10 @@ function clearDebuggerSkipState(tabId, keepMutes) {
     }
   }
   skippedDebugger.delete(tabId);
+  for (const [k, s] of [...sources]) if (k.startsWith(tabId + "|")) {
+    s.clear();
+    if (!keepMutes) sources.delete(k);
+  }
   for (const k of [...swallowResumed.keys()]) if (k.startsWith(tabId + "|")) swallowResumed.delete(k);
   anonDebuggerTimes.delete(tabId);
   stormNotified.delete(tabId);
@@ -7163,6 +7483,10 @@ async function skipIfDebuggerStatement(tabId, sid, params) {
   }
   if (!stillPaused(tabId, sid, params.obStop)) return true;
   const anonymous = !meta?.url;
+  if (anonymous && stackHasRecursion(params?.callFrames) && await sourceOf(tabId, sid).cut(params.callFrames).catch(() => "unsure") === "done") {
+    await passBy(tabId, sid, params.obStop);
+    return true;
+  }
   const where = sid ? "（" + whereOf(childOf(tabId, sid)) + "）" : "";
   let muted = mutedDebugger.get(tabId);
   if (!muted) {
@@ -7230,6 +7554,11 @@ async function skipIfDebuggerStatement(tabId, sid, params) {
   if (n === 1 || n % 100 === 0) {
     log(tabId, "info", anonymous ? `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；Function/eval 生成的匿名脚本 第 ${(loc.lineNumber ?? 0) + 1} 行，直接继续运行）；设置里可关` : `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；${meta?.url} 第 ${(loc.lineNumber ?? 0) + 1} 行）。这个位置以后不再暂停；设置里可关`);
   }
+  await passBy(tabId, sid, params.obStop);
+  return true;
+}
+async function passBy(tabId, sid, stop) {
+  if (!stillPaused(tabId, sid, stop)) return;
   const k = tk(tabId, sid);
   swallowResumed.set(k, (swallowResumed.get(k) ?? 0) + 1);
   try {
@@ -7237,7 +7566,6 @@ async function skipIfDebuggerStatement(tabId, sid, params) {
   } catch {
     swallowResumed.set(k, Math.max(0, (swallowResumed.get(k) ?? 1) - 1));
   }
-  return true;
 }
 const whereOf = (c) => !c ? "子目标" : c.type === "worker" ? "Worker" : c.type === "iframe" ? "跨站 iframe" : c.type || "子目标";
 function takeNo(tabId, key) {
@@ -7296,6 +7624,8 @@ function dropSession(tabId, sid) {
   pauseOurs.delete(k);
   swallowResumed.delete(k);
   floodMeters.delete(k);
+  sources.get(k)?.clear();
+  sources.delete(k);
   firstStmtScripts.delete(k);
   startPauses.delete(k);
   socketFeeds.get(k)?.reset();
@@ -7478,6 +7808,11 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       return;
     }
     const p = params;
+    const src = sources.get(k);
+    if (src?.mine(p)) {
+      void src.onTrap(p).catch(() => void 0).then(() => passBy(tabId, sid, p.obStop));
+      return;
+    }
     if (startPauses.delete(k) || p?.reason === "other" && firstStmtScripts.get(k)?.has(String(p.callFrames?.[0]?.location?.scriptId ?? ""))) {
       p.obFirstStatement = true;
       deliverPaused(tabId, p);
@@ -7596,7 +7931,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     if (params?.url === READ_URL || params?.url === OVER_URL) return;
     if (isConditionScript(params)) {
       const n = Number(params.length);
-      if (!isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n);
+      if (!sources.get(k)?.condition(n) && !isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n);
       return;
     }
     if (child && !child.full) {
@@ -9994,6 +10329,13 @@ class RecorderGroup {
       if (i >= 0) s.rec.setResolve(i, resolve);
     }
   }
+  /** 这几个函数不用再记了、一定要留着（见 types.ts 的 call-record-drop、call-record-keep） */
+  drop(points) {
+    for (const s of this.sides) s.rec.forget(points.map((p) => s.map.indexOf(p)).filter((i) => i >= 0));
+  }
+  keep(points) {
+    for (const s of this.sides) void s.rec.keep(points.map((p) => s.map.indexOf(p)).filter((i) => i >= 0));
+  }
   openWith(find) {
     return this.sides.flatMap((s) => s.rec.openWith(find).map((r) => this.row(s, r)));
   }
@@ -11410,6 +11752,14 @@ async function handlePanelCommand(msg, port) {
       // 2026-12-14 《加密位置从值出发》：往上找到的函数调用的函数（面板从代码里列出来的表达式），它下一次停下时求
       case "call-record-resolve": {
         callRecorders.get(msg.tabId)?.setResolve(Number(msg.point), Array.isArray(msg.resolve) ? msg.resolve.map(String) : []);
+        break;
+      }
+      case "call-record-keep": {
+        callRecorders.get(msg.tabId)?.keep(Array.isArray(msg.points) ? msg.points.map(Number) : []);
+        break;
+      }
+      case "call-record-drop": {
+        callRecorders.get(msg.tabId)?.drop(Array.isArray(msg.points) ? msg.points.map(Number) : []);
         break;
       }
       case "call-record-hooks": {
