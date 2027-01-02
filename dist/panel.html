@@ -296,7 +296,7 @@
               <option value='medium'>高和中等可信度</option>
             </select>
           </label>
-          <label class='settings-opt' title='页面执行 debugger 语句（无限 debugger 反调试）时直接继续运行：有 URL 的脚本在那个位置设「这里不再暂停」（与 DevTools 的 Never pause here 相同）；Function、eval 生成的匿名脚本已列入插件的忽略列表，页面反复生成时会提示你在 DevTools 设置里也忽略匿名脚本。你自己下的断点照常暂停、自动解码。关掉后 debugger 语句照常暂停'><input type='checkbox' id='opt-skip-debugger' checked> 自动跳过页面里的 debugger 语句</label>
+          <label class='settings-opt' title='页面执行 debugger 语句（无限 debugger 反调试）时直接继续运行：有 URL 的脚本在那个位置设「这里不再暂停」（与 DevTools 的 Never pause here 相同）；Function、eval 生成的匿名脚本已列入插件的忽略列表，页面反复生成时会提示你在 DevTools 设置里也忽略匿名脚本；一个函数不停地调用自己、每一层生成一段的（混淆器的 debugProtection），把那个函数换成空函数，网页别的代码不动。你自己下的断点照常暂停、自动解码。关掉后 debugger 语句照常暂停'><input type='checkbox' id='opt-skip-debugger' checked> 自动跳过页面里的 debugger 语句</label>
         </div>
         <div class='settings-group'>
           <h3>还原视图</h3>

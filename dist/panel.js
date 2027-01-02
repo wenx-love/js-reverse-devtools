@@ -1,6 +1,6 @@
-import { bO as lineStarts, bM as paneFacts, bP as CODE_CHUNK_ROWS, bQ as rowsHeight, bR as scriptTree, d as $isFunctionDeclaration, O as $traverseFast, b as $isArrayExpression, $ as $isVariableDeclaration, a as $isIdentifier, f as $isExpressionStatement, U as $isSequenceExpression, c as $isStringLiteral, i as $isNumericLiteral, ac as $isBooleanLiteral, ad as $isNullLiteral, j as $isUnaryExpression, Z as $isParenthesizedExpression, g as $isCallExpression, h as $isFunctionExpression, a3 as $isArrowFunctionExpression, ar as $isLoop, u as $isMemberExpression, B as traverse$2, D as $isBlockStatement, V as $isAssignmentExpression, G as $isFunction, J as $isImport, bS as globalIdiomRefs, bT as arrayTables, aK as arrayTableReads, bU as tableElementText, bV as rotatedTable, Q as parseCode, bW as GLOBAL_IDIOM_NAMES, aR as $isAssignmentPattern, aI as $isRestElement, bL as $variableDeclarator, bK as $variableDeclaration, p as $isSpreadElement, bX as $objectExpression, aF as $isObjectMethod, bY as $functionExpression, w as $identifier, aG as $isValidIdentifier, E as generate, a5 as $isIfStatement, X as $isConditionalExpression, y as $isLogicalExpression, x as $isBinaryExpression, t as $isObjectExpression, bZ as libExports, I as $isOptionalCallExpression, H as $isExpression, aE as $isLiteral, S as $isOptionalMemberExpression, _ as _traverse$1, b_ as manualKey, aw as getScriptAst, b$ as findFunctionPathsByEntry, c0 as resolveFunctionName, ax as findCallPathsAt, c1 as resolveCalleeIdentity, c2 as argsCallee, c3 as resolveWrappedCall, c4 as hasConstMemberArgs, c5 as callArgValues, A as $VISITOR_KEYS, a1 as $isVariableDeclarator, c6 as wrapperInnerCallOf, c7 as lineStartOffsets, c8 as isSelfReplacementOf, c9 as cacheShapeRecipe, ca as applyPrivateCache, cb as analyzeFunctionFeatures, am as $isSwitchStatement, ak as $isBreakStatement, an as $isUpdateExpression, ae as $isBigIntLiteral, L as $isTemplateLiteral, R as $getBindingIdentifiers, cc as runtimeValue, K as $isSuper, e as $isReturnStatement, z as $isThisExpression, T as $isObjectProperty, o as $stringLiteral, cd as $file, ce as $program, ao as $expressionStatement, aP as $isObjectPattern, af as $isPrivateName, bb as $isStatement, cf as $isArrayPattern, a2 as $isForXStatement, bf as $isCatchClause, at as $isClassDeclaration, a4 as $isThrowStatement, as as $isContinueStatement, F as traverseWhere, P as $isWithStatement, cg as walkUp, bj as Env, b9 as Interp, ch as guessByShape, ci as publishedNames, a8 as walk$1, Y as $isNewExpression, b8 as $isClassMethod, b7 as $isClassProperty, cj as $isClassExpression, ck as unpackSpans, cl as freeGlobalReads, cm as listEvalDecoderCalls, cn as structuralNamesAt, co as resolvePauseBindings, cp as pausedFunctionRange, cq as indexInBatch, cr as captureAt, cs as BatchWriter, ct as batchSize, cu as literalAt, cv as standardVectorMatch, cw as packSpans, cx as aliasPairsExpression, cy as informative, cz as globalValuesExpression, cA as parseGlobalValues, cB as VM_KIND_TEXT, cC as $isReferenced, cD as traverseLight, cE as fnName$3, cF as lightPathsTo, cG as NeedScope, W as $isAwaitExpression, N as detectCryptoConstants, cH as LightPath, cI as boundInside, cJ as stringStarts, cK as $isArgumentPlaceholder, cL as $isLVal, aU as $isForInStatement, cM as $isForOfStatement, cN as $thisExpression, cO as $isClassPrivateMethod, bd as $isImportDeclaration, be as $isExportDeclaration, cP as $isExportSpecifier, ag as $isClass, aX as $isTSAsExpression, b5 as $isNodesEquivalent, b1 as $isRegExpLiteral, a6 as $isForStatement, cQ as extractWireFields, cR as $isClassPrivateProperty, cS as vmReturnChain, bs as detectInterpreters, bB as hashCandidates, cT as aesBoxes, cU as packChanges, cV as changeCount, cW as unpackChanges, cX as planSemanticNames, cY as observedConstantFields, cZ as changeAt, c_ as highlightLines, c$ as HIGHLIGHT_MAX_LINES, d0 as highlightLinesFrom, d1 as unpackState, d2 as HIGHLIGHT_START, d3 as packState, d4 as spanCount, d5 as countRule, d6 as plainJson$1, d7 as dryRunScript, d8 as requestLabel, d9 as matchPauseValues, bJ as aliasPairKey, da as recordFieldObservations, bu as fieldValueText, db as __vitePreload, bw as findingNote } from "./chunks/observed-fields-CycZWAPE.js";
+import { bP as lineStarts, bN as paneFacts, bQ as CODE_CHUNK_ROWS, bR as rowsHeight, bS as scriptTree, d as $isFunctionDeclaration, P as $traverseFast, b as $isArrayExpression, $ as $isVariableDeclaration, a as $isIdentifier, f as $isExpressionStatement, V as $isSequenceExpression, c as $isStringLiteral, i as $isNumericLiteral, ad as $isBooleanLiteral, ae as $isNullLiteral, j as $isUnaryExpression, a0 as $isParenthesizedExpression, g as $isCallExpression, h as $isFunctionExpression, a4 as $isArrowFunctionExpression, as as $isLoop, u as $isMemberExpression, B as traverse$2, D as $isBlockStatement, W as $isAssignmentExpression, G as $isFunction, K as $isImport, bT as globalIdiomRefs, bU as arrayTables, aL as arrayTableReads, bV as tableElementText, bW as rotatedTable, R as parseCode, bX as GLOBAL_IDIOM_NAMES, aS as $isAssignmentPattern, aJ as $isRestElement, bM as $variableDeclarator, bL as $variableDeclaration, p as $isSpreadElement, bY as $objectExpression, aG as $isObjectMethod, bZ as $functionExpression, w as $identifier, aH as $isValidIdentifier, E as generate, a6 as $isIfStatement, Y as $isConditionalExpression, y as $isLogicalExpression, x as $isBinaryExpression, t as $isObjectExpression, b_ as libExports, J as $isOptionalCallExpression, H as $isExpression, aF as $isLiteral, T as $isOptionalMemberExpression, _ as _traverse$1, b$ as manualKey, ax as getScriptAst, c0 as findFunctionPathsByEntry, c1 as resolveFunctionName, ay as findCallPathsAt, c2 as resolveCalleeIdentity, c3 as argsCallee, c4 as resolveWrappedCall, c5 as hasConstMemberArgs, c6 as callArgValues, A as $VISITOR_KEYS, a2 as $isVariableDeclarator, c7 as wrapperInnerCallOf, c8 as lineStartOffsets, c9 as isSelfReplacementOf, ca as cacheShapeRecipe, cb as applyPrivateCache, cc as analyzeFunctionFeatures, an as $isSwitchStatement, al as $isBreakStatement, ao as $isUpdateExpression, af as $isBigIntLiteral, M as $isTemplateLiteral, S as $getBindingIdentifiers, cd as runtimeValue, L as $isSuper, e as $isReturnStatement, z as $isThisExpression, U as $isObjectProperty, o as $stringLiteral, ce as $file, cf as $program, ap as $expressionStatement, aQ as $isObjectPattern, ag as $isPrivateName, bc as $isStatement, cg as $isArrayPattern, a3 as $isForXStatement, bg as $isCatchClause, au as $isClassDeclaration, a5 as $isThrowStatement, at as $isContinueStatement, F as traverseWhere, Q as $isWithStatement, ch as walkUp, bk as Env, ba as Interp, ci as orderText, cj as guessByShape, ck as publishedNames, a9 as walk$1, Z as $isNewExpression, b9 as $isClassMethod, b8 as $isClassProperty, cl as $isClassExpression, cm as unpackSpans, cn as freeGlobalReads, co as listEvalDecoderCalls, cp as structuralNamesAt, cq as resolvePauseBindings, cr as pausedFunctionRange, cs as indexInBatch, ct as captureAt, cu as BatchWriter, cv as batchSize, cw as literalAt, cx as standardVectorMatch, cy as packSpans, cz as aliasPairsExpression, cA as informative, cB as globalValuesExpression, cC as parseGlobalValues, cD as VM_KIND_TEXT, cE as $isReferenced, cF as traverseLight, cG as fnName$3, cH as lightPathsTo, cI as NeedScope, X as $isAwaitExpression, O as detectCryptoConstants, cJ as LightPath, cK as boundInside, cL as stringStarts, cM as $isArgumentPlaceholder, cN as $isLVal, aV as $isForInStatement, cO as $isForOfStatement, cP as $thisExpression, cQ as $isClassPrivateMethod, be as $isImportDeclaration, bf as $isExportDeclaration, cR as $isExportSpecifier, ah as $isClass, aY as $isTSAsExpression, b6 as $isNodesEquivalent, b2 as $isRegExpLiteral, a7 as $isForStatement, cS as extractWireFields, cT as $isClassPrivateProperty, cU as vmReturnChain, bt as detectInterpreters, bC as hashCandidates, cV as aesBoxes, cW as packChanges, cX as changeCount, cY as unpackChanges, cZ as planSemanticNames, c_ as observedConstantFields, c$ as changeAt, d0 as highlightLines, d1 as HIGHLIGHT_MAX_LINES, d2 as highlightLinesFrom, d3 as unpackState, d4 as HIGHLIGHT_START, d5 as packState, d6 as spanCount, d7 as countRule, d8 as plainJson$1, d9 as dryRunScript, da as requestLabel, db as matchPauseValues, bK as aliasPairKey, dc as recordFieldObservations, bv as fieldValueText, dd as __vitePreload, bx as findingNote, I as isAltered } from "./chunks/observed-fields-DzK7Qoph.js";
 import { a as utf8Text, h as hexBytes, b as base64Bytes, j as hexOf$1, n as sha1, s as sha256, o as base64Of$2, p as base64Canonical, u as utf8Bytes$3, D as DIGESTS$1, S as SWAPPABLE, q as initOf, M as MD5_SHIFTS, t as swappedDigest, v as hmac, w as sm3, f as concatBytes, K as KEY_SIZES$1, x as isSbox, l as aesSbox, d as decryptMode, k as unpad, y as utf16leBytes, c as blockCipher, A as encryptMode, B as addPad, C as SM4_FK, E as SM4_SBOX, F as DES_TABLES, G as isMd5Shifts, e as evpBytesToKey, g as aesGcmDecrypt, r as rc4 } from "./chunks/__vite-browser-external-M86nX74u.js";
-import { Y as msTimestampNear, Z as isBinaryString, R as nativeName, Q as callersOf, K as readerExpression, _ as dispatchExpression, $ as rangeCondition, a0 as scanModule, a1 as readModule, a2 as R, a3 as skipBlockType, a4 as decodeOnly, a5 as knownBinaryFormat, a6 as latin1Bytes$1, a7 as binaryFacts, a8 as reachedImports, a9 as heldPulled, aa as searchCipher, ab as keyMaterial, ac as cipherName, b as wasmFrameUrl, F as targetNo, ad as responseIsJson, ae as copyHeaders, H as FN_SOURCE_MAX, af as bytesArgCode, ag as bytesString, ah as describeHit, u as noHash, ai as plainId, aj as wasmStringTokens, ak as MessageStore, al as messageShape, am as messageParts, an as cipherStart, ao as expiryText, ap as valueLifecycle, aq as sharedBlock, ar as neverChanged, as as dataHasText, at as wasmCallGraph, N as NO_RESULT, au as hexOfBytes, y as base64ToBytes, av as socketPython, aw as pythonCode, ax as fetchCode, ay as rmScriptSrcs, az as htmlTags, aA as secretHeaders, aB as pickSamples, aC as notWhole, aD as defaultPath, aE as setCookieAttrs, aF as isDeletion, x as parseSetCookie, aG as SAMPLE_MAX, t as observedRequest, aH as msTimestampParam, aI as utf8Text$1, r as sampleOf, aJ as sourcesFromPage, aK as encodingFacts, l as longText, s as sameLong, aL as PAGE_SECRETS_FN, aM as utf8TextOf, aN as legacyTextOf, aO as hexDump, V as exportedFunctions, aP as functionExpr, aQ as evalExpr, aR as exprText$1, aS as functionJs, aT as messagePreview, G as tagOf } from "./chunks/wasm-code-BUgHzVIM.js";
+import { Y as msTimestampNear, Z as isBinaryString, R as nativeName, Q as callersOf, K as readerExpression, _ as dispatchExpression, $ as rangeCondition, a0 as scanModule, a1 as readModule, a2 as R, a3 as skipBlockType, a4 as decodeOnly, a5 as knownBinaryFormat, a6 as latin1Bytes$1, a7 as binaryFacts, a8 as reachedImports, a9 as heldPulled, aa as searchCipher, ab as keyMaterial, ac as cipherName, b as wasmFrameUrl, q as targetNo, ad as responseIsJson, ae as copyHeaders, H as FN_SOURCE_MAX, af as bytesArgCode, ag as bytesString, ah as describeHit, x as noHash, ai as plainId, aj as wasmStringTokens, ak as MessageStore, al as messageShape, am as messageParts, an as cipherStart, ao as expiryText, ap as valueLifecycle, aq as sharedBlock, ar as neverChanged, as as dataHasText, at as wasmCallGraph, N as NO_RESULT, au as hexOfBytes, A as base64ToBytes, av as socketPython, aw as pythonCode, ax as fetchCode, ay as rmScriptSrcs, az as htmlTags, aA as secretHeaders, aB as pickSamples, aC as notWhole, aD as defaultPath, aE as setCookieAttrs, aF as isDeletion, z as parseSetCookie, aG as SAMPLE_MAX, v as observedRequest, aH as msTimestampParam, aI as utf8Text$1, u as sampleOf, aJ as sourcesFromPage, aK as encodingFacts, l as longText, s as sameLong, aL as PAGE_SECRETS_FN, aM as utf8TextOf, aN as legacyTextOf, aO as hexDump, V as exportedFunctions, aP as functionExpr, aQ as evalExpr, aR as exprText$1, aS as functionJs, aT as messagePreview, t as tagOf } from "./chunks/wasm-code-zs9332-0.js";
 import { i as STAGE2_WINDOW_MS, g as STAGE2_CAP_COUNT, d as STAGE2_CAP_BYTES, h as PAGE_CAP_COUNT, P as PAGE_CAP_BYTES, R as ROUND_FILE, s as scriptFileName, f as STAGE2_MAX_SCRIPTS, a as STAGE2_MAX_BYTES, O as ONE_PAGE } from "./chunks/round-target-BSHv1wsf.js";
 const foldMemory = /* @__PURE__ */ new Map();
 const HL = "ob-brace";
@@ -7175,7 +7175,7 @@ function styleOf(values, dec) {
 const isFn$2 = (n) => !!n && (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression" || n.type === "ObjectMethod" || n.type === "ClassMethod" || n.type === "ClassPrivateMethod");
 const keyName$5 = (k, computed) => k?.type === "StringLiteral" ? k.value : !computed && k?.type === "Identifier" ? k.name : "";
 const memberName$2 = (n) => keyName$5(n.property, n.computed);
-function bare$3(n) {
+function bare$4(n) {
   while (n) {
     if (n.type === "ParenthesizedExpression" || n.type === "AwaitExpression" || n.type === "TSAsExpression" || n.type === "TSNonNullExpression") n = n.expression ?? n.argument;
     else if (n.type === "SequenceExpression") n = n.expressions[n.expressions.length - 1];
@@ -7184,11 +7184,11 @@ function bare$3(n) {
   return n;
 }
 function calleeName$1(n) {
-  const c = bare$3(n.callee);
+  const c = bare$4(n.callee);
   if (c?.type === "Identifier") return c.name;
   if (c?.type !== "MemberExpression" && c?.type !== "OptionalMemberExpression") return "";
   const m = memberName$2(c);
-  return (m === "call" || m === "apply") && bare$3(c.object)?.type !== "FunctionExpression" ? calleeName$1({ callee: c.object }) : m;
+  return (m === "call" || m === "apply") && bare$4(c.object)?.type !== "FunctionExpression" ? calleeName$1({ callee: c.object }) : m;
 }
 const secretish = (s) => /^[\x21-\x7e]+$/.test(s) && !/^[#./]|[\s<>{}()]|:\/\/|\.(js|css|png|jpe?g|gif|svg|html?|vue|json|webp)\b|^(data|http|image|text|application|rgba?|translate|scale)|--|__|px$|^M\d|^\d+(\.\d+)?%?$/i.test(s) && (/\d/.test(s) && /[A-Za-z]/.test(s) || s.length >= 16 && /[A-Z]/.test(s) && /[a-z]/.test(s) && !/[-_ ]/.test(s));
 const kept$3 = /* @__PURE__ */ new WeakMap();
@@ -7450,9 +7450,9 @@ let Reader$1 = class Reader {
   }
   /** r = n("0fea") 之后的 r.a：那个模块导出的 a 是什么 */
   fromModule(obj, name, fn) {
-    const o = bare$3(obj);
+    const o = bare$4(obj);
     if (o?.type !== "Identifier") return null;
-    const at = this.look(o.name, fn, o.start), v = at && "defs" in at && at.defs.length ? bare$3(at.defs[at.defs.length - 1].value) : null, id = v?.type === "CallExpression" && v.arguments.length === 1 ? bare$3(v.arguments[0]) : null;
+    const at = this.look(o.name, fn, o.start), v = at && "defs" in at && at.defs.length ? bare$4(at.defs[at.defs.length - 1].value) : null, id = v?.type === "CallExpression" && v.arguments.length === 1 ? bare$4(v.arguments[0]) : null;
     const m = id && (id.type === "NumericLiteral" || id.type === "StringLiteral") ? this.x.modules.get(String(id.value)) : void 0;
     if (!m) return null;
     const inside2 = (n) => n.start >= m.start && n.end <= m.end;
@@ -7486,7 +7486,7 @@ let Reader$1 = class Reader {
   }
   /** 说出这个表达式是什么 */
   hole(e, fn, h, depth = 0) {
-    e = bare$3(e);
+    e = bare$4(e);
     if (!e || depth > 7 || !this.spend()) return h;
     switch (e.type) {
       case "StringLiteral":
@@ -7526,7 +7526,7 @@ let Reader$1 = class Reader {
           break;
         }
         if (k.length > 1) for (const v of (this.x.props.get(k) ?? []).slice(0, 12)) {
-          const b = bare$3(v);
+          const b = bare$4(v);
           if (b?.type === "StringLiteral" && b.value) this.addLit(h, b.value);
           else if (b?.type === "LogicalExpression" || b?.type === "ConditionalExpression") this.hole(b, null, h, depth + 3);
         }
@@ -7537,7 +7537,7 @@ let Reader$1 = class Reader {
         break;
       case "CallExpression":
       case "OptionalCallExpression": {
-        const c = bare$3(e.callee), k = calleeName$1(e), own2 = c?.type === "MemberExpression" || c?.type === "OptionalMemberExpression" ? bare$3(c.object) : null, a0 = bare$3(e.arguments[0]);
+        const c = bare$4(e.callee), k = calleeName$1(e), own2 = c?.type === "MemberExpression" || c?.type === "OptionalMemberExpression" ? bare$4(c.object) : null, a0 = bare$4(e.arguments[0]);
         if (TIME_CALL.has(k) && (own2?.name === "Date" || own2?.type === "NewExpression" && own2.callee?.name === "Date")) {
           h.now = true;
           break;
@@ -7614,21 +7614,21 @@ let Reader$1 = class Reader {
   }
   /** 是拼出来的一串（不是单个变量） */
   built(e, deep = 0) {
-    e = bare$3(e);
+    e = bare$4(e);
     if (!e || deep > 4) return false;
     if (e.type === "TemplateLiteral") return e.expressions.length > 0;
     if (e.type === "BinaryExpression") return e.operator === "+" && !(e.left.type === "NumericLiteral" || e.right.type === "NumericLiteral");
     if (e.type !== "CallExpression") return false;
-    const k = calleeName$1(e), own2 = bare$3(bare$3(e.callee)?.object);
+    const k = calleeName$1(e), own2 = bare$4(bare$4(e.callee)?.object);
     return k === "concat" && (this.texty(own2) || this.built(own2, deep + 1)) || k === "join" && own2?.type === "ArrayExpression" && own2.elements.length > 1;
   }
   texty(e) {
-    e = bare$3(e);
+    e = bare$4(e);
     return e?.type === "StringLiteral" || e?.type === "TemplateLiteral";
   }
   /** 拆成字面量和空位；变量是由字面量拼出来的，就地展开 */
   pieces(e, fn, out, depth = 0) {
-    e = bare$3(e);
+    e = bare$4(e);
     if (!e || out.length > 24 || !this.spend()) return;
     if (e.type === "StringLiteral") {
       out.push(e.value);
@@ -7647,14 +7647,14 @@ let Reader$1 = class Reader {
       return;
     }
     if (e.type === "CallExpression") {
-      const k = calleeName$1(e), own2 = bare$3(bare$3(e.callee)?.object);
+      const k = calleeName$1(e), own2 = bare$4(bare$4(e.callee)?.object);
       if (k === "concat" && own2 && (this.texty(own2) || this.built(own2))) {
         this.pieces(own2, fn, out, depth);
         for (const a of e.arguments) this.pieces(a, fn, out, depth);
         return;
       }
       if (k === "join" && own2?.type === "ArrayExpression" && own2.elements.length > 1) {
-        const sep = e.arguments.length ? bare$3(e.arguments[0])?.type === "StringLiteral" ? bare$3(e.arguments[0]).value : null : ",";
+        const sep = e.arguments.length ? bare$4(e.arguments[0])?.type === "StringLiteral" ? bare$4(e.arguments[0]).value : null : ",";
         if (sep !== null) {
           own2.elements.forEach((x, i) => {
             if (i && sep) out.push(sep);
@@ -7686,10 +7686,10 @@ let Reader$1 = class Reader {
   }
   /** 一个实参写成拼法；是函数自己的参数时，到调用它的地方去看传的是什么 */
   shapesOf(e, fn, depth = 0) {
-    e = bare$3(e);
+    e = bare$4(e);
     if (!e || e.type === "SpreadElement") return [];
     if (e.type === "CallExpression") {
-      const k = calleeName$1(e), own2 = bare$3(bare$3(e.callee)?.object);
+      const k = calleeName$1(e), own2 = bare$4(bare$4(e.callee)?.object);
       if (own2 && THROUGH.has(k) && k !== "replace") return this.shapesOf(own2, fn, depth);
       if (k === "String" && e.arguments.length === 1) return this.shapesOf(e.arguments[0], fn, depth);
     }
@@ -7758,7 +7758,7 @@ function signShapes(ast, code2, offsets, ranges = []) {
   const list2 = [];
   for (const c of x.all) {
     if (!c.n.arguments.length || c.n.arguments.length > 6) continue;
-    const k = calleeName$1(c.n), chain = k === "update" ? bare$3(bare$3(c.n.callee)?.object) : null, hashy = HASHY.test(k) || chain?.type === "CallExpression" && /^(createHash|createHmac|create|getHasher)$/.test(calleeName$1(chain)), owner = !!c.fn && r.allNames(c.fn).some((m) => HASHY.test(m)), mine = !c.fn ? 0 : inner2.has(c.fn) ? 3 : reach.has(c.fn) ? 2 : 0;
+    const k = calleeName$1(c.n), chain = k === "update" ? bare$4(bare$4(c.n.callee)?.object) : null, hashy = HASHY.test(k) || chain?.type === "CallExpression" && /^(createHash|createHmac|create|getHasher)$/.test(calleeName$1(chain)), owner = !!c.fn && r.allNames(c.fn).some((m) => HASHY.test(m)), mine = !c.fn ? 0 : inner2.has(c.fn) ? 3 : reach.has(c.fn) ? 2 : 0;
     if (!hashy && (DULL.has(k) || !(owner || mine))) continue;
     if (hashy && /^(sign(in|up|out|al)|assign|design|resign|hash(change|history|router|map|table))/i.test(k)) continue;
     const score = (hashy ? 4 : 0) + (owner ? 3 : 0) + mine + (near2(c.n) ? 1 : 0);
@@ -7768,10 +7768,10 @@ function signShapes(ast, code2, offsets, ranges = []) {
   for (const { c, score } of list2.slice(0, 160)) {
     const args = c.n.arguments;
     for (const a of args) {
-      const b = bare$3(a);
+      const b = bare$4(a);
       if (b?.type === "StringLiteral" && !/^\d+$/.test(b.value) && b.value.length >= 3 && b.value.length <= 128 && !PROSE$1.test(b.value) && !x.modules.has(b.value) && hot.size < 40) hot.add(b.value);
     }
-    const maker = calleeName$1(c.n) === "update" ? bare$3(bare$3(c.n.callee)?.object) : null, macKey = maker?.type === "CallExpression" && /hmac/i.test(calleeName$1(maker)) ? maker.arguments[1] : null;
+    const maker = calleeName$1(c.n) === "update" ? bare$4(bare$4(c.n.callee)?.object) : null, macKey = maker?.type === "CallExpression" && /hmac/i.test(calleeName$1(maker)) ? maker.arguments[1] : null;
     for (const [m, k] of args.length === 1 || maker ? [[0, -1]] : [[0, 1], [1, 0]]) {
       for (const s of r.shapesOf(args[m], c.fn)) {
         const key2 = macKey ? r.hole(macKey, c.fn, {}) : k < 0 || args[k].type === "SpreadElement" ? null : r.hole(args[k], c.fn, {}), useful = key2 && ((key2.lits?.length ?? 0) > 0 || (key2.names?.length ?? 0) > 0);
@@ -7953,10 +7953,10 @@ function variantsFromFindings(findings) {
       changes.push(f.part + "里的 " + hex8(m.expected) + " 改成了 " + (m.text ? m.text + "（按 32 位算是 " + hex8(m.found) + "）" : hex8(m.found)));
     }
     for (const f of list2) if (f.order) {
-      initOf(algo).forEach((v, i) => {
+      (f.std ?? initOf(algo)).forEach((v, i) => {
         if (v >>> 0 !== f.order[i]) swaps.push({ from: v >>> 0, to: f.order[i] });
       });
-      changes.push(f.part + "的先后和标准不同，依次是 " + f.order.map(hex8).join("、"));
+      changes.push(f.part + "的先后和标准不同，" + orderText(f));
     }
     const shifts = list2.find((f) => f.shifts)?.shifts;
     if (shifts) changes.push("左移的位数是 " + shifts.join("、") + "（标准是 " + MD5_SHIFTS.join("、") + "）");
@@ -12007,7 +12007,7 @@ function openPlanWorker(state) {
   function open2() {
     const w = new Worker(new URL(
       /* @vite-ignore */
-      "/assets/decoder-analysis.worker-CDRUTjd6.js",
+      "/assets/decoder-analysis.worker-CfsEzOps.js",
       import.meta.url
     ), { type: "module", name: "ob-plan" });
     w.onmessage = (ev) => {
@@ -19855,13 +19855,13 @@ function plainSummary(parts) {
 }
 const MADE = /^(?:[A-Za-z]\w*)?_0x[0-9a-f]{3,}$/i;
 const EQUAL = /* @__PURE__ */ new Set(["===", "==", "!==", "!="]);
-const bare$2 = (n) => {
+const bare$3 = (n) => {
   let x = n;
   while ($isParenthesizedExpression(x)) x = x.expression;
   return x;
 };
 function known$1(n0) {
-  const n = bare$2(n0);
+  const n = bare$3(n0);
   if ($isBooleanLiteral(n)) return n.value;
   if ($isNumericLiteral(n)) return n.value !== 0;
   if ($isArrayExpression(n) && !n.elements.length) return true;
@@ -19870,20 +19870,20 @@ function known$1(n0) {
     return v === null ? null : !v;
   }
   if (!$isBinaryExpression(n) || !EQUAL.has(n.operator)) return null;
-  const a = bare$2(n.left), b = bare$2(n.right);
+  const a = bare$3(n.left), b = bare$3(n.right);
   return $isStringLiteral(a) && $isStringLiteral(b) ? a.value === b.value === n.operator.startsWith("=") : null;
 }
 function fixed$1(n0, depth = 0) {
-  const n = bare$2(n0);
+  const n = bare$3(n0);
   if (depth > 12) return false;
   if ($isStringLiteral(n) || $isNumericLiteral(n)) return true;
   if ($isUnaryExpression(n)) return fixed$1(n.argument, depth + 1);
   if ($isBinaryExpression(n)) return fixed$1(n.left, depth + 1) && fixed$1(n.right, depth + 1);
-  if ($isMemberExpression(n)) return $isIdentifier(bare$2(n.object)) && (!n.computed || fixed$1(n.property, depth + 1));
+  if ($isMemberExpression(n)) return $isIdentifier(bare$3(n.object)) && (!n.computed || fixed$1(n.property, depth + 1));
   return $isCallExpression(n) && n.arguments.length > 0 && n.arguments.every((a) => fixed$1(a, depth + 1)) && ($isIdentifier(n.callee) || $isMemberExpression(n.callee) && fixed$1(n.callee, depth + 1));
 }
 function compares(n0) {
-  const n = bare$2(n0);
+  const n = bare$3(n0);
   if ($isUnaryExpression(n, { operator: "!" })) return compares(n.argument);
   return ($isBinaryExpression(n) && EQUAL.has(n.operator) || $isCallExpression(n) && n.arguments.length >= 2) && fixed$1(n);
 }
@@ -19959,7 +19959,7 @@ function find$1(ast) {
 const TABLE_MIN = 3;
 const BARE_TABLE_MIN = 10;
 const TABLE_SHARE = 0.8;
-const bare$1 = (n) => {
+const bare$2 = (n) => {
   let x = n;
   while ($isParenthesizedExpression(x)) x = x.expression;
   return x;
@@ -19970,18 +19970,18 @@ const paramNames$1 = (f) => new Set(f.params.flatMap((p) => {
 }));
 function onlyReturn(f) {
   if (f.async || f.generator) return null;
-  if (!$isBlockStatement(f.body)) return bare$1(f.body);
+  if (!$isBlockStatement(f.body)) return bare$2(f.body);
   const s = f.body.body;
-  return s.length === 1 && $isReturnStatement(s[0]) && s[0].argument ? bare$1(s[0].argument) : null;
+  return s.length === 1 && $isReturnStatement(s[0]) && s[0].argument ? bare$2(s[0].argument) : null;
 }
-const isNumber = (n) => $isNumericLiteral(n) || $isUnaryExpression(n) && /^[-+]$/.test(n.operator) && isNumber(bare$1(n.argument));
+const isNumber = (n) => $isNumericLiteral(n) || $isUnaryExpression(n) && /^[-+]$/.test(n.operator) && isNumber(bare$2(n.argument));
 const isParam = (n, own2) => $isIdentifier(n) && own2.has(n.name);
 function passes$1(f) {
   const e = f.params.length ? onlyReturn(f) : null;
   if (!e) return false;
   const own2 = paramNames$1(f);
-  if ($isCallExpression(e)) return isParam(bare$1(e.callee), own2) && e.arguments.every((a) => isParam($isSpreadElement(a) ? bare$1(a.argument) : bare$1(a), own2));
-  return ($isBinaryExpression(e) || $isLogicalExpression(e)) && isParam(bare$1(e.left), own2) && isParam(bare$1(e.right), own2);
+  if ($isCallExpression(e)) return isParam(bare$2(e.callee), own2) && e.arguments.every((a) => isParam($isSpreadElement(a) ? bare$2(a.argument) : bare$2(a), own2));
+  return ($isBinaryExpression(e) || $isLogicalExpression(e)) && isParam(bare$2(e.left), own2) && isParam(bare$2(e.right), own2);
 }
 const stringTable = (n) => $isArrayExpression(n) && n.elements.length >= TABLE_MIN && n.elements.filter((x) => $isStringLiteral(x)).length >= n.elements.length * TABLE_SHARE;
 const kindsBy = /* @__PURE__ */ new WeakMap();
@@ -20016,18 +20016,18 @@ function find(ast) {
       cur = f;
     } else if ($isVariableDeclarator(n)) {
       if (!$isIdentifier(n.id) || !n.init) return;
-      const v = bare$1(n.init);
+      const v = bare$2(n.init);
       vars.set(n.id.name, v);
       if ($isFunction(v)) names2.set(v, n.id.name);
       else if ($isIdentifier(v)) alias.push({ name: n.id.name, of: v.name });
     } else if ($isAssignmentExpression(n)) {
-      const l = bare$1(n.left), r = bare$1(n.right);
+      const l = bare$2(n.left), r = bare$2(n.right);
       if (!$isIdentifier(l) || !cur) return;
-      if (cur.own.has(l.name) && (n.operator === "-=" && isNumber(r) || n.operator === "=" && $isBinaryExpression(r) && /^[-+]$/.test(r.operator) && $isIdentifier(bare$1(r.left)) && bare$1(r.left).name === l.name && isNumber(bare$1(r.right)))) cur.shifted.add(l.name);
+      if (cur.own.has(l.name) && (n.operator === "-=" && isNumber(r) || n.operator === "=" && $isBinaryExpression(r) && /^[-+]$/.test(r.operator) && $isIdentifier(bare$2(r.left)) && bare$2(r.left).name === l.name && isNumber(bare$2(r.right)))) cur.shifted.add(l.name);
       else if (n.operator === "=" && $isFunction(r) && l.name === cur.name) byNode.set(r, { replaces: cur });
     } else if ($isMemberExpression(n)) {
-      const o = bare$1(n.object), at = bare$1(n.property);
-      const less = $isBinaryExpression(at) && /^[-+]$/.test(at.operator) && isNumber(bare$1(at.right)), p = $isAssignmentExpression(at) || less ? bare$1(at.left) : at;
+      const o = bare$2(n.object), at = bare$2(n.property);
+      const less = $isBinaryExpression(at) && /^[-+]$/.test(at.operator) && isNumber(bare$2(at.right)), p = $isAssignmentExpression(at) || less ? bare$2(at.left) : at;
       if (cur && n.computed && $isIdentifier(o) && $isIdentifier(p) && cur.own.has(p.name)) cur.reads.push({ table: o.name, by: p.name, less });
     } else if (cur && stringTable(n)) cur.tables = Math.max(cur.tables, n.elements.length);
   });
@@ -20063,8 +20063,8 @@ function find(ast) {
     for (const f of fns) {
       const e = out.has(f.node) ? null : onlyReturn(f.node);
       if (!e || !$isCallExpression(e) || !e.arguments.length || !$isIdentifier(e.callee) || !decoders.has(e.callee.name)) continue;
-      const off = (n) => $isBinaryExpression(n) && /^[-+]$/.test(n.operator) && isParam(bare$1(n.left), f.own) && isNumber(bare$1(n.right));
-      const args = e.arguments.map((a) => bare$1(a));
+      const off = (n) => $isBinaryExpression(n) && /^[-+]$/.test(n.operator) && isParam(bare$2(n.left), f.own) && isNumber(bare$2(n.right));
+      const args = e.arguments.map((a) => bare$2(a));
       if (!args.some(off) || !args.every((a) => off(a) || isParam(a, f.own) || isNumber(a))) continue;
       out.set(f.node, "table");
       if (f.name) decoders.add(f.name);
@@ -29965,7 +29965,7 @@ function startLocalJob(lane, p) {
     try {
       const w = new Worker(new URL(
         /* @vite-ignore */
-        "/assets/decoder-analysis.worker-CDRUTjd6.js",
+        "/assets/decoder-analysis.worker-CfsEzOps.js",
         import.meta.url
       ), { type: "module", name: "ob-local-" + lane.owner });
       w.onmessage = (ev) => {
@@ -33664,7 +33664,7 @@ function pumpViewJobs() {
       try {
         const w = new Worker(new URL(
           /* @vite-ignore */
-          "/assets/decoder-analysis.worker-CDRUTjd6.js",
+          "/assets/decoder-analysis.worker-CfsEzOps.js",
           import.meta.url
         ), { type: "module", name: "ob-view" });
         const made2 = { w, job: null, id: 0, idleTimer: null, jobTimer: null, slot: null };
@@ -38173,7 +38173,7 @@ class DecoderAnalysisClient {
     try {
       const w = this.hooks.createWorker ? this.hooks.createWorker() : new Worker(new URL(
         /* @vite-ignore */
-        "/assets/decoder-analysis.worker-CDRUTjd6.js",
+        "/assets/decoder-analysis.worker-CfsEzOps.js",
         import.meta.url
       ), { type: "module", name: "ob-analysis" });
       w.onmessage = (ev) => {
@@ -39332,7 +39332,7 @@ function shapeOf(m) {
   if (s === void 0) shapeKept.set(m, s = (m.event !== void 0 ? m.event + " " : "") + messageShape(partsOf(m)));
   return s;
 }
-const bare = (url) => url.split(/[?#]/)[0];
+const bare$1 = (url) => url.split(/[?#]/)[0];
 const requestKept = /* @__PURE__ */ new WeakMap();
 function messageRequest(m) {
   let r = requestKept.get(m);
@@ -39341,7 +39341,7 @@ function messageRequest(m) {
   r = {
     requestId: m.conn + "#" + m.no,
     method: m.dir === "sent" ? "SEND" : "RECV",
-    url: bare(c?.url ?? ""),
+    url: bare$1(c?.url ?? ""),
     type: "Message",
     time: m.time,
     frames: c?.frames ?? [],
@@ -39364,7 +39364,7 @@ function peersOf(r) {
   const kept2 = peersKept.get(r);
   if (kept2 && kept2.at === version) return kept2.list;
   const shape2 = shapeOf(m), same2 = [];
-  for (const c of requests) if (bare(c.url) === r.url && samePlace$1(c, r)) {
+  for (const c of requests) if (bare$1(c.url) === r.url && samePlace$1(c, r)) {
     for (const x of sockets.list(c.requestId)) if (x.dir === m.dir && !x.truncated && shapeOf(x) === shape2) same2.push(x);
   }
   same2.sort((a, b) => a.time - b.time);
@@ -41180,8 +41180,12 @@ async function seedFromNative(row) {
   }
 }
 const keptTold = /* @__PURE__ */ new Set();
+let keptAt = "";
 function tellKept() {
   if (!callRec.active || !callRec.want) return;
+  const at = requests.length + ":" + (requests[requests.length - 1]?.requestId ?? "") + ":" + (cryptoCalls[cryptoCalls.length - 1]?.seq ?? "") + ":" + cryptoCalls.length;
+  if (at === keptAt) return;
+  keptAt = at;
   const sent = requests.slice(-40).filter((r) => r.time >= callRec.startedAt && (samePath(r.url, callRec.want) || samePlace(r.url, callRec.want)));
   const rows = sent.length ? cryptoCalls.slice(-300).filter((c) => c.ret && c.time >= callRec.startedAt && !keptTold.has(c.point) && /^(?:shape|traced)$/.test(recPoints[c.point]?.kind ?? "")) : [];
   if (!rows.length) return;
@@ -41261,6 +41265,7 @@ function expandOnPath() {
     })();
   }
 }
+const copyOf = (sc) => (!sc.url || sc.byHash ? discoveredScripts.get(unlistedIdOf.get(sc) ?? "") : void 0) ?? runtimeOf(sc);
 function entriesIn(sc, d, got) {
   const out = [];
   const named = got.entries.filter((e) => e.kind === "named");
@@ -41291,27 +41296,48 @@ function looseScripts() {
   const some = (page, entries) => all2.filter((x) => !!x.url === page && !!scanWants(x).entries === entries).slice(0, EVAL_PLAN_MAX);
   return [...some(false, true), ...some(true, true), ...some(false, false), ...some(true, false)];
 }
-const JOIN_WAIT_MS = 150, JOIN_SCRIPTS = 80, JOIN_ENTRIES = 30, JOIN_SHAPES = 12, JOIN_VERSIONS = 3, JOIN_POINTS = 200;
+const JOIN_WAIT_MS = 150, JOIN_ENTRIES = 30, JOIN_SHAPES = 12;
+const JOIN_VERSIONS = 3, JOIN_POINTS = 200;
+const JOIN_BURST = 60, JOIN_EVERY_MS = 1e3;
 let joinSeen = /* @__PURE__ */ new WeakSet();
 const joinTexts = /* @__PURE__ */ new Map();
+const joinEmpty = /* @__PURE__ */ new Set();
 let joinAdded = [];
 const joinNear = /* @__PURE__ */ new Set();
-let joinTimer = 0, joining = false, joinCount = 0, joinLogs = 0, joinSealed = false;
+let joinTimer = 0, joinLater = 0, joining = false, joinRoom = JOIN_BURST, joinRoomAt = 0, joinLogs = 0, joinBusySaid = false, joinSealed = false;
 const pathOf = (url) => url.split(/[?#]/)[0];
 const ownHost = (sc) => /^https?:/.test(sc.url) && hostOf$1(sc.url) === hostOf$1(pageHref());
 const looseKey = (sc) => sc.source.length + "\n" + sc.source.slice(0, 200);
 const fnText = (x) => x.sc && x.body ? x.sc.source.slice(...x.body) : "";
+const WORDS = new Set("async await break case catch class const continue default delete do else extends false finally for function if in instanceof let new null of return super switch this throw true try typeof var void while with yield".split(" "));
+const bare = (code2) => code2.slice(0, 4e3).replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`/g, (x) => x[0] === "/" ? "" : '"').replace(/\/\/[^\n]*/g, "").replace(/(?<![\w$])\d[\w.]*/g, "0").replace(/[A-Za-z_$][\w$]*/g, (x) => WORDS.has(x) ? x : "x").replace(/\s+/g, "");
+function takeRoom() {
+  const now = Date.now();
+  joinRoom = Math.min(JOIN_BURST, joinRoom + Math.max(0, now - joinRoomAt) / JOIN_EVERY_MS);
+  joinRoomAt = now;
+  if (joinRoom < 1) return false;
+  joinRoom--;
+  return true;
+}
+function lastUse(points) {
+  for (let i = cryptoCalls.length - 1; i >= 0; i--) if (points.includes(cryptoCalls[i].point)) return cryptoCalls[i].time;
+  return 0;
+}
 function joinBegin(seen2, sent, near2, sealed) {
   joinSeen = seen2;
   joinTexts.clear();
   joinAdded = [];
+  joinEmpty.clear();
   joinNear.clear();
   for (const sc of near2) if (sc.url) joinNear.add(pathOf(sc.url));
   for (const x of sent) if (x.sc && !x.sc.url) {
     const k = looseKey(x.sc);
     joinTexts.set(k, [...joinTexts.get(k) ?? [], fnText(x)]);
   }
-  joinCount = joinLogs = 0;
+  joinRoom = JOIN_BURST;
+  joinRoomAt = Date.now();
+  joinLogs = 0;
+  joinBusySaid = false;
   joinSealed = sealed;
   joinSoon();
 }
@@ -41324,16 +41350,19 @@ function joinSoon() {
 }
 onFreshScript(joinSoon);
 function freshScripts() {
-  const loose = unlistedScripts(true).filter((x) => !joinSeen.has(x)), listed2 = scripts.filter((x) => !joinSeen.has(x)).reverse(), out = [];
-  for (const sc of [...loose, ...listed2]) {
-    if (!runtimeOf(sc)) continue;
+  const order = new Map([...discoveredScripts.keys()].map((id, i) => [id, i])), out = [];
+  for (const sc of [...unlistedScripts(true), ...scripts]) {
+    if (joinSeen.has(sc)) continue;
+    const d = copyOf(sc);
+    if (!d) continue;
     joinSeen.add(sc);
-    if (!scanWants(sc)) continue;
-    const had = sc.url ? void 0 : joinTexts.get(looseKey(sc));
+    const wants = scanWants(sc), known2 = wants && scanBy.get(wants.key), key2 = looseKey(sc);
+    if (!wants || known2 && !known2.entries.length && !known2.shapes.length || !sc.url && joinEmpty.has(key2)) continue;
+    const had = sc.url ? void 0 : joinTexts.get(key2);
     if (had?.length && had.every((x) => x && sc.source.includes(x))) continue;
-    out.push(sc);
+    out.push({ sc, n: order.get(d.scriptId) ?? 0 });
   }
-  return out;
+  return out.sort((x, y) => y.n - x.n).map((x) => x.sc);
 }
 async function joinFresh() {
   if (joining || !callRec.active || callRec.starting || callRec.doc !== session.docStartedAt) return;
@@ -41341,20 +41370,46 @@ async function joinFresh() {
   const began = callRec.startedAt, on = () => callRec.active && callRec.startedAt === began && callRec.doc === session.docStartedAt;
   try {
     for (let list2 = freshScripts(); list2.length && on(); list2 = freshScripts()) {
-      for (const sc of list2) {
-        if (joinCount >= JOIN_SCRIPTS || !on()) return;
-        joinCount++;
-        for (const m of scriptMarks(sc)) plannedScripts.add(m);
-        const got = await scanForRecord(sc, "rec"), d = runtimeOf(sc);
-        if (!got || !d || !on()) continue;
-        const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known2 = /* @__PURE__ */ new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
-        const shapes = shapesIn(sc, d, got, known2).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all2 = [...entries, ...shapes];
-        if (all2.length) await joinPoints(sc, all2, entries.length, on);
+      const [sc, ...later] = list2;
+      for (const x of later) joinSeen.delete(x);
+      if (!scanBy.has(scanWants(sc).key) && !takeRoom()) {
+        joinSeen.delete(sc);
+        if (!joinBusySaid) {
+          joinBusySaid = true;
+          rtLog("info", "记录加密调用：网页一直在生成新的脚本，来不及一份份看，隔一秒看最新的一份");
+        }
+        clearTimeout(joinLater);
+        joinLater = window.setTimeout(joinSoon, JOIN_EVERY_MS);
+        return;
       }
+      for (const m of scriptMarks(sc)) plannedScripts.add(m);
+      const got = await scanForRecord(sc, "rec"), d = copyOf(sc);
+      if (!got || !on()) continue;
+      if (!got.entries.length && !got.shapes.length) {
+        if (!sc.url) joinEmpty.add(looseKey(sc));
+        continue;
+      }
+      if (!d) continue;
+      const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known2 = /* @__PURE__ */ new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
+      const shapes = shapesIn(sc, d, got, known2).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all2 = [...entries, ...shapes];
+      if (all2.length) await joinPoints(sc, all2, entries.length, on);
     }
   } finally {
     joining = false;
   }
+}
+function joinOld(now) {
+  const same2 = joinAdded.filter((v) => v.code === now.code && Math.abs(v.size - now.size) <= now.size * 0.15), old = same2.filter((v, i) => i < same2.length - JOIN_VERSIONS && lastUse(v.points) < same2[i + 1].at);
+  let total = joinAdded.reduce((n, v) => n + (old.includes(v) ? 0 : v.points.length), 0);
+  if (total > JOIN_POINTS) {
+    const rest = joinAdded.filter((v) => v !== now && !old.includes(v)).map((v) => ({ v, kept: Number(v.points.some((i) => keptTold.has(i))), use: Math.max(v.at, lastUse(v.points)) })).sort((x, y) => x.kept - y.kept || x.use - y.use);
+    for (const { v } of rest) {
+      if (total <= JOIN_POINTS) break;
+      old.push(v);
+      total -= v.points.length;
+    }
+  }
+  return old;
 }
 async function joinPoints(sc, all2, entries, on) {
   const far = !!sc.url && !sc.byHash && joinNear.size > 0 && !joinNear.has(pathOf(sc.url)) && !isInlineScript(sc) && !ownHost(sc);
@@ -41379,18 +41434,11 @@ async function joinPoints(sc, all2, entries, on) {
   if (!points.length) return;
   if (entries) callRec.scripts++;
   if (!sc.url) joinTexts.set(looseKey(sc), all2.map(fnText));
-  const now = { where: sc.url && !sc.byHash ? pathOf(sc.url) : sc.url ? "(插进网页的)" : "(eval)", size: sc.source.length, kinds: all2.map((x) => x.point.kind).join(" "), points };
+  const now = { code: all2.map((x) => x.point.kind + bare(fnText(x))).join("\n"), size: sc.source.length, points, at: Date.now(), ...sc.url ? {} : { loose: looseKey(sc) } };
   joinAdded.push(now);
-  const same2 = joinAdded.filter((v) => v.where === now.where && v.kinds === now.kinds && Math.abs(v.size - now.size) <= now.size * 0.15), old = same2.slice(0, Math.max(0, same2.length - JOIN_VERSIONS));
-  let total = joinAdded.filter((v) => !old.includes(v)).reduce((n, v) => n + v.points.length, 0);
-  for (const v of joinAdded) {
-    if (total <= JOIN_POINTS) break;
-    if (v !== now && !old.includes(v)) {
-      old.push(v);
-      total -= v.points.length;
-    }
-  }
+  const old = joinOld(now);
   joinAdded = joinAdded.filter((v) => !old.includes(v));
+  for (const v of old) if (v.loose) joinTexts.delete(v.loose);
   const gone = old.flatMap((v) => v.points);
   if (gone.length) {
     for (const i of gone) {
@@ -41509,7 +41557,7 @@ async function startCallRecording(follow = false) {
       if (!localLanes.scan.running && !localLanes.scan.queue.length) stopLocalWorker(localLanes.scan);
     }
     for (const sc of list2) {
-      const d = runtimeOf(sc), got = scans.get(sc);
+      const d = copyOf(sc), got = scans.get(sc);
       if (!d || !got) continue;
       if (!got.entries.length) continue;
       withEntries++;
@@ -41528,7 +41576,7 @@ async function startCallRecording(follow = false) {
     const shapes = [];
     const knownKeys = new Set(points.map((x) => x.key));
     for (const sc of list2) {
-      const d = runtimeOf(sc), got = scans.get(sc);
+      const d = copyOf(sc), got = scans.get(sc);
       if (d && got) shapes.push(...shapesIn(sc, d, got, knownKeys));
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -41610,6 +41658,7 @@ async function startCallRecording(follow = false) {
     callRec.active = true;
     joinBegin(seen2, sent, near2, sealed);
     keptTold.clear();
+    keptAt = "";
     callRec.want = selReq?.url ?? "";
     callRec.doc = doc;
     callRec.page = page;
@@ -50378,7 +50427,7 @@ async function fieldVerdictLines(r, f, prepared2, origin, recorded, alive, progr
     if (cryptoVectorsFor(sc).some((cv) => cv.algo === x.algo && cv.result !== "failed")) continue;
     const like = scriptLabel(sc) + " 里像 " + x.algo + " 的";
     if (x.modified.length) odd.add(like + x.part + "有 " + x.modified.length + " 个与标准不同：" + x.modified.slice(0, 3).map((m) => h8(m.expected) + " 写成了 " + h8(m.found)).join("、"));
-    if (x.order) odd.add(like + x.part + "先后与标准不同：依次是 " + x.order.map(h8).join("、"));
+    if (x.order) odd.add(like + x.part + "先后与标准不同：" + orderText(x) + (x.loose ? "，可能只是倒着写、倒着存" : ""));
     if (x.shifts) odd.add(like + "左移位数与标准不同：" + x.shifts.join("、"));
   }
   for (const text2 of odd) out.push(provLine("warn", text2 + "（没能在页面里用固定输入核对：改的是不是只有这几处不确定）"));
@@ -50481,7 +50530,7 @@ async function hashPlaceLines(r, f, found, prepared2, alive) {
     const byFn = /* @__PURE__ */ new Map();
     for (const x of fds) {
       const had = byFn.get(x.fn.start);
-      if (!had || had.status !== "modified" && x.status === "modified") byFn.set(x.fn.start, x);
+      if (!had || !isAltered(had) && isAltered(x)) byFn.set(x.fn.start, x);
     }
     for (const fd of byFn.values()) {
       const sites = await localTry({ job: "hash-calls", code: sc.source, offset: fd.fn.body ?? fd.fn.start + 1 }, "field", "哈希计算位置：分析 " + shortUrl(sc.url) + " 出错");
@@ -50507,8 +50556,8 @@ async function hashPlaceLines(r, f, found, prepared2, alive) {
       ...stackFrames(rec.frames, 5).map(({ fr, i, no }) => callFrameRow(fr, i === 0 ? "这里算的摘要" : "再往上 #" + no, i === 0))
     ];
   };
-  if (!located.length) return rec ? [provHead("info", "哈希计算位置", ""), ...recLines()] : hits2.some((h) => h.fd.status === "modified") ? [provHead("warn", "真正哈希位置未定位", "")] : [];
-  located.sort((a, b) => Number(b.fd.status === "modified") - Number(a.fd.status === "modified"));
+  if (!located.length) return rec ? [provHead("info", "哈希计算位置", ""), ...recLines()] : hits2.some((h) => isAltered(h.fd)) ? [provHead("warn", "真正哈希位置未定位", "")] : [];
+  located.sort((a, b) => Number(isAltered(b.fd)) - Number(isAltered(a.fd)));
   const out = [provHead("info", "哈希计算位置", "")];
   const row = (tagText, sc, at, line, where2, code2) => {
     const el2 = document.createElement("div");
@@ -50532,7 +50581,7 @@ async function hashPlaceLines(r, f, found, prepared2, alive) {
     return el2;
   };
   for (const h of located.slice(0, 2)) {
-    const algo = h.fd.status === "modified" ? "改过常量的 " + h.fd.algo : h.fd.algo;
+    const algo = isAltered(h.fd) ? "改过常量的 " + h.fd.algo : h.fd.algo;
     for (const s of h.sites) {
       const user = s.target ? found.find((x) => {
         const p = prepared2.find((q2) => q2.sc === x.sc);
@@ -50544,7 +50593,7 @@ async function hashPlaceLines(r, f, found, prepared2, alive) {
     }
     const fn = h.fd.fn, fv = placeInView(h.sc, fn.start);
     const head2 = h.sc.source.slice(fn.start, Math.min(fn.end, fn.start + 120)).replace(/\s+/g, " ");
-    out.push(row(h.fd.status === "modified" ? "改过的常量在这个函数里（" + h.fd.modified.length + " 个和标准不同）" : "含 " + h.fd.algo + " 常量的函数", h.sc, fn.start, h.sc.source.slice(0, fn.start).split("\n").length, fn.name && fv?.name || fn.name || "(匿名函数)", head2 + (fn.end - fn.start > 120 ? "…" : "")));
+    out.push(row(isAltered(h.fd) ? "改过的常量在这个函数里（" + (h.fd.modified.length ? h.fd.modified.length + " 个和标准不同" : h.fd.order ? "先后和标准不同" : "左移的位数和标准不同") + "）" : "含 " + h.fd.algo + " 常量的函数", h.sc, fn.start, h.sc.source.slice(0, fn.start).split("\n").length, fn.name && fv?.name || fn.name || "(匿名函数)", head2 + (fn.end - fn.start > 120 ? "…" : "")));
   }
   out.push(...recLines());
   return out;

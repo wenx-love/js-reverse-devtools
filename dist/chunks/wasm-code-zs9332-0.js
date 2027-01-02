@@ -273,6 +273,154 @@ function wasmBreakpoints(m, keep) {
   return out;
 }
 const WASM_RUNTIME = /^(?:_?_?wbindgen|__wbg_|__externref|stack(?:Save|Restore|Alloc)$|_?initialize$|__wasm_call_ctors$|_?malloc$|_?free$|_?realloc$|_?calloc$|_?emscripten_|__errno_location$|_?fflush$|setThrew$|dynCall_|__getTypeName$|__embind_|_start$|__cxa_|__funcs_on_exit$|__stdio_exit$|__set_stack_limits$|run$|resume$|getsp$)/;
+const CTX_STEP = 2 ** 32;
+const TAG = /^w(\d+)!/;
+const tagOf = (n) => n ? "w" + n + "!" : "";
+const targetNo = (id) => {
+  if (typeof id === "number") return id >= CTX_STEP ? Math.floor(id / CTX_STEP) : 0;
+  const m = typeof id === "string" ? TAG.exec(id) : null;
+  return m ? Number(m[1]) : 0;
+};
+const isObj = (x) => !!x && typeof x === "object";
+class Tagger {
+  constructor(n) {
+    this.n = n;
+    this.tag = tagOf(n);
+  }
+  tag;
+  id(o, key) {
+    const v = o[key];
+    if (typeof v === "string" && v && !TAG.test(v)) o[key] = this.tag + v;
+  }
+  ctx(o, key) {
+    const v = o[key];
+    if (typeof v === "number" && v < CTX_STEP) o[key] = v + this.n * CTX_STEP;
+  }
+  loc = (l) => {
+    if (isObj(l)) this.id(l, "scriptId");
+  };
+  /** RemoteObject。value 是页面里的数据，不看；只有 [[FunctionLocation]] 那种的 value 是脚本位置 */
+  remote = (o) => {
+    if (!isObj(o)) return;
+    this.id(o, "objectId");
+    if (isObj(o.deepSerializedValue)) this.id(o.deepSerializedValue, "objectId");
+    if (o.subtype === "internal#location") this.loc(o.value);
+  };
+  stack = (s) => {
+    for (let at = s, depth = 0; isObj(at) && depth < 64; at = at.parent, depth++) {
+      if (Array.isArray(at.callFrames)) at.callFrames.forEach(this.loc);
+      if (isObj(at.parentId)) this.id(at.parentId, "id");
+    }
+  };
+  error = (e) => {
+    if (isObj(e)) {
+      this.id(e, "scriptId");
+      this.remote(e.exception);
+      this.stack(e.stackTrace);
+      this.ctx(e, "executionContextId");
+    }
+  };
+  prop = (p) => {
+    if (isObj(p)) for (const k of ["value", "get", "set", "symbol"]) this.remote(p[k]);
+  };
+  frame = (f) => {
+    if (!isObj(f)) return;
+    this.id(f, "callFrameId");
+    this.loc(f.location);
+    this.loc(f.functionLocation);
+    this.remote(f.this);
+    this.remote(f.returnValue);
+    if (Array.isArray(f.scopeChain)) {
+      for (const s of f.scopeChain) if (isObj(s)) {
+        this.remote(s.object);
+        this.loc(s.startLocation);
+        this.loc(s.endLocation);
+      }
+    }
+  };
+  result(method, r) {
+    if (!isObj(r) || !/^(?:Debugger|Runtime|DOMDebugger)\./.test(method)) return r;
+    for (const k of ["breakpointId", "scriptId", "streamId"]) this.id(r, k);
+    if (Array.isArray(r.callFrames)) r.callFrames.forEach(this.frame);
+    if (Array.isArray(r.listeners)) {
+      for (const l of r.listeners) if (isObj(l)) {
+        this.id(l, "scriptId");
+        this.remote(l.handler);
+        this.remote(l.originalHandler);
+      }
+    }
+    this.stack(r.asyncStackTrace);
+    if (isObj(r.asyncStackTraceId)) this.id(r.asyncStackTraceId, "id");
+    this.loc(r.actualLocation);
+    if (Array.isArray(r.locations)) r.locations.forEach(this.loc);
+    this.error(r.exceptionDetails);
+    if (method === "Runtime.getProperties") for (const k of ["result", "internalProperties", "privateProperties"]) {
+      if (Array.isArray(r[k])) r[k].forEach(this.prop);
+    }
+    else this.remote(r.result);
+    this.remote(r.objects);
+    this.stack(r.stackTrace);
+    return r;
+  }
+  event(method, p) {
+    if (!isObj(p)) return p;
+    if (method === "Debugger.scriptParsed" || method === "Debugger.scriptFailedToParse") {
+      this.id(p, "scriptId");
+      this.ctx(p, "executionContextId");
+      this.stack(p.stackTrace);
+    } else if (method === "Debugger.paused") {
+      if (Array.isArray(p.callFrames)) p.callFrames.forEach(this.frame);
+      if (Array.isArray(p.hitBreakpoints)) p.hitBreakpoints = p.hitBreakpoints.map((x) => TAG.test(String(x)) ? x : this.tag + String(x));
+      this.remote(p.data);
+      this.loc(p.data);
+      this.stack(p.asyncStackTrace);
+      if (isObj(p.asyncStackTraceId)) this.id(p.asyncStackTraceId, "id");
+      if (isObj(p.asyncCallStackTraceId)) this.id(p.asyncCallStackTraceId, "id");
+    } else if (method === "Debugger.breakpointResolved") {
+      this.id(p, "breakpointId");
+      this.loc(p.location);
+    } else if (method === "Runtime.exceptionThrown") this.error(p.exceptionDetails);
+    else if (method === "Runtime.consoleAPICalled") {
+      if (Array.isArray(p.args)) p.args.forEach(this.remote);
+      this.stack(p.stackTrace);
+      this.ctx(p, "executionContextId");
+    } else if (method === "Runtime.inspectRequested") {
+      this.remote(p.object);
+      this.ctx(p, "executionContextId");
+    } else if (method === "Runtime.bindingCalled") this.ctx(p, "executionContextId");
+    else if (method === "Runtime.executionContextCreated") {
+      if (isObj(p.context)) this.ctx(p.context, "id");
+    } else if (method === "Runtime.executionContextDestroyed") this.ctx(p, "executionContextId");
+    else if (method.startsWith("Network.")) {
+      if (isObj(p.initiator)) {
+        this.stack(p.initiator.stack);
+        this.id(p.initiator, "scriptId");
+      }
+    }
+    return p;
+  }
+}
+function untag(params) {
+  let n;
+  const see = (id) => {
+    const at = targetNo(id);
+    if (n !== void 0 && n !== at) throw new Error("编号属于不同的 Worker / iframe");
+    n = at;
+    return typeof id === "number" ? id - at * CTX_STEP : id.replace(TAG, "");
+  };
+  const out = { ...params };
+  for (const k of ["scriptId", "callFrameId", "objectId", "breakpointId", "promiseObjectId", "prototypeObjectId", "functionObjectId", "streamId"]) if (typeof out[k] === "string" && out[k]) out[k] = see(out[k]);
+  for (const k of ["contextId", "executionContextId"]) if (typeof out[k] === "number") out[k] = see(out[k]);
+  for (const k of ["location", "start", "end", "targetLocation"]) if (isObj(out[k]) && typeof out[k].scriptId === "string") out[k] = { ...out[k], scriptId: see(out[k].scriptId) };
+  if (isObj(out.stackTraceId) && typeof out.stackTraceId.id === "string") out.stackTraceId = { ...out.stackTraceId, id: see(out.stackTraceId.id) };
+  if (Array.isArray(out.arguments)) out.arguments = out.arguments.map((a) => isObj(a) && typeof a.objectId === "string" ? { ...a, objectId: see(a.objectId) } : a);
+  return { n, params: out };
+}
+function targetKey(type, url) {
+  const u = url.split(/[?#]/)[0];
+  return type + " " + (u.startsWith("blob:") ? u.replace(/\/[0-9a-f-]{30,}$/i, "") : u);
+}
+const plainId = (id) => String(id ?? "").replace(TAG, "").replace(/~\d+$/, "");
 function valueLifecycle(cur, prev) {
   const n = cur.length;
   const distinct = new Set(cur).size;
@@ -2334,154 +2482,6 @@ function socketPython(o) {
   L.push("        async for received in ws:", "            print(received)", "", "", "asyncio.run(main())", "");
   return ["import asyncio", ...json ? ["import json"] : [], "", '# pip install "websockets>=14"', "import websockets", "", "", ...L].join("\n");
 }
-const CTX_STEP = 2 ** 32;
-const TAG = /^w(\d+)!/;
-const tagOf = (n) => n ? "w" + n + "!" : "";
-const targetNo = (id) => {
-  if (typeof id === "number") return id >= CTX_STEP ? Math.floor(id / CTX_STEP) : 0;
-  const m = typeof id === "string" ? TAG.exec(id) : null;
-  return m ? Number(m[1]) : 0;
-};
-const isObj = (x) => !!x && typeof x === "object";
-class Tagger {
-  constructor(n) {
-    this.n = n;
-    this.tag = tagOf(n);
-  }
-  tag;
-  id(o, key) {
-    const v = o[key];
-    if (typeof v === "string" && v && !TAG.test(v)) o[key] = this.tag + v;
-  }
-  ctx(o, key) {
-    const v = o[key];
-    if (typeof v === "number" && v < CTX_STEP) o[key] = v + this.n * CTX_STEP;
-  }
-  loc = (l) => {
-    if (isObj(l)) this.id(l, "scriptId");
-  };
-  /** RemoteObject。value 是页面里的数据，不看；只有 [[FunctionLocation]] 那种的 value 是脚本位置 */
-  remote = (o) => {
-    if (!isObj(o)) return;
-    this.id(o, "objectId");
-    if (isObj(o.deepSerializedValue)) this.id(o.deepSerializedValue, "objectId");
-    if (o.subtype === "internal#location") this.loc(o.value);
-  };
-  stack = (s) => {
-    for (let at = s, depth = 0; isObj(at) && depth < 64; at = at.parent, depth++) {
-      if (Array.isArray(at.callFrames)) at.callFrames.forEach(this.loc);
-      if (isObj(at.parentId)) this.id(at.parentId, "id");
-    }
-  };
-  error = (e) => {
-    if (isObj(e)) {
-      this.id(e, "scriptId");
-      this.remote(e.exception);
-      this.stack(e.stackTrace);
-      this.ctx(e, "executionContextId");
-    }
-  };
-  prop = (p) => {
-    if (isObj(p)) for (const k of ["value", "get", "set", "symbol"]) this.remote(p[k]);
-  };
-  frame = (f) => {
-    if (!isObj(f)) return;
-    this.id(f, "callFrameId");
-    this.loc(f.location);
-    this.loc(f.functionLocation);
-    this.remote(f.this);
-    this.remote(f.returnValue);
-    if (Array.isArray(f.scopeChain)) {
-      for (const s of f.scopeChain) if (isObj(s)) {
-        this.remote(s.object);
-        this.loc(s.startLocation);
-        this.loc(s.endLocation);
-      }
-    }
-  };
-  result(method, r) {
-    if (!isObj(r) || !/^(?:Debugger|Runtime|DOMDebugger)\./.test(method)) return r;
-    for (const k of ["breakpointId", "scriptId", "streamId"]) this.id(r, k);
-    if (Array.isArray(r.callFrames)) r.callFrames.forEach(this.frame);
-    if (Array.isArray(r.listeners)) {
-      for (const l of r.listeners) if (isObj(l)) {
-        this.id(l, "scriptId");
-        this.remote(l.handler);
-        this.remote(l.originalHandler);
-      }
-    }
-    this.stack(r.asyncStackTrace);
-    if (isObj(r.asyncStackTraceId)) this.id(r.asyncStackTraceId, "id");
-    this.loc(r.actualLocation);
-    if (Array.isArray(r.locations)) r.locations.forEach(this.loc);
-    this.error(r.exceptionDetails);
-    if (method === "Runtime.getProperties") for (const k of ["result", "internalProperties", "privateProperties"]) {
-      if (Array.isArray(r[k])) r[k].forEach(this.prop);
-    }
-    else this.remote(r.result);
-    this.remote(r.objects);
-    this.stack(r.stackTrace);
-    return r;
-  }
-  event(method, p) {
-    if (!isObj(p)) return p;
-    if (method === "Debugger.scriptParsed" || method === "Debugger.scriptFailedToParse") {
-      this.id(p, "scriptId");
-      this.ctx(p, "executionContextId");
-      this.stack(p.stackTrace);
-    } else if (method === "Debugger.paused") {
-      if (Array.isArray(p.callFrames)) p.callFrames.forEach(this.frame);
-      if (Array.isArray(p.hitBreakpoints)) p.hitBreakpoints = p.hitBreakpoints.map((x) => TAG.test(String(x)) ? x : this.tag + String(x));
-      this.remote(p.data);
-      this.loc(p.data);
-      this.stack(p.asyncStackTrace);
-      if (isObj(p.asyncStackTraceId)) this.id(p.asyncStackTraceId, "id");
-      if (isObj(p.asyncCallStackTraceId)) this.id(p.asyncCallStackTraceId, "id");
-    } else if (method === "Debugger.breakpointResolved") {
-      this.id(p, "breakpointId");
-      this.loc(p.location);
-    } else if (method === "Runtime.exceptionThrown") this.error(p.exceptionDetails);
-    else if (method === "Runtime.consoleAPICalled") {
-      if (Array.isArray(p.args)) p.args.forEach(this.remote);
-      this.stack(p.stackTrace);
-      this.ctx(p, "executionContextId");
-    } else if (method === "Runtime.inspectRequested") {
-      this.remote(p.object);
-      this.ctx(p, "executionContextId");
-    } else if (method === "Runtime.bindingCalled") this.ctx(p, "executionContextId");
-    else if (method === "Runtime.executionContextCreated") {
-      if (isObj(p.context)) this.ctx(p.context, "id");
-    } else if (method === "Runtime.executionContextDestroyed") this.ctx(p, "executionContextId");
-    else if (method.startsWith("Network.")) {
-      if (isObj(p.initiator)) {
-        this.stack(p.initiator.stack);
-        this.id(p.initiator, "scriptId");
-      }
-    }
-    return p;
-  }
-}
-function untag(params) {
-  let n;
-  const see = (id) => {
-    const at = targetNo(id);
-    if (n !== void 0 && n !== at) throw new Error("编号属于不同的 Worker / iframe");
-    n = at;
-    return typeof id === "number" ? id - at * CTX_STEP : id.replace(TAG, "");
-  };
-  const out = { ...params };
-  for (const k of ["scriptId", "callFrameId", "objectId", "breakpointId", "promiseObjectId", "prototypeObjectId", "functionObjectId", "streamId"]) if (typeof out[k] === "string" && out[k]) out[k] = see(out[k]);
-  for (const k of ["contextId", "executionContextId"]) if (typeof out[k] === "number") out[k] = see(out[k]);
-  for (const k of ["location", "start", "end", "targetLocation"]) if (isObj(out[k]) && typeof out[k].scriptId === "string") out[k] = { ...out[k], scriptId: see(out[k].scriptId) };
-  if (isObj(out.stackTraceId) && typeof out.stackTraceId.id === "string") out.stackTraceId = { ...out.stackTraceId, id: see(out.stackTraceId.id) };
-  if (Array.isArray(out.arguments)) out.arguments = out.arguments.map((a) => isObj(a) && typeof a.objectId === "string" ? { ...a, objectId: see(a.objectId) } : a);
-  return { n, params: out };
-}
-function targetKey(type, url) {
-  const u = url.split(/[?#]/)[0];
-  return type + " " + (u.startsWith("blob:") ? u.replace(/\/[0-9a-f-]{30,}$/i, "") : u);
-}
-const plainId = (id) => String(id ?? "").replace(TAG, "").replace(/~\d+$/, "");
 const FN_SOURCE_MAX = 2e5;
 const PREVIEW_SRC = 'var D=2000;function P(v,d){var t=typeof v;if(t==="string")return v.length>D?["s",v.slice(0,D),v.length]:["s",v];if(t==="number")return["n",String(v)];if(t==="boolean")return["b",v];if(t==="undefined")return["u"];if(v===null)return["z"];if(t==="bigint")return["g",String(v)];if(t==="symbol")return["y"];if(t==="function")return["f",String(v.name)];if(Array.isArray(v)){if(d)return["a",v.length];var o=[],n=Math.min(v.length,64);for(var i=0;i<n;i++)o.push(P(v[i],1));return["a",v.length,o];}if(ArrayBuffer.isView(v)&&typeof v.length==="number"){var q=[],m=Math.min(v.length,512);for(var j=0;j<m;j++)q.push(v[j]);return["t",Object.prototype.toString.call(v),v.length,q];}return["o",Object.prototype.toString.call(v)];}function T(f){try{return P(f())}catch(e){return["x",String(e&&e.message||e).slice(0,120)]}}function L(f){try{var A=f(),o=[],n=Math.min(A.length,32);for(var i=0;i<n;i++)o.push(P(A[i]));return o}catch(e){return[["x",String(e&&e.message||e).slice(0,120)]]}}';
 const thunk = (expr) => "function(){return (" + expr + ")}";
@@ -4022,13 +4022,13 @@ function uses64(e) {
 }
 export {
   rangeCondition as $,
-  heldBefore as A,
-  stopsBefore as B,
-  setCookieExpiry as C,
-  targetKey as D,
-  Tagger as E,
-  targetNo as F,
-  tagOf as G,
+  base64ToBytes as A,
+  untag as B,
+  heldBefore as C,
+  stopsBefore as D,
+  setCookieExpiry as E,
+  targetKey as F,
+  Tagger as G,
   FN_SOURCE_MAX as H,
   ENTRY_READER as I,
   resultExpression as J,
@@ -4121,14 +4121,14 @@ export {
   noHits as n,
   onlyIn as o,
   pageOrigin as p,
-  isJsonType as q,
-  sampleOf as r,
+  targetNo as q,
+  isJsonType as r,
   sameLong as s,
-  observedRequest as t,
-  noHash as u,
-  riverPage as v,
+  tagOf as t,
+  sampleOf as u,
+  observedRequest as v,
   wasmBreakpoints as w,
-  parseSetCookie as x,
-  base64ToBytes as y,
-  untag as z
+  noHash as x,
+  riverPage as y,
+  parseSetCookie as z
 };

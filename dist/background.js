@@ -1,4 +1,4 @@
-import { W as WasmLeftovers, i as isRust, m as mayGive, a as WASM_RUNTIME, w as wasmBreakpoints, b as wasmFrameUrl, c as wasmModuleName, o as onlyIn, p as pageOrigin, n as noHits, d as wasmPauseAt, e as isWasmFrame, f as wasmMemory, g as wasmParams, h as wasmInputs, j as wasmStackTop, k as wasmOutput, N as NO_RESULT, l as longText, s as sameLong, q as isJsonType, r as sampleOf, t as observedRequest, u as noHash, v as riverPage, x as parseSetCookie, S as SseParser, y as base64ToBytes, M as MESSAGE_CHARS_MAX, T as TOTAL_CHARS, z as untag, A as heldBefore, B as stopsBefore, C as setCookieExpiry, D as targetKey, E as Tagger, F as targetNo, G as tagOf, H as FN_SOURCE_MAX, I as ENTRY_READER, J as resultExpression, K as readerExpression, L as samePlace$1, O as readText, P as readJsonOf, Q as callersOf$1, R as nativeName, U as CallFinisher, V as exportedFunctions, X as wasmBytesKey } from "./chunks/wasm-code-BUgHzVIM.js";
+import { W as WasmLeftovers, i as isRust, m as mayGive, a as WASM_RUNTIME, w as wasmBreakpoints, b as wasmFrameUrl, c as wasmModuleName, o as onlyIn, p as pageOrigin, n as noHits, d as wasmPauseAt, e as isWasmFrame, f as wasmMemory, g as wasmParams, h as wasmInputs, j as wasmStackTop, k as wasmOutput, N as NO_RESULT, l as longText, s as sameLong, t as tagOf, q as targetNo, r as isJsonType, u as sampleOf, v as observedRequest, x as noHash, y as riverPage, z as parseSetCookie, S as SseParser, A as base64ToBytes, M as MESSAGE_CHARS_MAX, T as TOTAL_CHARS, B as untag, C as heldBefore, D as stopsBefore, E as setCookieExpiry, F as targetKey, G as Tagger, H as FN_SOURCE_MAX, I as ENTRY_READER, J as resultExpression, K as readerExpression, L as samePlace$1, O as readText, P as readJsonOf, Q as callersOf$1, R as nativeName, U as CallFinisher, V as exportedFunctions, X as wasmBytesKey } from "./chunks/wasm-code-zs9332-0.js";
 import { a as STAGE2_MAX_BYTES, d as STAGE2_CAP_BYTES, P as PAGE_CAP_BYTES, f as STAGE2_MAX_SCRIPTS, g as STAGE2_CAP_COUNT, h as PAGE_CAP_COUNT, i as STAGE2_WINDOW_MS } from "./chunks/round-target-BSHv1wsf.js";
 import "./chunks/__vite-browser-external-M86nX74u.js";
 function offsetInScript(source, lineNumber, columnNumber, startLine = 0, startColumn = 0) {
@@ -42,7 +42,7 @@ const CONDITION_URL = "debugger://breakpoint";
 const CONDITION_CHARS = 2e4;
 const isConditionScript = (p) => p?.url === CONDITION_URL && !(Number(p.length) > CONDITION_CHARS);
 const TAIL = "\n//# sourceURL=" + CONDITION_URL + "\n";
-const asCondition = (text) => text + TAIL;
+const asCondition = (text, even = false) => text + ((text.length + TAIL.length) % 2 === (even ? 0 : 1) ? "" : " ") + TAIL;
 const CHECK_WINDOW_MS = 2e3;
 const CHECK_HITS = 200;
 const CHECK_BUDGET = 600;
@@ -58,8 +58,8 @@ class ConditionChecks {
     let text = had?.condition === condition ? had.text : "";
     if (!text) {
       if (had) this.keyOf.delete(had.text.length);
-      let size = condition.length + TAIL.length;
-      while (this.keyOf.has(size)) size++;
+      let size = asCondition(condition).length;
+      while (this.keyOf.has(size)) size += 2;
       text = asCondition(condition + " ".repeat(size - condition.length - TAIL.length));
       this.texts.set(key, { condition, text });
     }
@@ -6241,12 +6241,14 @@ class Placing {
   }
 }
 const SAME_MS = 2e3, SAME_MAX = 200;
-const SITES_MAX = 200, TRAPS_MAX = 80;
+const SITES_MAX = 200, TRAPS_MAX = 400;
 const HITS_MAX = 40, HITS_FEW = 12;
 const LOOK_MS = 200;
 const TRIES = 4;
-const BACKLOG_MS = 15e3, STILL_MAX = 1e3;
-const cutIf = (name) => "(() => { try { const f = arguments.callee; let g = f.caller, n = 0; while (g && g !== f && ++n < 5 && g.arguments.length === arguments.length + 1 && [].includes.call(g.arguments, f)) g = g.caller; if (g === f && [].every.call(arguments, (x) => Object(x) !== x) && " + name + " === f) " + name + " = function () {} } catch {} return false })()";
+const BACKLOG_MS = 6e4, STILL_MAX = 1e3;
+const MARKS = 90;
+const KIDS_MAX = 64;
+const cutIf = (name) => "(() => { try { let f = null, g = null, me, n = 0; try { f = arguments.callee; g = f.caller; while (g && g !== f && ++n < 5 && g.arguments.length === arguments.length + 1 && [].includes.call(g.arguments, f)) g = g.caller } catch { g = null } if (g) me = g === f && " + name + ' === f; else { const E = Error, l = E.stackTraceLimit; let s; E.stackTraceLimit = 9; try { s = new E().stack } finally { E.stackTraceLimit = l } const a = s.split("\\n").filter((x) => /^\\s+at /.test(x) && !x.includes("debugger://breakpoint")).map((x) => (/^\\s+at (?:\\S+\\.)?([\\w$]+) \\(/.exec(x) || [])[1]); me = a[0] === ' + JSON.stringify(name) + " && a.slice(1, 4).includes(a[0]) && " + runsAwayRe(name) + ".test(Function.prototype.toString.call(" + name + ")) } if (me && [].every.call(arguments, (x) => Object(x) !== x)) " + name + " = function () {} } catch {} return false })()";
 const SHALLOW = '(() => { try { const E = Error, l = E.stackTraceLimit; let s; E.stackTraceLimit = 40; try { s = new E().stack } finally { E.stackTraceLimit = l } const a = s.split("\\n").slice(3); return a.length < 34 && new Set(a).size < a.length } catch { return false } })()';
 const makesDebugger = (code) => code.length < 500 && /debugger|['"`](?:de?b?u?g?|d?e?b?ugger|b?ugger|gger|ger)['"`]|while\s*\(\s*(?:true|1|!0|!!\[\])\s*\)\s*\{?\s*\}?/.test(code);
 const KNOWN = "065efe9d7b1cbf5a6ede6e5597adda2e2d4ed4fedb8a3bd7d72be15924440cb8";
@@ -6258,7 +6260,11 @@ function inside(x, f) {
   const before = (a, b) => a.lineNumber < b.lineNumber || a.lineNumber === b.lineNumber && a.columnNumber < b.columnNumber;
   return !!p && !!from && !!to && p.scriptId === from.scriptId && before(from, p) && before(p, to);
 }
-const runsAway = (name, code) => new RegExp("(?:^|[^\\w$])" + name.replace(/\$/g, "\\$&") + "\\s*[(,]\\s*\\+\\+\\s*[A-Za-z_$]").test(code);
+function runsAwayRe(name) {
+  return new RegExp("(?:^|[^\\w$])" + name.replace(/\$/g, "\\$&") + "\\s*[(,]\\s*\\+\\+\\s*[A-Za-z_$]");
+}
+const runsAway = (name, code) => runsAwayRe(name).test(code);
+const declares = (name, code) => new RegExp("(?:^|[;{}\\n])\\s*function\\s+" + name.replace(/\$/g, "\\$&") + "\\s*\\(").test(code);
 class DebuggerSource {
   constructor(io) {
     this.io = io;
@@ -6275,6 +6281,10 @@ class DebuggerSource {
   /** 上一次停在 debugger 上时，生成它的函数（位置）和它连同下面一共几层 */
   last = null;
   made = 0;
+  /** 还没轮到的记号：长度 → 管着哪几处 */
+  marks = /* @__PURE__ */ new Map();
+  /** 管着的那几处最近生成的脚本（见 KIDS_MAX） */
+  kids = /* @__PURE__ */ new Set();
   /** 设置里关了「自动跳过 debugger」：下着的都撤掉 */
   stop() {
     for (const t of new Set(this.traps.values())) this.drop(t);
@@ -6286,6 +6296,8 @@ class DebuggerSource {
     this.sites.clear();
     this.failed.clear();
     this.fresh.clear();
+    this.marks.clear();
+    this.kids.clear();
     this.last = null;
   }
   /**
@@ -6297,6 +6309,7 @@ class DebuggerSource {
     if (this.fresh.size > FRESH_MAX) this.fresh.delete(this.fresh.keys().next().value);
     const top = params?.stackTrace?.callFrames?.[0], hash = String(params?.hash ?? "");
     if (!top?.scriptId || !hash) return false;
+    if (this.kids.has(String(top.scriptId))) return this.keep(params.scriptId);
     const at = { scriptId: String(top.scriptId), lineNumber: Number(top.lineNumber ?? 0), columnNumber: Number(top.columnNumber ?? 0) }, key = placeKey(at), now = Date.now();
     let s = this.sites.get(key);
     if (s) this.sites.delete(key);
@@ -6311,18 +6324,26 @@ class DebuggerSource {
     }
     s.n++;
     if (s.on) {
-      if (now - s.on > BACKLOG_MS && s.n > STILL_MAX) s.failed = true;
-      return !s.failed;
+      if (s.clear ? s.n > STILL_MAX : now - s.on > BACKLOG_MS) s.failed = true;
+      return !s.failed && this.keep(params.scriptId);
     }
     s.sample = String(params.scriptId);
     if (s.n < SAME_MAX) return false;
     s.on = now;
     void this.start(key, s);
+    return this.keep(params.scriptId);
+  }
+  keep(scriptId) {
+    this.kids.add(String(scriptId));
+    if (this.kids.size > KIDS_MAX) this.kids.delete(this.kids.keys().next().value);
     return true;
   }
-  giveUp(key) {
-    const s = this.sites.get(key);
-    if (s) s.failed = true;
+  /** 这几处没有断点管着了：马上改口，照常去数，不等 BACKLOG_MS */
+  giveUp(keys) {
+    for (const k of keys) {
+      const s = this.sites.get(k);
+      if (s) s.failed = true;
+    }
   }
   async start(key, s) {
     try {
@@ -6334,15 +6355,24 @@ class DebuggerSource {
         this.bad.add(s.hash);
       }
       const code = NAME$1.test(s.fn) ? String((await this.io.send("Debugger.getScriptSource", { scriptId: s.at.scriptId }).catch(() => null))?.scriptSource ?? "") : "";
-      if (this.sites.get(key) === s) await this.arm(key, code && new RegExp("function\\s+" + s.fn.replace(/\$/g, "\\$&") + "\\s*\\(").test(code) && runsAway(s.fn, code) ? "cut" : "stop", s.at, s.fn);
+      if (this.sites.get(key) === s) await this.arm(key, code && declares(s.fn, code) && runsAway(s.fn, code) ? "cut" : "stop", s.at, s.fn);
     } catch {
       s.failed = true;
     }
   }
-  async arm(key, kind, at, fn) {
-    const text = kind === "stop" ? SHALLOW : cutIf(fn), condition = asCondition(text + " ".repeat(kind === "stop" ? 0 : ++this.made % 400)), params = { location: at, condition }, id = breakpointIdOf("Debugger.setBreakpoint", params);
-    if (this.traps.has(id)) return;
-    const t = { key, kind, at, fn, length: condition.length, hits: 0, since: 0, tries: 0 };
+  async arm(key, kind, at, fn, sites = [key]) {
+    const tag = tagOf(targetNo(at.scriptId)), text = kind === "stop" ? SHALLOW : cutIf(fn), condition = asCondition(text + " ".repeat(kind === "stop" ? 0 : ++this.made % 200 * 2), true), params = { location: at, condition }, id = tag + breakpointIdOf("Debugger.setBreakpoint", { location: { ...at, scriptId: at.scriptId.slice(tag.length) } });
+    const there = this.traps.get(id);
+    if (there && !(kind === "inner" && there.kind === "stop")) return;
+    if (there) this.drop(there);
+    for (const k of sites) {
+      const s = this.sites.get(k);
+      if (s) {
+        s.clear = false;
+        if (s.on) s.on = Date.now();
+      }
+    }
+    const t = { key, sites, kind, at, fn, length: condition.length, hits: 0, since: 0, tries: 0 };
     this.traps.set(id, t);
     const r = await this.io.send("Debugger.setBreakpoint", params).catch(() => null), now = String(r?.breakpointId ?? "");
     if (this.traps.get(id) !== t) {
@@ -6352,9 +6382,18 @@ class DebuggerSource {
     if (now !== id) {
       this.traps.delete(id);
       if (now) this.traps.set(now, t);
-      else this.giveUp(key);
+      else this.giveUp(sites);
     }
-    if (this.traps.size > TRAPS_MAX) this.drop([...this.traps.values()][0]);
+    if (now) {
+      const mark = asCondition("0" + " ".repeat(++this.made % MARKS * 2), true);
+      this.marks.set(mark.length, sites);
+      void this.io.send("Runtime.evaluate", { expression: mark, silent: true, disableBreaks: true }).catch(() => void 0);
+    }
+    if (this.traps.size > TRAPS_MAX) {
+      const old = [...this.traps.values()][0];
+      this.drop(old);
+      this.giveUp(old.sites);
+    }
   }
   drop(t) {
     for (const [id, x] of [...this.traps]) if (x === t) {
@@ -6362,8 +6401,21 @@ class DebuggerSource {
       void this.io.send("Debugger.removeBreakpoint", { breakpointId: id }).catch(() => void 0);
     }
   }
-  /** 一个断点的条件判断了一次（length：那段脚本的长度）。是这里的给 true */
+  /** 一个断点的条件判断了一次（length：那段脚本的长度），或者轮到了一个记号。是这里的给 true */
   condition(length) {
+    const due = this.marks.get(length);
+    if (due) {
+      this.marks.delete(length);
+      for (const k of due) {
+        const s = this.sites.get(k);
+        if (s) {
+          s.clear = true;
+          s.n = 0;
+          s.since = Date.now();
+        }
+      }
+      return true;
+    }
     const t = [...this.traps.values()].find((x) => x.length === length && x.kind !== "stop");
     if (!t) return false;
     const now = Date.now();
@@ -6374,7 +6426,7 @@ class DebuggerSource {
     if (++t.hits > HITS_MAX) {
       this.drop(t);
       if (t.kind === "cut") void this.arm(t.key, "stop", t.at, t.fn);
-      else this.giveUp(t.key);
+      else this.giveUp(t.sites);
       return true;
     }
     if (!t.told) {
@@ -6392,11 +6444,11 @@ class DebuggerSource {
   }
   /** 停在上面了：认出那个函数换掉。由调用的人放行 */
   async onTrap(params) {
-    const on = params.hitBreakpoints.flatMap((x) => this.traps.get(String(x)) ?? []), got = await this.cut(params.callFrames, true);
+    const on = params.hitBreakpoints.flatMap((x) => this.traps.get(String(x)) ?? []), got = await this.cut(params.callFrames, on.map((t) => t.key));
     for (const t of on) {
       if (got === "unsure" && ++t.tries < TRIES) continue;
       this.drop(t);
-      if (got !== "done") this.giveUp(t.key);
+      if (got !== "done") this.giveUp(t.sites);
     }
   }
   on(frame, expression) {
@@ -6422,7 +6474,7 @@ class DebuggerSource {
   }
   /**
    * 现在停着，有一个函数在不停地调用自己、每一层生成一段 debugger：把它换成空函数。这一层接着执行完，再调用自己时调用的已经是空函数，一层层退出去。
-   * 以后的每一轮由留在它里面的断点管（见 arm）。done 换成了；no 名字不让改；unsure 认不出是哪个函数。flood：同一处已经生成了很多段（停在 stop 那种断点上）。
+   * 以后的每一轮由留在它里面的断点管（见 arm）。done 换成了；no 名字不让改；unsure 认不出是哪个函数。flood：停在 stop 那种断点上的，是哪几处（同一处已经生成了很多段）。
    * 停在「脚本开始执行前」（插桩断点）的时候不能用：求值本身也是一段新脚本，又要停在开始执行前，Edge 159 里两边等着，网页再也不动（Node 22 里不会）。
    *
    * 调用栈里重复出现的不一定是它：webpack 的 __webpack_require__（一个模块加载时执行了一次 debugger）、遍历一棵树的、字节码解释器，都是网页自己要用的。
@@ -6432,7 +6484,7 @@ class DebuggerSource {
    *  3. 传给自己的没有对象、函数（混淆器的只传一个计数），源码里就写着没有出口的递归（runsAway）；
    *  4. 停在 debugger 上的，还要连着两圈都一样，又比上一次停下时正好深了一圈：只执行一次 debugger 的不算。flood 的已经看到了很多段，不用再看这一条。
    */
-  async cut(frames, flood = false) {
+  async cut(frames, flood) {
     try {
       return await this.cutIn(Array.isArray(frames) ? frames : [], flood);
     } finally {
@@ -6479,7 +6531,7 @@ class DebuggerSource {
       return "no";
     }
     this.say(script, name);
-    await this.arm(key, "inner", { scriptId: String(f.location?.scriptId ?? script), lineNumber: Number(f.location?.lineNumber ?? 0), columnNumber: Number(f.location?.columnNumber ?? 0) }, name);
+    await this.arm(key, "inner", { scriptId: String(f.location?.scriptId ?? script), lineNumber: Number(f.location?.lineNumber ?? 0), columnNumber: Number(f.location?.columnNumber ?? 0) }, name, flood);
     return "done";
   }
   saidFor = /* @__PURE__ */ new Set();

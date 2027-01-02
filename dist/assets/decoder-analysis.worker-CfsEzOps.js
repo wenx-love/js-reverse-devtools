@@ -54940,20 +54940,20 @@ const B64$4 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 const B64URL$1 = B64$4.slice(0, 62) + "-_";
 const B64_OBFUSCATOR = B64$4.slice(26, 52) + B64$4.slice(0, 26) + B64$4.slice(52);
 const GROUPS = [
-  { algo: "MD5", part: "64 个轮常量", values: MD5_T$1, min: 8, ordered: true },
-  { algo: "SHA-1", part: "轮常量", values: SHA1_K, min: 3 },
-  { algo: "SHA-256", part: "64 个轮常量", values: SHA256_K$1, min: 8, ordered: true },
-  { algo: "SHA-256", part: "初始值", values: SHA256_INIT, min: 5 },
-  { algo: "SHA-224", part: "初始值", values: SHA224_INIT, min: 5 },
-  { algo: "SHA-512", part: "初始值（低 32 位）", values: SHA512_INIT_LO, min: 5 },
-  { algo: "SHA-512", part: "80 个轮常量（低 32 位）", values: SHA512_K_LO, min: 8 },
-  { algo: "SHA-384", part: "初始值（高 32 位）", values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5 },
+  { algo: "MD5", part: "64 个轮常量", values: MD5_T$1, min: 8, ordered: true, seq: true },
+  { algo: "SHA-1", part: "轮常量", values: SHA1_K, min: 3, seq: true },
+  { algo: "SHA-256", part: "64 个轮常量", values: SHA256_K$1, min: 8, ordered: true, seq: true },
+  { algo: "SHA-256", part: "初始值", values: SHA256_INIT, min: 5, seq: true },
+  { algo: "SHA-224", part: "初始值", values: SHA224_INIT, min: 5, seq: true },
+  { algo: "SHA-512", part: "初始值（低 32 位）", values: SHA512_INIT_LO, min: 5, seq: true },
+  { algo: "SHA-512", part: "80 个轮常量（低 32 位）", values: SHA512_K_LO, min: 8, seq: true },
+  { algo: "SHA-384", part: "初始值（高 32 位）", values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5, seq: true },
   // 至少 12 个：不到 0x10000 的有 9 个，字符编码表里会碰巧全有
   { algo: "Keccak / SHA-3", part: "轮常量（低 32 位）", values: KECCAK_LO, min: 12 },
-  { algo: "SM3", part: "初始值", values: SM3_IV, min: 5 },
-  { algo: "SM3", part: "常量 T", values: SM3_T, min: 2 },
-  { algo: "SM4", part: "系统参数 FK", values: SM4_FK, min: 3 },
-  { algo: "SM4", part: "固定参数 CK", values: SM4_CK, min: 8 },
+  { algo: "SM3", part: "初始值", values: SM3_IV, min: 5, seq: true },
+  { algo: "SM3", part: "常量 T", values: SM3_T, min: 2, seq: true },
+  { algo: "SM4", part: "系统参数 FK", values: SM4_FK, min: 3, seq: true },
+  { algo: "SM4", part: "固定参数 CK", values: SM4_CK, min: 8, seq: true },
   { algo: "RIPEMD-160", part: "轮常量", values: RIPEMD160_K, min: 4 },
   { algo: "MurmurHash3", part: "常量", values: MURMUR3, min: 3 },
   { algo: "ChaCha20 / Salsa20", part: '常量 "expand 32-byte k"', values: CHACHA, min: 3 },
@@ -54964,8 +54964,8 @@ const GROUPS = [
   { algo: "FNV-1 / FNV-1a（32 位）", part: "初始值与素数", values: [2166136261, 16777619], min: 1 },
   { algo: "TEA / XTEA（也可能是黄金分割散列）", part: "常量 delta", values: [2654435769], min: 1 }
 ];
-const SHA1_INIT_GROUP = { algo: "SHA-1", part: "初始值", values: SHA1_INIT, min: 4 };
-const MD5_INIT_GROUP = { algo: "MD5", part: "初始值", values: MD5_INIT, min: 3 };
+const SHA1_INIT_GROUP = { algo: "SHA-1", part: "初始值", values: SHA1_INIT, min: 4, seq: true };
+const MD5_INIT_GROUP = { algo: "MD5", part: "初始值", values: MD5_INIT, min: 3, seq: true };
 const TABLES = [
   { algo: "AES", part: "S 盒", values: AES_SBOX },
   { algo: "AES", part: "逆 S 盒", values: AES_INV_SBOX },
@@ -54977,10 +54977,10 @@ const WORD_TABLES = [
   { algo: "SHA-512", part: "80 个轮常量（高低 32 位交替）", values: SHA512_K_64.flatMap((v) => [Number(v >> 32n), Number(v & M32)]) }
 ];
 const BIG_GROUPS = [
-  { algo: "SHA-512", part: "初始值（64 位）", values: SHA512_INIT_64, min: 5 },
-  { algo: "SHA-384", part: "初始值（64 位）", values: SHA384_INIT_64, min: 5 },
-  { algo: "SHA-512", part: "80 个轮常量（64 位）", values: SHA512_K_64, min: 8 },
-  { algo: "Keccak / SHA-3", part: "轮常量（64 位）", values: [...new Set(KECCAK_RC$1)], min: 8 },
+  { algo: "SHA-512", part: "初始值（64 位）", values: SHA512_INIT_64, min: 5, seq: true },
+  { algo: "SHA-384", part: "初始值（64 位）", values: SHA384_INIT_64, min: 5, seq: true },
+  { algo: "SHA-512", part: "80 个轮常量（64 位）", values: SHA512_K_64, min: 8, seq: true },
+  { algo: "Keccak / SHA-3", part: "轮常量（64 位）", values: [...new Set(KECCAK_RC$1)], min: 8, seq: true },
   { algo: "xxHash64", part: "素数", values: [0x9e3779b185ebca87n, 0xc2b2ae3d27d4eb4fn, 0x165667b19e3779f9n, 0x85ebca77c2b2ae63n, 0x27d4eb2f165667c5n], min: 3 },
   { algo: "FNV-1 / FNV-1a（64 位）", part: "初始值与素数", values: [0xcbf29ce484222325n, 0x100000001b3n], min: 1 }
 ];
@@ -55071,6 +55071,29 @@ function publishedNames(ast, want = () => true) {
   });
   return out;
 }
+function cellOf(p) {
+  const at2 = (q22) => q22 && typeof q22.key === "number" && q22.parentPath?.node.start != null ? { at: q22.parentPath.node.start, i: q22.key } : null;
+  if (p.listKey === "elements" && p.parentPath?.isArrayExpression()) {
+    const arr = at2(p);
+    return arr ? { arr, slot: arr } : {};
+  }
+  const up = p.parentPath;
+  if (up?.isVariableDeclarator() || up?.isObjectProperty()) {
+    const slot2 = at2(up);
+    return slot2 ? { slot: slot2 } : {};
+  }
+  let q2 = p, how = "";
+  while (how.length < 120 && (q2.parentPath?.isAssignmentExpression() || q2.parentPath?.isBinaryExpression())) {
+    how += q2.parentPath.node.type + "." + String(q2.key) + " ";
+    q2 = q2.parentPath;
+  }
+  const slot = !how ? null : q2.parentPath?.isSequenceExpression() ? at2(q2) : q2.parentPath?.isExpressionStatement() ? at2(q2.parentPath) : null;
+  return slot ? { slot: { ...slot, how } } : {};
+}
+function branchOf(p) {
+  for (let q2 = p; q2 && !q2.isFunction(); q2 = q2.parentPath) if (q2.isSwitchCase()) return q2.node.start != null ? { branch: q2.node.start } : {};
+  return {};
+}
 function intValue(p) {
   const v = p.node.value;
   if (!Number.isInteger(v)) return null;
@@ -55113,6 +55136,60 @@ function byPosition(g, hits2, spare, missing2, taken) {
     want.forEach((i, j) => out.push({ expected: g.values[i] >>> 0, found: between[j].value, start: between[j].start, ...between[j].text ? { text: between[j].text } : {} }));
   }
   return out;
+}
+function byIndex(g, hits2, list) {
+  const idx2 = new Map(g.values.map((v, i) => [v >>> 0, i])), votes = /* @__PURE__ */ new Map();
+  for (const h of hits2) if (h.arr) {
+    const from = h.arr.i - idx2.get(h.value), k = h.arr.at + ":" + from, v = votes.get(k);
+    if (v) v.n++;
+    else votes.set(k, { at: h.arr.at, from, n: 1 });
+  }
+  const best = [...votes.values()].sort((a, b) => b.n - a.n)[0];
+  if (!best || best.n < g.values.length / 2) return null;
+  const cells = new Map(list.flatMap((l) => l.arr?.at === best.at ? [[l.arr.i - best.from, l]] : []));
+  const out = g.values.flatMap((v, i) => {
+    const c = cells.get(i);
+    return !c || !c.wide && c.value === v >>> 0 ? [] : [{ expected: v >>> 0, found: c.value, start: c.start, ...c.text ? { text: c.text } : {} }];
+  });
+  const own2 = new Set(g.values.map((v) => v >>> 0)), known2 = KNOWN$1();
+  return out.length && !out.some((x) => known2.has(x.found) && !own2.has(x.found)) ? out : null;
+}
+function movedCount(at2) {
+  const ends = [];
+  for (const v of at2) {
+    let lo = 0, hi = ends.length;
+    while (lo < hi) {
+      const m = lo + hi >> 1;
+      if (ends[m] < v) lo = m + 1;
+      else hi = m;
+    }
+    ends[lo] = v;
+  }
+  return at2.length - ends.length;
+}
+function placed(g, hits2) {
+  const std = g.values.map((v) => v >>> 0), at2 = new Map(std.map((v, i) => [v, i])), seen = /* @__PURE__ */ new Set(), list = [], all = [...hits2].sort((a, b) => a.start - b.start);
+  for (const h of all) if (!seen.has(h.value)) {
+    seen.add(h.value);
+    list.push(h);
+  }
+  if (list.length !== std.length || all.some((_, k) => k + std.length <= all.length && std.every((v, i) => all[k + i].value === v))) return null;
+  const order = list.map((h) => h.value), init = g.part.startsWith("初始值"), home = list[0].arr, loose = { loose: true }, maybe = { order, std, ...loose };
+  const few = movedCount(order.map((v) => at2.get(v))) <= Math.max(2, std.length / 8) && !order.every((v, i) => v === std[std.length - 1 - i]);
+  if (home && list.every((h) => h.arr?.at === home.at)) {
+    const step = list[1].arr.i - home.i;
+    if (step > 2 || list.some((h, k) => h.arr.i !== home.i + k * step)) return loose;
+    return init ? { order, std } : few ? { order, std, status: "modified" } : maybe;
+  }
+  if (all.filter((h) => !$isBinaryExpression(h.node)).length > list.length || new Set(list.map((h) => h.branch)).size > 1) return loose;
+  if (std.length >= 16) return few ? { order, std, status: "modified" } : loose;
+  return init ? { order, std } : maybe;
+}
+function fifthInit(list) {
+  const four = MD5_INIT.map((v) => list.find((l) => !l.wide && l.value === v && l.slot)), first = four[0]?.slot;
+  if (!first) return null;
+  const nth = (l, i) => l?.slot?.at === first.at && l.slot.i === first.i + i && l.slot.how === first.how, next = list.find((l) => nth(l, 4));
+  return four.every(nth) && next && next.value >= 65536 && !KNOWN$1().has(next.value) ? next : null;
 }
 function bigNameAt(names2, n) {
   let best = null;
@@ -55211,9 +55288,10 @@ function detectCryptoConstants(ast) {
   const minus = (value, p) => p.parentPath?.isBinaryExpression({ operator: "-" }) && p.parentPath.node.right === p.node && !known2.has(value >>> 0) ? -value : value;
   const addLit = (raw, node2, p) => {
     if (node2.start == null) return;
-    const value = minus(raw, p);
+    let value = minus(raw, p);
+    if (p.listKey === "arguments" && !known2.has(value >>> 0) && known2.has(-value >>> 0)) value = -value;
     const { key: key2, fn } = fnOf(p);
-    lits.push({ value: value >>> 0, start: node2.start, node: node2, fnKey: key2, fn });
+    lits.push({ value: value >>> 0, start: node2.start, node: node2, fnKey: key2, fn, ...cellOf(p), ...known2.has(value >>> 0) ? branchOf(p) : {} });
     const i = MD5_T$1.indexOf(value >>> 0), up = p.parentPath;
     if (i >= 0 && up?.isCallExpression() && up.node.arguments.includes(node2)) beside.push({ i, args: up.node.arguments.filter((a) => a !== node2) });
   };
@@ -55296,13 +55374,13 @@ function detectCryptoConstants(ast) {
     NumericLiteral(p) {
       if (folded.has(p.node)) return;
       const v = p.node.value;
-      if (v < 65536 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: "-" }) && !known2.has(minus(v, p) >>> 0)) return;
+      if (v < 65536 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: "-" }) && !known2.has(minus(v, p) >>> 0) && !(p.listKey === "arguments" && known2.has(-v >>> 0))) return;
       const iv = intValue(p);
       if (!iv) {
         const w = wideValue(p);
         if (w && w.node.start != null) {
           const { key: key2, fn } = fnOf(p);
-          lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key2, fn, wide: true, text: w.text });
+          lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key2, fn, wide: true, text: w.text, ...cellOf(w.node === p.node ? p : p.parentPath) });
         }
         return;
       }
@@ -55341,7 +55419,7 @@ function detectCryptoConstants(ast) {
   }
   const out = [];
   const used = /* @__PURE__ */ new Set();
-  const groupIn = (g, list) => {
+  const groupIn = (g, list, apart = false) => {
     const want = new Set(g.values.map((v) => v >>> 0));
     const hits2 = list.filter((l) => !l.wide && want.has(l.value));
     const distinct2 = new Set(hits2.map((h) => h.value));
@@ -55349,13 +55427,16 @@ function detectCryptoConstants(ast) {
     const missing2 = g.values.filter((v) => !distinct2.has(v >>> 0));
     const modified = [];
     const spare = list.filter((l) => (l.wide || !want.has(l.value)) && !used.has(l) && l.value >= 65536);
-    for (const m of missing2) {
+    const cells = g.seq && missing2.length && !apart ? byIndex(g, hits2, list) : null;
+    if (cells) modified.push(...cells);
+    else for (const m of missing2) {
       const c = spare.find((l) => near$2(l.value, m >>> 0) && !modified.some((x) => x.start === l.start));
       if (c) modified.push({ expected: m >>> 0, found: c.value, start: c.start, ...c.text ? { text: c.text } : {} });
     }
-    if (g.ordered && missing2.length > modified.length) modified.push(...byPosition(g, hits2, spare, missing2, modified));
+    if (!cells && g.ordered && missing2.length > modified.length) modified.push(...byPosition(g, hits2, spare, missing2, modified));
     hits2.forEach((h) => used.add(h));
-    const first = hits2.reduce((a, b) => a.start <= b.start ? a : b);
+    const first = hits2.reduce((a, b) => a.start <= b.start ? a : b), moved = g.seq && !missing2.length && !apart ? placed(g, hits2) : null;
+    const home = (modified.length || moved) && first.arr ? arrays.find((a) => a.start === first.arr.at) : void 0;
     return {
       algo: g.algo,
       part: g.part,
@@ -55364,33 +55445,30 @@ function detectCryptoConstants(ast) {
       total: g.values.length,
       modified,
       fn: first.fn,
-      anchor: first.start
+      anchor: first.start,
+      ...home?.usedIn.length ? { usedIn: home.usedIn } : {},
+      ...moved
     };
   };
+  const sha1K = SHA1_K.filter((v) => lits.some((l) => !l.wide && l.value === v)).length >= 3;
   for (const list of byFn.values()) {
     const before = out.length;
     for (const g of GROUPS) {
       const f = groupIn(g, list);
-      if (!f) continue;
-      if (f.status === "standard" && g.part === "初始值" && (g.algo === "SHA-256" || g.algo === "SM3")) {
-        const o = outOfOrder(g.values, list);
-        if (o) f.order = o;
-      }
-      out.push(f);
+      if (f) out.push(f);
     }
     if (out.slice(before).some((f) => f.algo === "SHA-384")) {
       for (let i = out.length - 1; i >= before; i--) if (out[i].algo === "SHA-224") out.splice(i, 1);
     }
     const sha1Here = list.some((l) => l.value === 3285377520) || out.slice(before).some((f) => f.algo === "SHA-1");
-    const init = groupIn(sha1Here ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
+    const fifth = (sha1Here || sha1K) && !list.some((l) => l.value === SHA1_INIT[4]) ? fifthInit(list) : null;
+    const init = groupIn(sha1Here || fifth ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
+    if (init && fifth && !init.modified.length) {
+      init.status = "modified";
+      init.modified.push({ expected: SHA1_INIT[4], found: fifth.value, start: fifth.start, ...fifth.text ? { text: fifth.text } : {} });
+    }
     if (init) {
-      if (init.status === "standard") {
-        const o = outOfOrder(sha1Here ? SHA1_INIT : MD5_INIT, list);
-        if (o) {
-          init.startsWith = o[0];
-          init.order = o;
-        }
-      }
+      if (init.order) init.startsWith = init.order[0];
       out.push(init);
     }
   }
@@ -55398,7 +55476,7 @@ function detectCryptoConstants(ast) {
   for (const g of [...GROUPS, SHA1_INIT_GROUP, MD5_INIT_GROUP]) {
     if (g.values.length < 4 || out.some((f2) => f2.algo === g.algo && f2.part === g.part) || !g.values.every((v) => loose.has(v >>> 0))) continue;
     if (g === MD5_INIT_GROUP && out.some((f2) => f2.algo === "SHA-1")) continue;
-    const f = groupIn(g, rest);
+    const f = groupIn(g, rest, true);
     if (f) out.push({ ...f, status: "standard", modified: [], fn: null, note: "识别：" + g.algo + " 的" + g.part + "（" + f.matched + "/" + f.total + " 与标准相同，分散在几个函数里）" });
   }
   const bigBy = /* @__PURE__ */ new Map();
@@ -55409,7 +55487,20 @@ function detectCryptoConstants(ast) {
   }
   for (const list of bigBy.values()) for (const g of BIG_GROUPS) {
     const hits2 = list.filter((b) => g.values.includes(b.value)), matched = new Set(hits2.map((b) => b.value)).size;
-    if (matched >= g.min) out.push({ algo: g.algo, part: g.part, status: matched === g.values.length ? "standard" : "partial", matched, total: g.values.length, modified: [], fn: hits2[0].fn, anchor: Math.min(...hits2.map((b) => b.start)) });
+    if (matched < g.min) continue;
+    const full = matched === g.values.length, seen = full && g.seq ? [...new Set([...hits2].sort((a, b) => a.start - b.start).map((b) => b.value))] : [], off = seen.filter((v, i) => v !== g.values[i]).length;
+    const few = off > 0 && movedCount(seen.map((v) => g.values.indexOf(v))) <= Math.max(2, seen.length / 8) && seen.some((v, i) => v !== g.values[seen.length - 1 - i]);
+    out.push({
+      algo: g.algo,
+      part: g.part,
+      status: few ? "modified" : full ? "standard" : "partial",
+      matched,
+      total: g.values.length,
+      modified: [],
+      fn: hits2[0].fn,
+      anchor: Math.min(...hits2.map((b) => b.start)),
+      ...few ? { note: "识别：" + g.algo + " 的" + g.part + "，" + g.values.length + " 个数值与标准相同，但先后不同（有 " + off + " 个不在标准的位置上）：多半是改过的 " + g.algo + "，标准库算不出同样的结果，要照这里的先后" } : off ? { loose: true } : {}
+    });
   }
   if (sines.length && !out.some((f) => f.algo === "MD5" && f.part === "64 个轮常量")) {
     out.push({ algo: "MD5", part: "64 个轮常量", status: "standard", matched: 64, total: 64, modified: [], fn: null, anchor: sines[0], note: "识别：像 MD5 的轮常量，用 sin 现算（|sin(i)| × 2^32，和标准的定义是同一个式子）" });
@@ -55545,10 +55636,12 @@ function shiftsBeside(at2, vars) {
   }
   return Array.from({ length: 16 }, (_, k) => out[k]).every((x) => x !== void 0) && out.some((x, k) => x !== MD5_SHIFTS[k]) ? out : null;
 }
-function outOfOrder(std, list) {
-  const want = std.map((v) => v >>> 0), seen = [];
-  for (const l of [...list].sort((a, b) => a.start - b.start)) if (!l.wide && want.includes(l.value) && !seen.includes(l.value)) seen.push(l.value);
-  return seen.every((v, i) => v === want[i]) ? null : seen;
+const isAltered = (f) => f.status === "modified" || !!f.order && !f.loose || !!f.shifts;
+function orderText(f) {
+  const order = f.order ?? [], std = f.std ?? [], off = order.flatMap((v, i) => v === std[i] ? [] : [i]);
+  if (off.length === 2) return hex$1(std[off[0]]) + " 和 " + hex$1(std[off[1]]) + " 互换了位置";
+  if (order.length <= 8 || !off.length) return "依次是 " + order.map(hex$1).join("、");
+  return "有 " + off.length + " 个不在标准的位置上，第一处是第 " + (off[0] + 1) + " 个：标准是 " + hex$1(std[off[0]]) + "，这里是 " + hex$1(order[off[0]]);
 }
 function aesBoxes(ast) {
   const out = [];
@@ -55574,8 +55667,10 @@ function aesBoxes(ast) {
 }
 function findingNote(f) {
   if (f.note) return f.note;
-  if (f.shifts && f.status === "standard" && f.startsWith === void 0) return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同），但左移的位数和标准不同（这里是 " + f.shifts.join("、") + "）：多半是改过的 MD5，标准库算不出同样的结果";
-  if (f.startsWith !== void 0) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（标准从 " + hex$1(MD5_INIT[0]) + " 写起，这里从 " + hex$1(f.startsWith) + " 写起）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后赋值";
+  if (f.shifts && f.status === "standard" && !f.order) return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同），但左移的位数和标准不同（这里是 " + f.shifts.join("、") + "）：多半是改过的 MD5，标准库算不出同样的结果";
+  if (f.loose) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但代码里写的先后不同" + (f.order ? "（" + orderText(f) + "）" : "") + "：可能只是语句被打乱了、倒着写，也可能改过，要看算出来的结果";
+  if (f.startsWith !== void 0 && f.startsWith !== MD5_INIT[0]) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（标准从 " + hex$1(MD5_INIT[0]) + " 写起，这里从 " + hex$1(f.startsWith) + " 写起）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后赋值";
+  if (f.order) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（" + orderText(f) + "）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后" + (f.part.startsWith("初始值") ? "赋值" : "");
   if (f.status === "standard") return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同）";
   if (f.status === "partial") return "识别：像 " + f.algo + " 的" + f.part + "（只找到 " + f.matched + "/" + f.total + " 个，其余可能是运行时算的或被拆开写的）";
   const diff2 = f.modified.slice(0, 3).map((m) => (m.text ?? hex$1(m.found)) + "（标准 " + hex$1(m.expected) + "）").join("、");
@@ -58118,10 +58213,10 @@ function variantsFromFindings(findings) {
       changes.push(f.part + "里的 " + hex8(m.expected) + " 改成了 " + (m.text ? m.text + "（按 32 位算是 " + hex8(m.found) + "）" : hex8(m.found)));
     }
     for (const f of list) if (f.order) {
-      initOf(algo).forEach((v, i) => {
+      (f.std ?? initOf(algo)).forEach((v, i) => {
         if (v >>> 0 !== f.order[i]) swaps.push({ from: v >>> 0, to: f.order[i] });
       });
-      changes.push(f.part + "的先后和标准不同，依次是 " + f.order.map(hex8).join("、"));
+      changes.push(f.part + "的先后和标准不同，" + orderText(f));
     }
     const shifts = list.find((f) => f.shifts)?.shifts;
     if (shifts) changes.push("左移的位数是 " + shifts.join("、") + "（标准是 " + MD5_SHIFTS$1.join("、") + "）");
@@ -63544,7 +63639,7 @@ function coreOf(found, all) {
   if (kinds.size !== 1) return null;
   const algo = [...kinds][0], body = init[0].fn.body;
   const own2 = all.filter((f) => CORE[f.algo] === algo && (f.fn?.start === init[0].fn.start || body !== void 0 && f.usedIn?.includes(body)));
-  const changed = own2.some((f) => f.status === "modified" || f.startsWith !== void 0 || f.shifts !== void 0);
+  const changed = own2.some(isAltered);
   return changed ? { base: algo + "Modified", text: "改过的 " + SHOWN[algo] } : { base: algo, text: SHOWN[algo] };
 }
 function nameDigestFunctions(ast, all, tools) {
@@ -81045,10 +81140,10 @@ class Unpacker {
       code = e.code;
     }
     const inner = over2 ? this.deeper(over2, null, null, false) : { code, layers: 0, kinds: [] };
-    const placed = over2 ? this.place(over2, inner.code, [], [], true) : { inlined: true, text: code };
-    if (!placed) return reject2("解出来的内容不是能解析的代码");
+    const placed2 = over2 ? this.place(over2, inner.code, [], [], true) : { inlined: true, text: code };
+    if (!placed2) return reject2("解出来的内容不是能解析的代码");
     const site = { start: 0, end: source.length, kind: ["JSFuck", ...inner.kinds].join(" → "), layers: 1 + inner.layers, code: inner.code, inlined: true, setup: 0, at: 0 };
-    const text2 = this.header(site) + (placed.inlined ? placed.text : inner.code);
+    const text2 = this.header(site) + (placed2.inlined ? placed2.text : inner.code);
     return { code: text2, splices: [{ start: 0, end: source.length, replaced: text2 }], sites: [site], rejected: this.rejected };
   }
   // ---- 从头执行 ----
@@ -81191,11 +81286,11 @@ class Unpacker {
     const { over: over2, parents } = f, node2 = over2.node;
     const inner = this.deeper(over2, ast, text2, !!loose);
     const stmt = [...parents].reverse().find((n) => $isStatement(n));
-    const placed = this.place(over2, inner.code, parents, [...used], proven, loose, () => {
+    const placed2 = this.place(over2, inner.code, parents, [...used], proven, loose, () => {
       this.hoisted = true;
       return this.changed(ast, text2);
     });
-    if (!placed) {
+    if (!placed2) {
       this.reject(node2.start ?? 0, "解出来的内容不是能解析的代码");
       return null;
     }
@@ -81204,30 +81299,30 @@ class Unpacker {
     } catch {
     }
     const site = {
-      start: placed.inlined ? stmt.start : node2.start,
-      end: placed.inlined ? stmt.end : node2.end,
+      start: placed2.inlined ? stmt.start : node2.start,
+      end: placed2.inlined ? stmt.end : node2.end,
       kind: [kindOf$1(node2, text2), ...inner.kinds].join(" → "),
       layers: 1 + inner.layers,
       code: inner.code,
-      inlined: placed.inlined,
+      inlined: placed2.inlined,
       setup: 0,
       at: node2.start ?? 0,
-      ...placed.why ? { why: placed.why } : {},
+      ...placed2.why ? { why: placed2.why } : {},
       ...inner.hidden.length ? { hidden: inner.hidden } : {}
     };
-    if (!placed.inlined && ($isCallExpression(node2) || $isNewExpression(node2)) && this.joined(node2)) return null;
-    if (!placed.inlined) {
+    if (!placed2.inlined && ($isCallExpression(node2) || $isNewExpression(node2)) && this.joined(node2)) return null;
+    if (!placed2.inlined) {
       let shown2 = inner.code;
       try {
         shown2 = generate(parseCode(shown2), { comments: false }).code;
       } catch {
       }
-      const note = "/* " + this.title(site) + "，" + placed.why + "。执行的代码：\n" + shown2.split(END).join("*\\/").split("\n").map((l) => "   " + l).join("\n") + "\n*/";
+      const note = "/* " + this.title(site) + "，" + placed2.why + "。执行的代码：\n" + shown2.split(END).join("*\\/").split("\n").map((l) => "   " + l).join("\n") + "\n*/";
       return { site, splice: { start: stmt.end, end: stmt.end, replaced: " " + note + "\n", note: true }, text: note, lead: "" };
     }
     const before = text2.slice(0, site.start).trimEnd().slice(-1), after2 = /^\s*[([+\-/`]/.test(text2.slice(site.end));
-    const done = placed.text.trimEnd(), last = done.slice(-1), tail = done.slice(done.lastIndexOf("\n") + 1).includes("//") ? "\n;" : ";\n";
-    const lead = before && !/[;{}]/.test(before) && /^\s*[([+\-/`]/.test(placed.text) ? ";" : "", body = done + (last === ";" || last === "}" && !after2 ? "\n" : tail);
+    const done = placed2.text.trimEnd(), last = done.slice(-1), tail = done.slice(done.lastIndexOf("\n") + 1).includes("//") ? "\n;" : ";\n";
+    const lead = before && !/[;{}]/.test(before) && /^\s*[([+\-/`]/.test(placed2.text) ? ";" : "", body = done + (last === ";" || last === "}" && !after2 ? "\n" : tail);
     return { site, splice: { start: site.start, end: site.end, replaced: lead + this.header(site) + body }, text: body, lead };
   }
   /** 参数（和造函数时的参数）都是写死的文字，或者几段写死的文字相加 */
@@ -104172,7 +104267,7 @@ function addressIn(s) {
   if ($isSwitchStatement(s)) return startOf(s.discriminant);
   return $isExpressionStatement(s) || $isReturnStatement(s) || $isThrowStatement(s) || $isVariableDeclaration(s) ? startOf(s) : null;
 }
-function debugOf(w, ast, theirs, placed, named) {
+function debugOf(w, ast, theirs, placed2, named) {
   const m = w.m, blank = new State(), words = [], wordIds = /* @__PURE__ */ new Map(), word = (s) => {
     let i = wordIds.get(s);
     if (i === void 0) {
@@ -104182,7 +104277,7 @@ function debugOf(w, ast, theirs, placed, named) {
     return i;
   };
   const hits2 = /* @__PURE__ */ new Map(), cells = /* @__PURE__ */ new Map(), once = /* @__PURE__ */ new Set();
-  for (const { l } of placed) {
+  for (const { l } of placed2) {
     if (once.has(l) || !l.point) continue;
     once.add(l);
     cells.set(l.point, (cells.get(l.point) ?? 0) + l.steps.size);
@@ -104204,11 +104299,11 @@ function debugOf(w, ast, theirs, placed, named) {
   };
   const engines = [], engineIds = /* @__PURE__ */ new Map(), codes = /* @__PURE__ */ new Map();
   const keyOf2 = (v) => v instanceof Ref ? v.id : v, sizeOf2 = (v) => typeof v === "string" ? v.length : v instanceof Ref ? m.lengthOf(m.h(blank, v)) : 0;
-  const cellOf = (v, i) => {
+  const cellOf2 = (v, i) => {
     const x = typeof v === "string" ? v[i] : v instanceof Ref ? m.at(m.h(blank, v), i) : void 0;
     return typeof x === "string" || typeof x === "number" ? x : null;
   };
-  for (const { l } of placed) if (l.point && (l.code instanceof Ref ? m.base.has(l.code.id) : typeof l.code === "string")) {
+  for (const { l } of placed2) if (l.point && (l.code instanceof Ref ? m.base.has(l.code.id) : typeof l.code === "string")) {
     const q2 = codes.get(l.point) ?? codes.set(l.point, /* @__PURE__ */ new Map()).get(l.point);
     q2.set(keyOf2(l.code), l.code);
   }
@@ -104227,12 +104322,12 @@ function debugOf(w, ast, theirs, placed, named) {
     for (const same2 of sizes.values()) for (const [id2, v] of same2) {
       const mine = [];
       for (const [other, o] of same2) {
-        if (other === id2 || mine.some((k2) => cellOf(v, keys[k2]) !== cellOf(o, keys[k2]))) continue;
-        let k = keys.findIndex((x) => cellOf(v, x) !== cellOf(o, x));
+        if (other === id2 || mine.some((k2) => cellOf2(v, keys[k2]) !== cellOf2(o, keys[k2]))) continue;
+        let k = keys.findIndex((x) => cellOf2(v, x) !== cellOf2(o, x));
         if (k < 0) {
           const n = sizeOf2(v);
           let x = 0;
-          while (x < n && cellOf(v, x) === cellOf(o, x)) x++;
+          while (x < n && cellOf2(v, x) === cellOf2(o, x)) x++;
           if (x === n) {
             copies.set(id2, (copies.get(id2) ?? 0) + 1);
             continue;
@@ -104265,7 +104360,7 @@ function debugOf(w, ast, theirs, placed, named) {
     return null;
   };
   const lineOf = /* @__PURE__ */ new Map(), parts2 = /* @__PURE__ */ new Map(), owners2 = /* @__PURE__ */ new Map();
-  for (const p of placed) {
+  for (const p of placed2) {
     const x = { used: /* @__PURE__ */ new Set(), stmts: [] };
     parts2.set(p, x);
     for (const n of p.node ? [p.node] : p.list) owners2.set(n, x);
@@ -104275,7 +104370,7 @@ function debugOf(w, ast, theirs, placed, named) {
   });
   const shown2 = (n) => named.get(n) ?? n;
   const fns = [];
-  for (const p of placed) {
+  for (const p of placed2) {
     let usable2 = function(cell2) {
       const sets = l.steps.get(cell2).map((q2) => q2.through.slice(0, q2.sure).filter((x) => !q2.bad?.has(x) && !w.after(x, l.point) && spotOf2(x, l.point) >= 0));
       return sets[0].filter((x) => sets.every((q2) => q2.includes(x)));
@@ -104380,7 +104475,7 @@ function debugOf(w, ast, theirs, placed, named) {
       self2 = q2[0].held.find(([, v]) => v instanceof Res && v.op === "this")?.[0] ?? null;
     }
     for (const [path2, v] of b0.fixed) if (v === ALL_ARGS) for (const [i, n] of p.args) add(n, path2 + "[" + i + "]");
-    fns.push({ id: p.id, from: Math.min(...lines.map((x) => x[0])), to: Math.max(...lines.map((x) => x[1])), vm, size: own2 ? sizeOf2(l.code) : 0, cells: own2 ? e.keys.map((k) => cellOf(l.code, k)) : [], tell: own2 ? tells2.get(l.point).get(id2) ?? [] : [], rows, next, scopes, args: all, self: self2, ...e.many ? /* @__PURE__ */ ((x, n) => x ? { exact: x } : n ? { twins: n } : {})(exactly(l.code, l.point), copies.get(id2)) : {} });
+    fns.push({ id: p.id, from: Math.min(...lines.map((x) => x[0])), to: Math.max(...lines.map((x) => x[1])), vm, size: own2 ? sizeOf2(l.code) : 0, cells: own2 ? e.keys.map((k) => cellOf2(l.code, k)) : [], tell: own2 ? tells2.get(l.point).get(id2) ?? [] : [], rows, next, scopes, args: all, self: self2, ...e.many ? /* @__PURE__ */ ((x, n) => x ? { exact: x } : n ? { twins: n } : {})(exactly(l.code, l.point), copies.get(id2)) : {} });
   }
   return { engines, spots, words, fns };
   function staleAt({ l, dropped }) {
@@ -105673,7 +105768,7 @@ function rc4In(ast) {
   }
   return out;
 }
-const shortOf = (f) => f.algo + " 的" + f.part + (f.status === "standard" && f.total > 1 && !/与标准/.test(f.part) ? "（" + f.matched + "/" + f.total + " 与标准相同）" : f.status === "modified" && !/与标准/.test(f.part) ? "（改过）" : f.status === "partial" ? "（只找到一部分）" : "");
+const shortOf = (f) => f.algo + " 的" + f.part + (f.loose ? "（数值相同，先后不同）" : f.order ? "（先后和标准不同）" : f.status === "standard" && isAltered(f) ? "（改过）" : f.status === "standard" && f.total > 1 && !/与标准/.test(f.part) ? "（" + f.matched + "/" + f.total + " 与标准相同）" : f.status === "modified" && !/与标准/.test(f.part) ? "（改过）" : f.status === "partial" ? "（只找到一部分）" : "");
 function noteCrypto(code) {
   const found = [];
   try {

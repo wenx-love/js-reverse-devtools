@@ -51283,20 +51283,20 @@ const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 const B64URL = B64.slice(0, 62) + "-_";
 const B64_OBFUSCATOR = B64.slice(26, 52) + B64.slice(0, 26) + B64.slice(52);
 const GROUPS = [
-  { algo: "MD5", part: "64 个轮常量", values: MD5_T, min: 8, ordered: true },
-  { algo: "SHA-1", part: "轮常量", values: SHA1_K, min: 3 },
-  { algo: "SHA-256", part: "64 个轮常量", values: SHA256_K, min: 8, ordered: true },
-  { algo: "SHA-256", part: "初始值", values: SHA256_INIT, min: 5 },
-  { algo: "SHA-224", part: "初始值", values: SHA224_INIT, min: 5 },
-  { algo: "SHA-512", part: "初始值（低 32 位）", values: SHA512_INIT_LO, min: 5 },
-  { algo: "SHA-512", part: "80 个轮常量（低 32 位）", values: SHA512_K_LO, min: 8 },
-  { algo: "SHA-384", part: "初始值（高 32 位）", values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5 },
+  { algo: "MD5", part: "64 个轮常量", values: MD5_T, min: 8, ordered: true, seq: true },
+  { algo: "SHA-1", part: "轮常量", values: SHA1_K, min: 3, seq: true },
+  { algo: "SHA-256", part: "64 个轮常量", values: SHA256_K, min: 8, ordered: true, seq: true },
+  { algo: "SHA-256", part: "初始值", values: SHA256_INIT, min: 5, seq: true },
+  { algo: "SHA-224", part: "初始值", values: SHA224_INIT, min: 5, seq: true },
+  { algo: "SHA-512", part: "初始值（低 32 位）", values: SHA512_INIT_LO, min: 5, seq: true },
+  { algo: "SHA-512", part: "80 个轮常量（低 32 位）", values: SHA512_K_LO, min: 8, seq: true },
+  { algo: "SHA-384", part: "初始值（高 32 位）", values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5, seq: true },
   // 至少 12 个：不到 0x10000 的有 9 个，字符编码表里会碰巧全有
   { algo: "Keccak / SHA-3", part: "轮常量（低 32 位）", values: KECCAK_LO, min: 12 },
-  { algo: "SM3", part: "初始值", values: SM3_IV, min: 5 },
-  { algo: "SM3", part: "常量 T", values: SM3_T, min: 2 },
-  { algo: "SM4", part: "系统参数 FK", values: SM4_FK, min: 3 },
-  { algo: "SM4", part: "固定参数 CK", values: SM4_CK, min: 8 },
+  { algo: "SM3", part: "初始值", values: SM3_IV, min: 5, seq: true },
+  { algo: "SM3", part: "常量 T", values: SM3_T, min: 2, seq: true },
+  { algo: "SM4", part: "系统参数 FK", values: SM4_FK, min: 3, seq: true },
+  { algo: "SM4", part: "固定参数 CK", values: SM4_CK, min: 8, seq: true },
   { algo: "RIPEMD-160", part: "轮常量", values: RIPEMD160_K, min: 4 },
   { algo: "MurmurHash3", part: "常量", values: MURMUR3, min: 3 },
   { algo: "ChaCha20 / Salsa20", part: '常量 "expand 32-byte k"', values: CHACHA, min: 3 },
@@ -51307,8 +51307,8 @@ const GROUPS = [
   { algo: "FNV-1 / FNV-1a（32 位）", part: "初始值与素数", values: [2166136261, 16777619], min: 1 },
   { algo: "TEA / XTEA（也可能是黄金分割散列）", part: "常量 delta", values: [2654435769], min: 1 }
 ];
-const SHA1_INIT_GROUP = { algo: "SHA-1", part: "初始值", values: SHA1_INIT, min: 4 };
-const MD5_INIT_GROUP = { algo: "MD5", part: "初始值", values: MD5_INIT, min: 3 };
+const SHA1_INIT_GROUP = { algo: "SHA-1", part: "初始值", values: SHA1_INIT, min: 4, seq: true };
+const MD5_INIT_GROUP = { algo: "MD5", part: "初始值", values: MD5_INIT, min: 3, seq: true };
 const TABLES = [
   { algo: "AES", part: "S 盒", values: AES_SBOX },
   { algo: "AES", part: "逆 S 盒", values: AES_INV_SBOX },
@@ -51320,10 +51320,10 @@ const WORD_TABLES = [
   { algo: "SHA-512", part: "80 个轮常量（高低 32 位交替）", values: SHA512_K_64.flatMap((v) => [Number(v >> 32n), Number(v & M32)]) }
 ];
 const BIG_GROUPS = [
-  { algo: "SHA-512", part: "初始值（64 位）", values: SHA512_INIT_64, min: 5 },
-  { algo: "SHA-384", part: "初始值（64 位）", values: SHA384_INIT_64, min: 5 },
-  { algo: "SHA-512", part: "80 个轮常量（64 位）", values: SHA512_K_64, min: 8 },
-  { algo: "Keccak / SHA-3", part: "轮常量（64 位）", values: [...new Set(KECCAK_RC)], min: 8 },
+  { algo: "SHA-512", part: "初始值（64 位）", values: SHA512_INIT_64, min: 5, seq: true },
+  { algo: "SHA-384", part: "初始值（64 位）", values: SHA384_INIT_64, min: 5, seq: true },
+  { algo: "SHA-512", part: "80 个轮常量（64 位）", values: SHA512_K_64, min: 8, seq: true },
+  { algo: "Keccak / SHA-3", part: "轮常量（64 位）", values: [...new Set(KECCAK_RC)], min: 8, seq: true },
   { algo: "xxHash64", part: "素数", values: [0x9e3779b185ebca87n, 0xc2b2ae3d27d4eb4fn, 0x165667b19e3779f9n, 0x85ebca77c2b2ae63n, 0x27d4eb2f165667c5n], min: 3 },
   { algo: "FNV-1 / FNV-1a（64 位）", part: "初始值与素数", values: [0xcbf29ce484222325n, 0x100000001b3n], min: 1 }
 ];
@@ -51414,6 +51414,29 @@ function publishedNames(ast, want = () => true) {
   });
   return out;
 }
+function cellOf(p) {
+  const at2 = (q2) => q2 && typeof q2.key === "number" && q2.parentPath?.node.start != null ? { at: q2.parentPath.node.start, i: q2.key } : null;
+  if (p.listKey === "elements" && p.parentPath?.isArrayExpression()) {
+    const arr = at2(p);
+    return arr ? { arr, slot: arr } : {};
+  }
+  const up = p.parentPath;
+  if (up?.isVariableDeclarator() || up?.isObjectProperty()) {
+    const slot2 = at2(up);
+    return slot2 ? { slot: slot2 } : {};
+  }
+  let q = p, how = "";
+  while (how.length < 120 && (q.parentPath?.isAssignmentExpression() || q.parentPath?.isBinaryExpression())) {
+    how += q.parentPath.node.type + "." + String(q.key) + " ";
+    q = q.parentPath;
+  }
+  const slot = !how ? null : q.parentPath?.isSequenceExpression() ? at2(q) : q.parentPath?.isExpressionStatement() ? at2(q.parentPath) : null;
+  return slot ? { slot: { ...slot, how } } : {};
+}
+function branchOf(p) {
+  for (let q = p; q && !q.isFunction(); q = q.parentPath) if (q.isSwitchCase()) return q.node.start != null ? { branch: q.node.start } : {};
+  return {};
+}
 function intValue(p) {
   const v = p.node.value;
   if (!Number.isInteger(v)) return null;
@@ -51456,6 +51479,60 @@ function byPosition(g, hits, spare, missing, taken) {
     want.forEach((i, j) => out.push({ expected: g.values[i] >>> 0, found: between[j].value, start: between[j].start, ...between[j].text ? { text: between[j].text } : {} }));
   }
   return out;
+}
+function byIndex(g, hits, list) {
+  const idx2 = new Map(g.values.map((v, i) => [v >>> 0, i])), votes = /* @__PURE__ */ new Map();
+  for (const h of hits) if (h.arr) {
+    const from = h.arr.i - idx2.get(h.value), k = h.arr.at + ":" + from, v = votes.get(k);
+    if (v) v.n++;
+    else votes.set(k, { at: h.arr.at, from, n: 1 });
+  }
+  const best = [...votes.values()].sort((a, b) => b.n - a.n)[0];
+  if (!best || best.n < g.values.length / 2) return null;
+  const cells = new Map(list.flatMap((l) => l.arr?.at === best.at ? [[l.arr.i - best.from, l]] : []));
+  const out = g.values.flatMap((v, i) => {
+    const c = cells.get(i);
+    return !c || !c.wide && c.value === v >>> 0 ? [] : [{ expected: v >>> 0, found: c.value, start: c.start, ...c.text ? { text: c.text } : {} }];
+  });
+  const own2 = new Set(g.values.map((v) => v >>> 0)), known = KNOWN();
+  return out.length && !out.some((x) => known.has(x.found) && !own2.has(x.found)) ? out : null;
+}
+function movedCount(at2) {
+  const ends = [];
+  for (const v of at2) {
+    let lo = 0, hi = ends.length;
+    while (lo < hi) {
+      const m = lo + hi >> 1;
+      if (ends[m] < v) lo = m + 1;
+      else hi = m;
+    }
+    ends[lo] = v;
+  }
+  return at2.length - ends.length;
+}
+function placed(g, hits) {
+  const std = g.values.map((v) => v >>> 0), at2 = new Map(std.map((v, i) => [v, i])), seen2 = /* @__PURE__ */ new Set(), list = [], all = [...hits].sort((a, b) => a.start - b.start);
+  for (const h of all) if (!seen2.has(h.value)) {
+    seen2.add(h.value);
+    list.push(h);
+  }
+  if (list.length !== std.length || all.some((_, k) => k + std.length <= all.length && std.every((v, i) => all[k + i].value === v))) return null;
+  const order = list.map((h) => h.value), init = g.part.startsWith("初始值"), home = list[0].arr, loose = { loose: true }, maybe = { order, std, ...loose };
+  const few = movedCount(order.map((v) => at2.get(v))) <= Math.max(2, std.length / 8) && !order.every((v, i) => v === std[std.length - 1 - i]);
+  if (home && list.every((h) => h.arr?.at === home.at)) {
+    const step = list[1].arr.i - home.i;
+    if (step > 2 || list.some((h, k) => h.arr.i !== home.i + k * step)) return loose;
+    return init ? { order, std } : few ? { order, std, status: "modified" } : maybe;
+  }
+  if (all.filter((h) => !$isBinaryExpression(h.node)).length > list.length || new Set(list.map((h) => h.branch)).size > 1) return loose;
+  if (std.length >= 16) return few ? { order, std, status: "modified" } : loose;
+  return init ? { order, std } : maybe;
+}
+function fifthInit(list) {
+  const four = MD5_INIT.map((v) => list.find((l) => !l.wide && l.value === v && l.slot)), first = four[0]?.slot;
+  if (!first) return null;
+  const nth = (l, i) => l?.slot?.at === first.at && l.slot.i === first.i + i && l.slot.how === first.how, next = list.find((l) => nth(l, 4));
+  return four.every(nth) && next && next.value >= 65536 && !KNOWN().has(next.value) ? next : null;
 }
 function bigNameAt(names, n) {
   let best = null;
@@ -51554,9 +51631,10 @@ function detectCryptoConstants(ast) {
   const minus = (value, p) => p.parentPath?.isBinaryExpression({ operator: "-" }) && p.parentPath.node.right === p.node && !known.has(value >>> 0) ? -value : value;
   const addLit = (raw, node2, p) => {
     if (node2.start == null) return;
-    const value = minus(raw, p);
+    let value = minus(raw, p);
+    if (p.listKey === "arguments" && !known.has(value >>> 0) && known.has(-value >>> 0)) value = -value;
     const { key, fn } = fnOf(p);
-    lits.push({ value: value >>> 0, start: node2.start, node: node2, fnKey: key, fn });
+    lits.push({ value: value >>> 0, start: node2.start, node: node2, fnKey: key, fn, ...cellOf(p), ...known.has(value >>> 0) ? branchOf(p) : {} });
     const i = MD5_T.indexOf(value >>> 0), up = p.parentPath;
     if (i >= 0 && up?.isCallExpression() && up.node.arguments.includes(node2)) beside.push({ i, args: up.node.arguments.filter((a) => a !== node2) });
   };
@@ -51639,13 +51717,13 @@ function detectCryptoConstants(ast) {
     NumericLiteral(p) {
       if (folded.has(p.node)) return;
       const v = p.node.value;
-      if (v < 65536 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: "-" }) && !known.has(minus(v, p) >>> 0)) return;
+      if (v < 65536 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: "-" }) && !known.has(minus(v, p) >>> 0) && !(p.listKey === "arguments" && known.has(-v >>> 0))) return;
       const iv = intValue(p);
       if (!iv) {
         const w = wideValue(p);
         if (w && w.node.start != null) {
           const { key, fn } = fnOf(p);
-          lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key, fn, wide: true, text: w.text });
+          lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key, fn, wide: true, text: w.text, ...cellOf(w.node === p.node ? p : p.parentPath) });
         }
         return;
       }
@@ -51684,7 +51762,7 @@ function detectCryptoConstants(ast) {
   }
   const out = [];
   const used = /* @__PURE__ */ new Set();
-  const groupIn = (g, list) => {
+  const groupIn = (g, list, apart = false) => {
     const want = new Set(g.values.map((v) => v >>> 0));
     const hits = list.filter((l) => !l.wide && want.has(l.value));
     const distinct = new Set(hits.map((h) => h.value));
@@ -51692,13 +51770,16 @@ function detectCryptoConstants(ast) {
     const missing = g.values.filter((v) => !distinct.has(v >>> 0));
     const modified = [];
     const spare = list.filter((l) => (l.wide || !want.has(l.value)) && !used.has(l) && l.value >= 65536);
-    for (const m of missing) {
+    const cells = g.seq && missing.length && !apart ? byIndex(g, hits, list) : null;
+    if (cells) modified.push(...cells);
+    else for (const m of missing) {
       const c = spare.find((l) => near$1(l.value, m >>> 0) && !modified.some((x) => x.start === l.start));
       if (c) modified.push({ expected: m >>> 0, found: c.value, start: c.start, ...c.text ? { text: c.text } : {} });
     }
-    if (g.ordered && missing.length > modified.length) modified.push(...byPosition(g, hits, spare, missing, modified));
+    if (!cells && g.ordered && missing.length > modified.length) modified.push(...byPosition(g, hits, spare, missing, modified));
     hits.forEach((h) => used.add(h));
-    const first = hits.reduce((a, b) => a.start <= b.start ? a : b);
+    const first = hits.reduce((a, b) => a.start <= b.start ? a : b), moved = g.seq && !missing.length && !apart ? placed(g, hits) : null;
+    const home = (modified.length || moved) && first.arr ? arrays.find((a) => a.start === first.arr.at) : void 0;
     return {
       algo: g.algo,
       part: g.part,
@@ -51707,33 +51788,30 @@ function detectCryptoConstants(ast) {
       total: g.values.length,
       modified,
       fn: first.fn,
-      anchor: first.start
+      anchor: first.start,
+      ...home?.usedIn.length ? { usedIn: home.usedIn } : {},
+      ...moved
     };
   };
+  const sha1K = SHA1_K.filter((v) => lits.some((l) => !l.wide && l.value === v)).length >= 3;
   for (const list of byFn.values()) {
     const before = out.length;
     for (const g of GROUPS) {
       const f = groupIn(g, list);
-      if (!f) continue;
-      if (f.status === "standard" && g.part === "初始值" && (g.algo === "SHA-256" || g.algo === "SM3")) {
-        const o = outOfOrder(g.values, list);
-        if (o) f.order = o;
-      }
-      out.push(f);
+      if (f) out.push(f);
     }
     if (out.slice(before).some((f) => f.algo === "SHA-384")) {
       for (let i = out.length - 1; i >= before; i--) if (out[i].algo === "SHA-224") out.splice(i, 1);
     }
     const sha1Here = list.some((l) => l.value === 3285377520) || out.slice(before).some((f) => f.algo === "SHA-1");
-    const init = groupIn(sha1Here ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
+    const fifth = (sha1Here || sha1K) && !list.some((l) => l.value === SHA1_INIT[4]) ? fifthInit(list) : null;
+    const init = groupIn(sha1Here || fifth ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
+    if (init && fifth && !init.modified.length) {
+      init.status = "modified";
+      init.modified.push({ expected: SHA1_INIT[4], found: fifth.value, start: fifth.start, ...fifth.text ? { text: fifth.text } : {} });
+    }
     if (init) {
-      if (init.status === "standard") {
-        const o = outOfOrder(sha1Here ? SHA1_INIT : MD5_INIT, list);
-        if (o) {
-          init.startsWith = o[0];
-          init.order = o;
-        }
-      }
+      if (init.order) init.startsWith = init.order[0];
       out.push(init);
     }
   }
@@ -51741,7 +51819,7 @@ function detectCryptoConstants(ast) {
   for (const g of [...GROUPS, SHA1_INIT_GROUP, MD5_INIT_GROUP]) {
     if (g.values.length < 4 || out.some((f2) => f2.algo === g.algo && f2.part === g.part) || !g.values.every((v) => loose.has(v >>> 0))) continue;
     if (g === MD5_INIT_GROUP && out.some((f2) => f2.algo === "SHA-1")) continue;
-    const f = groupIn(g, rest);
+    const f = groupIn(g, rest, true);
     if (f) out.push({ ...f, status: "standard", modified: [], fn: null, note: "识别：" + g.algo + " 的" + g.part + "（" + f.matched + "/" + f.total + " 与标准相同，分散在几个函数里）" });
   }
   const bigBy = /* @__PURE__ */ new Map();
@@ -51752,7 +51830,20 @@ function detectCryptoConstants(ast) {
   }
   for (const list of bigBy.values()) for (const g of BIG_GROUPS) {
     const hits = list.filter((b) => g.values.includes(b.value)), matched = new Set(hits.map((b) => b.value)).size;
-    if (matched >= g.min) out.push({ algo: g.algo, part: g.part, status: matched === g.values.length ? "standard" : "partial", matched, total: g.values.length, modified: [], fn: hits[0].fn, anchor: Math.min(...hits.map((b) => b.start)) });
+    if (matched < g.min) continue;
+    const full = matched === g.values.length, seen2 = full && g.seq ? [...new Set([...hits].sort((a, b) => a.start - b.start).map((b) => b.value))] : [], off = seen2.filter((v, i) => v !== g.values[i]).length;
+    const few = off > 0 && movedCount(seen2.map((v) => g.values.indexOf(v))) <= Math.max(2, seen2.length / 8) && seen2.some((v, i) => v !== g.values[seen2.length - 1 - i]);
+    out.push({
+      algo: g.algo,
+      part: g.part,
+      status: few ? "modified" : full ? "standard" : "partial",
+      matched,
+      total: g.values.length,
+      modified: [],
+      fn: hits[0].fn,
+      anchor: Math.min(...hits.map((b) => b.start)),
+      ...few ? { note: "识别：" + g.algo + " 的" + g.part + "，" + g.values.length + " 个数值与标准相同，但先后不同（有 " + off + " 个不在标准的位置上）：多半是改过的 " + g.algo + "，标准库算不出同样的结果，要照这里的先后" } : off ? { loose: true } : {}
+    });
   }
   if (sines.length && !out.some((f) => f.algo === "MD5" && f.part === "64 个轮常量")) {
     out.push({ algo: "MD5", part: "64 个轮常量", status: "standard", matched: 64, total: 64, modified: [], fn: null, anchor: sines[0], note: "识别：像 MD5 的轮常量，用 sin 现算（|sin(i)| × 2^32，和标准的定义是同一个式子）" });
@@ -51888,10 +51979,12 @@ function shiftsBeside(at2, vars) {
   }
   return Array.from({ length: 16 }, (_, k) => out[k]).every((x) => x !== void 0) && out.some((x, k) => x !== MD5_SHIFTS[k]) ? out : null;
 }
-function outOfOrder(std, list) {
-  const want = std.map((v) => v >>> 0), seen2 = [];
-  for (const l of [...list].sort((a, b) => a.start - b.start)) if (!l.wide && want.includes(l.value) && !seen2.includes(l.value)) seen2.push(l.value);
-  return seen2.every((v, i) => v === want[i]) ? null : seen2;
+const isAltered = (f) => f.status === "modified" || !!f.order && !f.loose || !!f.shifts;
+function orderText(f) {
+  const order = f.order ?? [], std = f.std ?? [], off = order.flatMap((v, i) => v === std[i] ? [] : [i]);
+  if (off.length === 2) return hex(std[off[0]]) + " 和 " + hex(std[off[1]]) + " 互换了位置";
+  if (order.length <= 8 || !off.length) return "依次是 " + order.map(hex).join("、");
+  return "有 " + off.length + " 个不在标准的位置上，第一处是第 " + (off[0] + 1) + " 个：标准是 " + hex(std[off[0]]) + "，这里是 " + hex(order[off[0]]);
 }
 function aesBoxes(ast) {
   const out = [];
@@ -51917,8 +52010,10 @@ function aesBoxes(ast) {
 }
 function findingNote(f) {
   if (f.note) return f.note;
-  if (f.shifts && f.status === "standard" && f.startsWith === void 0) return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同），但左移的位数和标准不同（这里是 " + f.shifts.join("、") + "）：多半是改过的 MD5，标准库算不出同样的结果";
-  if (f.startsWith !== void 0) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（标准从 " + hex(MD5_INIT[0]) + " 写起，这里从 " + hex(f.startsWith) + " 写起）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后赋值";
+  if (f.shifts && f.status === "standard" && !f.order) return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同），但左移的位数和标准不同（这里是 " + f.shifts.join("、") + "）：多半是改过的 MD5，标准库算不出同样的结果";
+  if (f.loose) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但代码里写的先后不同" + (f.order ? "（" + orderText(f) + "）" : "") + "：可能只是语句被打乱了、倒着写，也可能改过，要看算出来的结果";
+  if (f.startsWith !== void 0 && f.startsWith !== MD5_INIT[0]) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（标准从 " + hex(MD5_INIT[0]) + " 写起，这里从 " + hex(f.startsWith) + " 写起）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后赋值";
+  if (f.order) return "识别：" + f.algo + " 的" + f.part + "，" + f.total + " 个数值与标准相同，但先后不同（" + orderText(f) + "）：多半是改过的 " + f.algo + "，标准库算不出同样的结果，要照这里的先后" + (f.part.startsWith("初始值") ? "赋值" : "");
   if (f.status === "standard") return "识别：" + f.algo + " 的" + f.part + "（" + f.matched + "/" + f.total + " 与标准相同）";
   if (f.status === "partial") return "识别：像 " + f.algo + " 的" + f.part + "（只找到 " + f.matched + "/" + f.total + " 个，其余可能是运行时算的或被拆开写的）";
   const diff = f.modified.slice(0, 3).map((m) => (m.text ?? hex(m.found)) + "（标准 " + hex(m.expected) + "）").join("、");
@@ -64298,233 +64393,235 @@ export {
   traverseWhere as F,
   $isFunction as G,
   $isExpression as H,
-  $isOptionalCallExpression as I,
-  $isImport as J,
-  $isSuper as K,
-  $isTemplateLiteral as L,
-  someNode as M,
-  detectCryptoConstants as N,
-  $traverseFast as O,
-  $isWithStatement as P,
-  parseCode as Q,
-  $getBindingIdentifiers as R,
-  $isOptionalMemberExpression as S,
-  $isObjectProperty as T,
-  $isSequenceExpression as U,
-  $isAssignmentExpression as V,
-  $isAwaitExpression as W,
-  $isConditionalExpression as X,
-  $isNewExpression as Y,
-  $isParenthesizedExpression as Z,
+  isAltered as I,
+  $isOptionalCallExpression as J,
+  $isImport as K,
+  $isSuper as L,
+  $isTemplateLiteral as M,
+  someNode as N,
+  detectCryptoConstants as O,
+  $traverseFast as P,
+  $isWithStatement as Q,
+  parseCode as R,
+  $getBindingIdentifiers as S,
+  $isOptionalMemberExpression as T,
+  $isObjectProperty as U,
+  $isSequenceExpression as V,
+  $isAssignmentExpression as W,
+  $isAwaitExpression as X,
+  $isConditionalExpression as Y,
+  $isNewExpression as Z,
   _traverse as _,
   $isIdentifier as a,
-  $isTemplateElement as a$,
-  $isProgram as a0,
-  $isVariableDeclarator as a1,
-  $isForXStatement as a2,
-  $isArrowFunctionExpression as a3,
-  $isThrowStatement as a4,
-  $isIfStatement as a5,
-  $isForStatement as a6,
-  freshScopes as a7,
-  walk as a8,
-  $cloneNode as a9,
-  $valueToNode as aA,
-  libExports as aB,
-  evalStringInfo as aC,
-  $isEmptyStatement as aD,
-  $isLiteral as aE,
-  $isObjectMethod as aF,
-  $isValidIdentifier as aG,
-  $inherits as aH,
-  $isRestElement as aI,
-  reflectiveIn as aJ,
-  arrayTableReads as aK,
-  itemMayYield as aL,
-  $nullLiteral as aM,
-  $isTaggedTemplateExpression as aN,
-  $isPattern as aO,
-  $isObjectPattern as aP,
-  memberName$1 as aQ,
-  $isAssignmentPattern as aR,
-  $isDoWhileStatement as aS,
-  $isYieldExpression as aT,
-  $isForInStatement as aU,
-  $isMetaProperty as aV,
-  $isDebuggerStatement as aW,
-  $isTSAsExpression as aX,
-  $isTSTypeAssertion as aY,
-  $inheritLeadingComments as aZ,
-  $inheritTrailingComments as a_,
-  $objectProperty as aa,
-  edited as ab,
-  $isBooleanLiteral as ac,
-  $isNullLiteral as ad,
-  $isBigIntLiteral as ae,
-  $isPrivateName as af,
-  $isClass as ag,
-  $isV8IntrinsicIdentifier as ah,
-  $sequenceExpression as ai,
-  $isTryStatement as aj,
-  $isBreakStatement as ak,
-  rotationTarget as al,
-  $isSwitchStatement as am,
-  $isUpdateExpression as an,
-  $expressionStatement as ao,
-  $blockStatement as ap,
-  $isSwitchCase as aq,
-  $isLoop as ar,
-  $isContinueStatement as as,
-  $isClassDeclaration as at,
-  generateCode as au,
-  computeScriptHash as av,
-  getScriptAst as aw,
-  findCallPathsAt as ax,
-  replacementParentProblem as ay,
-  literalTextOf as az,
+  $inheritTrailingComments as a$,
+  $isParenthesizedExpression as a0,
+  $isProgram as a1,
+  $isVariableDeclarator as a2,
+  $isForXStatement as a3,
+  $isArrowFunctionExpression as a4,
+  $isThrowStatement as a5,
+  $isIfStatement as a6,
+  $isForStatement as a7,
+  freshScopes as a8,
+  walk as a9,
+  literalTextOf as aA,
+  $valueToNode as aB,
+  libExports as aC,
+  evalStringInfo as aD,
+  $isEmptyStatement as aE,
+  $isLiteral as aF,
+  $isObjectMethod as aG,
+  $isValidIdentifier as aH,
+  $inherits as aI,
+  $isRestElement as aJ,
+  reflectiveIn as aK,
+  arrayTableReads as aL,
+  itemMayYield as aM,
+  $nullLiteral as aN,
+  $isTaggedTemplateExpression as aO,
+  $isPattern as aP,
+  $isObjectPattern as aQ,
+  memberName$1 as aR,
+  $isAssignmentPattern as aS,
+  $isDoWhileStatement as aT,
+  $isYieldExpression as aU,
+  $isForInStatement as aV,
+  $isMetaProperty as aW,
+  $isDebuggerStatement as aX,
+  $isTSAsExpression as aY,
+  $isTSTypeAssertion as aZ,
+  $inheritLeadingComments as a_,
+  $cloneNode as aa,
+  $objectProperty as ab,
+  edited as ac,
+  $isBooleanLiteral as ad,
+  $isNullLiteral as ae,
+  $isBigIntLiteral as af,
+  $isPrivateName as ag,
+  $isClass as ah,
+  $isV8IntrinsicIdentifier as ai,
+  $sequenceExpression as aj,
+  $isTryStatement as ak,
+  $isBreakStatement as al,
+  rotationTarget as am,
+  $isSwitchStatement as an,
+  $isUpdateExpression as ao,
+  $expressionStatement as ap,
+  $blockStatement as aq,
+  $isSwitchCase as ar,
+  $isLoop as as,
+  $isContinueStatement as at,
+  $isClassDeclaration as au,
+  generateCode as av,
+  computeScriptHash as aw,
+  getScriptAst as ax,
+  findCallPathsAt as ay,
+  replacementParentProblem as az,
   $isArrayExpression as b,
-  findFunctionPathsByEntry as b$,
-  isDirectEvalCall as b0,
-  $isRegExpLiteral as b1,
-  SUM as b2,
-  bail as b3,
-  Obj as b4,
-  $isNodesEquivalent as b5,
-  $isObjectMember as b6,
-  $isClassProperty as b7,
-  $isClassMethod as b8,
-  Interp as b9,
-  kindCounts as bA,
-  hashCandidates as bB,
-  STANDARD_VECTORS as bC,
-  generateCodeWithLineOrigins as bD,
-  moveNotesToLineEndMapped as bE,
-  walkPlaced as bF,
-  $isScopable as bG,
-  $isDeclaration as bH,
-  $parenthesizedExpression as bI,
-  aliasPairKey as bJ,
-  $variableDeclaration as bK,
-  $variableDeclarator as bL,
-  paneFacts as bM,
-  packView as bN,
-  lineStarts as bO,
-  CODE_CHUNK_ROWS as bP,
-  rowsHeight as bQ,
-  scriptTree as bR,
-  globalIdiomRefs as bS,
-  arrayTables as bT,
-  tableElementText as bU,
-  rotatedTable as bV,
-  GLOBAL_IDIOM_NAMES as bW,
-  $objectExpression as bX,
-  $functionExpression as bY,
-  libExports$2 as bZ,
-  manualKey as b_,
-  HandOver as ba,
-  $isStatement as bb,
-  $isFile as bc,
-  $isImportDeclaration as bd,
-  $isExportDeclaration as be,
-  $isCatchClause as bf,
-  $isStaticBlock as bg,
-  Bail as bh,
-  Thrown as bi,
-  Env as bj,
-  dryResultOf as bk,
-  trackScopes as bl,
-  evalOfString as bm,
-  annotateEvalStrings as bn,
-  attachEvalAnnotations as bo,
-  $addComment as bp,
-  writtenGlobals as bq,
-  readsFreeGlobal as br,
-  detectInterpreters as bs,
-  applySemanticNames as bt,
-  fieldValueText as bu,
-  addLineNote as bv,
-  findingNote as bw,
-  interpreterNote as bx,
-  handlerNote as by,
-  handlerKindText as bz,
+  manualKey as b$,
+  $isTemplateElement as b0,
+  isDirectEvalCall as b1,
+  $isRegExpLiteral as b2,
+  SUM as b3,
+  bail as b4,
+  Obj as b5,
+  $isNodesEquivalent as b6,
+  $isObjectMember as b7,
+  $isClassProperty as b8,
+  $isClassMethod as b9,
+  handlerKindText as bA,
+  kindCounts as bB,
+  hashCandidates as bC,
+  STANDARD_VECTORS as bD,
+  generateCodeWithLineOrigins as bE,
+  moveNotesToLineEndMapped as bF,
+  walkPlaced as bG,
+  $isScopable as bH,
+  $isDeclaration as bI,
+  $parenthesizedExpression as bJ,
+  aliasPairKey as bK,
+  $variableDeclaration as bL,
+  $variableDeclarator as bM,
+  paneFacts as bN,
+  packView as bO,
+  lineStarts as bP,
+  CODE_CHUNK_ROWS as bQ,
+  rowsHeight as bR,
+  scriptTree as bS,
+  globalIdiomRefs as bT,
+  arrayTables as bU,
+  tableElementText as bV,
+  rotatedTable as bW,
+  GLOBAL_IDIOM_NAMES as bX,
+  $objectExpression as bY,
+  $functionExpression as bZ,
+  libExports$2 as b_,
+  Interp as ba,
+  HandOver as bb,
+  $isStatement as bc,
+  $isFile as bd,
+  $isImportDeclaration as be,
+  $isExportDeclaration as bf,
+  $isCatchClause as bg,
+  $isStaticBlock as bh,
+  Bail as bi,
+  Thrown as bj,
+  Env as bk,
+  dryResultOf as bl,
+  trackScopes as bm,
+  evalOfString as bn,
+  annotateEvalStrings as bo,
+  attachEvalAnnotations as bp,
+  $addComment as bq,
+  writtenGlobals as br,
+  readsFreeGlobal as bs,
+  detectInterpreters as bt,
+  applySemanticNames as bu,
+  fieldValueText as bv,
+  addLineNote as bw,
+  findingNote as bx,
+  interpreterNote as by,
+  handlerNote as bz,
   $isStringLiteral as c,
-  HIGHLIGHT_MAX_LINES as c$,
-  resolveFunctionName as c0,
-  resolveCalleeIdentity as c1,
-  argsCallee as c2,
-  resolveWrappedCall as c3,
-  hasConstMemberArgs as c4,
-  callArgValues as c5,
-  wrapperInnerCallOf as c6,
-  lineStartOffsets as c7,
-  isSelfReplacementOf as c8,
-  cacheShapeRecipe as c9,
-  parseGlobalValues as cA,
-  VM_KIND_TEXT as cB,
-  $isReferenced as cC,
-  traverseLight as cD,
-  fnName as cE,
-  lightPathsTo as cF,
-  NeedScope as cG,
-  LightPath as cH,
-  boundInside as cI,
-  stringStarts as cJ,
-  $isArgumentPlaceholder as cK,
-  $isLVal as cL,
-  $isForOfStatement as cM,
-  $thisExpression as cN,
-  $isClassPrivateMethod as cO,
-  $isExportSpecifier as cP,
-  extractWireFields as cQ,
-  $isClassPrivateProperty as cR,
-  vmReturnChain as cS,
-  aesBoxes as cT,
-  packChanges as cU,
-  changeCount as cV,
-  unpackChanges as cW,
-  planSemanticNames as cX,
-  observedConstantFields as cY,
-  changeAt as cZ,
-  highlightLines as c_,
-  applyPrivateCache as ca,
-  analyzeFunctionFeatures as cb,
-  runtimeValue as cc,
-  $file as cd,
-  $program as ce,
-  $isArrayPattern as cf,
-  walkUp as cg,
-  guessByShape as ch,
-  publishedNames as ci,
-  $isClassExpression as cj,
-  unpackSpans as ck,
-  freeGlobalReads as cl,
-  listEvalDecoderCalls as cm,
-  structuralNamesAt as cn,
-  resolvePauseBindings as co,
-  pausedFunctionRange as cp,
-  indexInBatch as cq,
-  captureAt as cr,
-  BatchWriter as cs,
-  batchSize as ct,
-  literalAt as cu,
-  standardVectorMatch as cv,
-  packSpans as cw,
-  aliasPairsExpression as cx,
-  informative as cy,
-  globalValuesExpression as cz,
+  changeAt as c$,
+  findFunctionPathsByEntry as c0,
+  resolveFunctionName as c1,
+  resolveCalleeIdentity as c2,
+  argsCallee as c3,
+  resolveWrappedCall as c4,
+  hasConstMemberArgs as c5,
+  callArgValues as c6,
+  wrapperInnerCallOf as c7,
+  lineStartOffsets as c8,
+  isSelfReplacementOf as c9,
+  informative as cA,
+  globalValuesExpression as cB,
+  parseGlobalValues as cC,
+  VM_KIND_TEXT as cD,
+  $isReferenced as cE,
+  traverseLight as cF,
+  fnName as cG,
+  lightPathsTo as cH,
+  NeedScope as cI,
+  LightPath as cJ,
+  boundInside as cK,
+  stringStarts as cL,
+  $isArgumentPlaceholder as cM,
+  $isLVal as cN,
+  $isForOfStatement as cO,
+  $thisExpression as cP,
+  $isClassPrivateMethod as cQ,
+  $isExportSpecifier as cR,
+  extractWireFields as cS,
+  $isClassPrivateProperty as cT,
+  vmReturnChain as cU,
+  aesBoxes as cV,
+  packChanges as cW,
+  changeCount as cX,
+  unpackChanges as cY,
+  planSemanticNames as cZ,
+  observedConstantFields as c_,
+  cacheShapeRecipe as ca,
+  applyPrivateCache as cb,
+  analyzeFunctionFeatures as cc,
+  runtimeValue as cd,
+  $file as ce,
+  $program as cf,
+  $isArrayPattern as cg,
+  walkUp as ch,
+  orderText as ci,
+  guessByShape as cj,
+  publishedNames as ck,
+  $isClassExpression as cl,
+  unpackSpans as cm,
+  freeGlobalReads as cn,
+  listEvalDecoderCalls as co,
+  structuralNamesAt as cp,
+  resolvePauseBindings as cq,
+  pausedFunctionRange as cr,
+  indexInBatch as cs,
+  captureAt as ct,
+  BatchWriter as cu,
+  batchSize as cv,
+  literalAt as cw,
+  standardVectorMatch as cx,
+  packSpans as cy,
+  aliasPairsExpression as cz,
   $isFunctionDeclaration as d,
-  highlightLinesFrom as d0,
-  unpackState as d1,
-  HIGHLIGHT_START as d2,
-  packState as d3,
-  spanCount as d4,
-  countRule as d5,
-  plainJson as d6,
-  dryRunScript as d7,
-  requestLabel as d8,
-  matchPauseValues as d9,
-  recordFieldObservations as da,
-  __vitePreload as db,
+  highlightLines as d0,
+  HIGHLIGHT_MAX_LINES as d1,
+  highlightLinesFrom as d2,
+  unpackState as d3,
+  HIGHLIGHT_START as d4,
+  packState as d5,
+  spanCount as d6,
+  countRule as d7,
+  plainJson as d8,
+  dryRunScript as d9,
+  requestLabel as da,
+  matchPauseValues as db,
+  recordFieldObservations as dc,
+  __vitePreload as dd,
   $isReturnStatement as e,
   $isExpressionStatement as f,
   $isCallExpression as g,
