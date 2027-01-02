@@ -12,7 +12,7 @@ import { inspectedTabId } from './dom.js';
 import { hostOf, shortUrl } from './text.js';
 import { rtLog } from './log.js';
 import { session } from './session.js';
-import { docUrls, isInlineScript, parsedAt, scripts } from './script-store.js';
+import { discoveredScripts, docUrls, isInlineScript, parsedAt, scripts, unlistedIdOf } from './script-store.js';
 import { unlistedScripts } from './decoder-list.js';
 import { actionLink, provLine, whyUnsure } from './detail-lines.js';
 import { type LocalOwner, localLanes, localTry, stopLocalWorker } from './local-worker.js';
@@ -281,12 +281,17 @@ async function seedFromNative(row: CallRecordRow): Promise<void> {
 }
 /** 告诉过后台要留着的（见 tellKept） */
 const keptTold = new Set<number>();
+/** 上一次对的时候有哪些请求、调用 */
+let keptAt = '';
 /**
  * 2027-01-02：按写法猜的函数，返回值进了选中的那个接口的请求：就是要找的，告诉后台别当成噪音撤掉（call-recorder.ts 的 keep）。
  * 只看这一个接口的请求：安全、上报脚本自己的请求里也有它们函数的返回值，那些照样该撤
  */
 function tellKept(): void {
   if (!callRec.active || !callRec.want) return;
+  const at = requests.length + ':' + (requests[requests.length - 1]?.requestId ?? '') + ':' + (cryptoCalls[cryptoCalls.length - 1]?.seq ?? '') + ':' + cryptoCalls.length;
+  if (at === keptAt) return;
+  keptAt = at;
   const sent = requests.slice(-40).filter((r) => r.time >= callRec.startedAt && (samePath(r.url, callRec.want) || samePlace(r.url, callRec.want)));
   const rows = sent.length ? cryptoCalls.slice(-300).filter((c) => c.ret && c.time >= callRec.startedAt && !keptTold.has(c.point) && /^(?:shape|traced)$/.test(recPoints[c.point]?.kind ?? '')) : [];
   if (!rows.length) return;
@@ -354,6 +359,8 @@ export function expandOnPath(): void {
   }
 }
 interface Planned { point: CallRecordPoint; key: string; depth: number; pre?: CallRecordFound[]; chain?: ChainArm[]; score?: number; sc?: Script; /** 函数体在原文的哪一段 */ body?: [number, number]; asked?: true }
+/** 按哪一份下断点：同样内容生成过好几次的（隔一会儿 eval 一次），早的可能已经回收了，下不上，用最新的那份 */
+const copyOf = (sc: Script): DiscoveredScript | undefined => (!sc.url || sc.byHash ? discoveredScripts.get(unlistedIdOf.get(sc) ?? '') : undefined) ?? runtimeOf(sc);
 /** 一个脚本里认出的加密函数 */
 function entriesIn(sc: Script, d: DiscoveredScript, got: RecordScan): Planned[] {
   const out: Planned[] = [];
@@ -399,33 +406,61 @@ function looseScripts(): Script[] {
 // 一类网站每次翻页以后换一份签名代码（地址后面的参数、函数名、常量都变），下一次翻页用的是新的那份：函数只在点「记录加密调用」的那一刻找过一遍，
 // 第一次翻页还记得到，第二次起一次也没有。现在新来的脚本在后台分析一遍，里面的函数加进来；同一份换过好几版的，旧的那几版撤掉断点，不越积越多
 
+/** 脚本来了以后攒这么久一起看；一份里最多加几个认出的加密函数、几个按写法挑的 */
+const JOIN_WAIT_MS = 150, JOIN_ENTRIES = 30, JOIN_SHAPES = 12;
+/** 同一份脚本留最近几版；加进来的一共留多少个函数（后台一共记 400 个，满了新的就加不进去） */
+const JOIN_VERSIONS = 3, JOIN_POINTS = 200;
 /**
- * 脚本来了以后攒这么久一起看；一次记录里最多看这么多份；一份里最多加几个认出的加密函数、几个按写法挑的；同一份脚本留最近几版，
- * 加进来的一共留多少个函数（最早的先撤；后台一共记 400 个，满了新的就加不进去）
+ * 一阵最多看这么多份，每隔这么久补一份：网页一直在生成新代码的，不能占着 Worker 一份接一份地分析。用完了不扔掉，补上以后从最新的看起。
+ * 2027-01-02 ob-recover-0c 审出来的：原来一次记录一共只看 80 份，每秒 eval 一次的网页一分多钟就用完，以后新来的签名代码再也不看
  */
-const JOIN_WAIT_MS = 150, JOIN_SCRIPTS = 80, JOIN_ENTRIES = 30, JOIN_SHAPES = 12, JOIN_VERSIONS = 3, JOIN_POINTS = 200;
+const JOIN_BURST = 60, JOIN_EVERY_MS = 1000;
 /** 看过的脚本；eval 出来的按长度、开头记（只差几个字面量的算同一份，由后台跟进），和里面记着的函数的原文 */
 let joinSeen = new WeakSet<Script>();
 const joinTexts = new Map<string, string[]>();
-/** 加进来的各份，新的在后：在哪里（地址去掉参数；没有地址的都算一处）、长度、有哪几种函数、是第几个 */
-let joinAdded: { where: string; size: number; kinds: string; points: number[] }[] = [];
+/** 分析过、里面没有要记的（looseKey）：网页隔一会儿 eval 一次同样的代码，不用再看 */
+const joinEmpty = new Set<string>();
+/** 加进来的各份，先来的在前。code：里面的函数去掉名字、字符串、数字以后是什么样；size：整份脚本多长；loose：没有地址的，在 joinTexts 里的键 */
+interface Joined { code: string; size: number; points: number[]; at: number; loose?: string }
+let joinAdded: Joined[] = [];
 /** 和选中的请求有关的脚本（开始记录时定的）：地址去掉参数 */
 const joinNear = new Set<string>();
-let joinTimer = 0, joining = false, joinCount = 0, joinLogs = 0, joinSealed = false;
+let joinTimer = 0, joinLater = 0, joining = false, joinRoom = JOIN_BURST, joinRoomAt = 0, joinLogs = 0, joinBusySaid = false, joinSealed = false;
 const pathOf = (url: string): string => url.split(/[?#]/)[0];
 /** 和网页同一个主机的脚本 */
 const ownHost = (sc: Script): boolean => /^https?:/.test(sc.url) && hostOf(sc.url) === hostOf(pageHref());
 const looseKey = (sc: Script): string => sc.source.length + '\n' + sc.source.slice(0, 200);
 const fnText = (x: Planned): string => (x.sc && x.body ? x.sc.source.slice(...x.body) : '');
+const WORDS = new Set('async await break case catch class const continue default delete do else extends false finally for function if in instanceof let new null of return super switch this throw true try typeof var void while with yield'.split(' '));
+/** 函数去掉名字、字符串、数字、空白、注释以后的样子：一样的才是同一份代码换了一版 */
+const bare = (code: string): string => code.slice(0, 4000).replace(/\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\[\s\S])*`/g, (x) => (x[0] === '/' ? '' : '"')).replace(/\/\/[^\n]*/g, '').replace(/(?<![\w$])\d[\w.]*/g, '0').replace(/[A-Za-z_$][\w$]*/g, (x) => (WORDS.has(x) ? x : 'x')).replace(/\s+/g, '');
+/** 还有名额没有，有就用掉一个（见 JOIN_BURST） */
+function takeRoom(): boolean {
+  const now = Date.now();
+  joinRoom = Math.min(JOIN_BURST, joinRoom + Math.max(0, now - joinRoomAt) / JOIN_EVERY_MS);
+  joinRoomAt = now;
+  if (joinRoom < 1) return false;
+  joinRoom--;
+  return true;
+}
+/** 这几个函数最后一次被调用是什么时候；没有过的是 0 */
+function lastUse(points: number[]): number {
+  for (let i = cryptoCalls.length - 1; i >= 0; i--) if (points.includes(cryptoCalls[i].point)) return cryptoCalls[i].time;
+  return 0;
+}
 /** 开始记录了。seen：找函数那一刻已经有的脚本，都算看过（没挑上的也是）；从那以后、等后台下断点的时候来的，接着就看。sent：记着的函数 */
 function joinBegin(seen: WeakSet<Script>, sent: Planned[], near: Set<Script>, sealed: boolean): void {
   joinSeen = seen;
   joinTexts.clear();
   joinAdded = [];
+  joinEmpty.clear();
   joinNear.clear();
   for (const sc of near) if (sc.url) joinNear.add(pathOf(sc.url));
   for (const x of sent) if (x.sc && !x.sc.url) { const k = looseKey(x.sc); joinTexts.set(k, [...(joinTexts.get(k) ?? []), fnText(x)]); }
-  joinCount = joinLogs = 0;
+  joinRoom = JOIN_BURST;
+  joinRoomAt = Date.now();
+  joinLogs = 0;
+  joinBusySaid = false;
   joinSealed = sealed;
   joinSoon();
 }
@@ -434,19 +469,23 @@ export function joinSoon(): void {
   joinTimer = window.setTimeout(() => { joinTimer = 0; void joinFresh(); }, JOIN_WAIT_MS);
 }
 onFreshScript(joinSoon);
-/** 新来的脚本，新的在前 */
+/** 新来的、要看的脚本，最新的在前 */
 function freshScripts(): Script[] {
-  const loose = unlistedScripts(true).filter((x) => !joinSeen.has(x)), listed = scripts.filter((x) => !joinSeen.has(x)).reverse(), out: Script[] = [];
-  for (const sc of [...loose, ...listed]) {
-    if (!runtimeOf(sc)) continue; // 调试器还没报到：报到了再来
+  const order = new Map([...discoveredScripts.keys()].map((id, i) => [id, i])), out: { sc: Script; n: number }[] = [];
+  for (const sc of [...unlistedScripts(true), ...scripts]) {
+    if (joinSeen.has(sc)) continue;
+    const d = copyOf(sc);
+    if (!d) continue; // 调试器还没报到：报到了再来
     joinSeen.add(sc);
-    if (!scanWants(sc)) continue;
+    const wants = scanWants(sc), known = wants && scanBy.get(wants.key), key = looseKey(sc);
+    // 里面没有要记的：看一眼就知道的、分析过同样内容的、同一处隔一会儿又生成一份的（只差几个字面量）
+    if (!wants || (known && !known.entries.length && !known.shapes.length) || (!sc.url && joinEmpty.has(key))) continue;
     // 只差几个字面量、记着的函数原样都在里面的：后台在 eval 那一处跟进了（见 looseScripts），再加就记两遍
-    const had = sc.url ? undefined : joinTexts.get(looseKey(sc));
+    const had = sc.url ? undefined : joinTexts.get(key);
     if (had?.length && had.every((x) => x && sc.source.includes(x))) continue;
-    out.push(sc);
+    out.push({ sc, n: order.get(d.scriptId) ?? 0 });
   }
-  return out;
+  return out.sort((x, y) => y.n - x.n).map((x) => x.sc);
 }
 async function joinFresh(): Promise<void> {
   // 换了网页的按新网页重新来（followPage），不在这里加
@@ -454,19 +493,42 @@ async function joinFresh(): Promise<void> {
   joining = true;
   const began = callRec.startedAt, on = (): boolean => callRec.active && callRec.startedAt === began && callRec.doc === session.docStartedAt;
   try {
+    // 一次看一份，看完再挑：等的时候来了更新的，先看更新的
     for (let list = freshScripts(); list.length && on(); list = freshScripts()) {
-      for (const sc of list) {
-        if (joinCount >= JOIN_SCRIPTS || !on()) return;
-        joinCount++;
-        for (const m of scriptMarks(sc)) plannedScripts.add(m);
-        const got = await scanForRecord(sc, 'rec'), d = runtimeOf(sc);
-        if (!got || !d || !on()) continue;
-        const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known = new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
-        const shapes = shapesIn(sc, d, got, known).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all = [...entries, ...shapes];
-        if (all.length) await joinPoints(sc, all, entries.length, on);
+      const [sc, ...later] = list;
+      for (const x of later) joinSeen.delete(x);
+      // 分析过同样内容的（只是地址换了）不占名额
+      if (!scanBy.has(scanWants(sc)!.key) && !takeRoom()) {
+        joinSeen.delete(sc);
+        if (!joinBusySaid) { joinBusySaid = true; rtLog('info', '记录加密调用：网页一直在生成新的脚本，来不及一份份看，隔一秒看最新的一份'); }
+        clearTimeout(joinLater);
+        joinLater = window.setTimeout(joinSoon, JOIN_EVERY_MS);
+        return;
       }
+      for (const m of scriptMarks(sc)) plannedScripts.add(m);
+      const got = await scanForRecord(sc, 'rec'), d = copyOf(sc);
+      if (!got || !on()) continue;
+      if (!got.entries.length && !got.shapes.length) { if (!sc.url) joinEmpty.add(looseKey(sc)); continue; }
+      if (!d) continue;
+      const entries = entriesIn(sc, d, got).filter((x) => !recKeyTo.has(x.key)).slice(0, JOIN_ENTRIES), known = new Set([...recKeyTo.keys(), ...entries.map((x) => x.key)]);
+      const shapes = shapesIn(sc, d, got, known).sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, JOIN_SHAPES), all = [...entries, ...shapes];
+      if (all.length) await joinPoints(sc, all, entries.length, on);
     }
   } finally { joining = false; }
+}
+/**
+ * 加进来以后，哪几份可以撤掉：同一份代码（函数的写法一样、整份长度差不多）后面又来了 JOIN_VERSIONS 版以上、下一版来了以后再没有被调用过的；
+ * 一共还是太多的，最久没被调用的先撤，返回值进了要找的那个请求的（见 tellKept）最后撤。
+ * 2027-01-02 ob-recover-0c 审出来的：原来只比长度、函数的个数，网页同时在用的几段不同的代码也当成旧版撤了
+ */
+function joinOld(now: Joined): Joined[] {
+  const same = joinAdded.filter((v) => v.code === now.code && Math.abs(v.size - now.size) <= now.size * 0.15), old = same.filter((v, i) => i < same.length - JOIN_VERSIONS && lastUse(v.points) < same[i + 1].at);
+  let total = joinAdded.reduce((n, v) => n + (old.includes(v) ? 0 : v.points.length), 0);
+  if (total > JOIN_POINTS) {
+    const rest = joinAdded.filter((v) => v !== now && !old.includes(v)).map((v) => ({ v, kept: Number(v.points.some((i) => keptTold.has(i))), use: Math.max(v.at, lastUse(v.points)) })).sort((x, y) => x.kept - y.kept || x.use - y.use);
+    for (const { v } of rest) { if (total <= JOIN_POINTS) break; old.push(v); total -= v.points.length; }
+  }
+  return old;
 }
 async function joinPoints(sc: Script, all: Planned[], entries: number, on: () => boolean): Promise<void> {
   const far = !!sc.url && !sc.byHash && joinNear.size > 0 && !joinNear.has(pathOf(sc.url)) && !isInlineScript(sc) && !ownHost(sc);
@@ -484,13 +546,12 @@ async function joinPoints(sc: Script, all: Planned[], entries: number, on: () =>
   if (!points.length) return;
   if (entries) callRec.scripts++;
   if (!sc.url) joinTexts.set(looseKey(sc), all.map(fnText));
-  // 同一份的旧版：长度差不多、函数的个数和种类都一样、比它早来的，只留最近几版
-  const now = { where: sc.url && !sc.byHash ? pathOf(sc.url) : sc.url ? '(插进网页的)' : '(eval)', size: sc.source.length, kinds: all.map((x) => x.point.kind).join(' '), points };
+  const now: Joined = { code: all.map((x) => x.point.kind + bare(fnText(x))).join('\n'), size: sc.source.length, points, at: Date.now(), ...(sc.url ? {} : { loose: looseKey(sc) }) };
   joinAdded.push(now);
-  const same = joinAdded.filter((v) => v.where === now.where && v.kinds === now.kinds && Math.abs(v.size - now.size) <= now.size * 0.15), old = same.slice(0, Math.max(0, same.length - JOIN_VERSIONS));
-  let total = joinAdded.filter((v) => !old.includes(v)).reduce((n, v) => n + v.points.length, 0);
-  for (const v of joinAdded) { if (total <= JOIN_POINTS) break; if (v !== now && !old.includes(v)) { old.push(v); total -= v.points.length; } }
+  const old = joinOld(now);
   joinAdded = joinAdded.filter((v) => !old.includes(v));
+  // 撤掉的那一份以后又来了：重新加
+  for (const v of old) if (v.loose) joinTexts.delete(v.loose);
   const gone = old.flatMap((v) => v.points);
   if (gone.length) {
     for (const i of gone) { const m = recPoints[i]; if (!m) continue; if (m.kind === 'shape') callRec.shapes--; else callRec.points--; if (recKeyTo.get(m.key) === i) recKeyTo.delete(m.key); m.ok = false; }
@@ -582,7 +643,7 @@ export async function startCallRecording(follow = false): Promise<void> {
       if (!localLanes.scan.running && !localLanes.scan.queue.length) stopLocalWorker(localLanes.scan);
     }
     for (const sc of list) {
-      const d = runtimeOf(sc), got = scans.get(sc);
+      const d = copyOf(sc), got = scans.get(sc);
       if (!d || !got) continue;
       if (!got.entries.length) continue;
       withEntries++;
@@ -600,7 +661,7 @@ export async function startCallRecording(follow = false): Promise<void> {
     const shapes: Planned[] = [];
     const knownKeys = new Set(points.map((x) => x.key));
     for (const sc of list) {
-      const d = runtimeOf(sc), got = scans.get(sc);
+      const d = copyOf(sc), got = scans.get(sc);
       if (d && got) shapes.push(...shapesIn(sc, d, got, knownKeys));
     }
     shapes.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
@@ -686,6 +747,7 @@ export async function startCallRecording(follow = false): Promise<void> {
     callRec.active = true;
     joinBegin(seen, sent, near, sealed);
     keptTold.clear();
+    keptAt = '';
     callRec.want = selReq?.url ?? '';
     callRec.doc = doc;
     callRec.page = page;
