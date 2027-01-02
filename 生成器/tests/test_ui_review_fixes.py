@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         assert app.generated == out and app.view.runnable is True
         cfg_path = out / "运行代码" / "config.json"
         script_p = out / "运行代码" / "翻页获取数据.py"
-        assert json.loads(cfg_path.read_text(encoding="utf-8"))["endPage"] == 3
+        assert json.loads(cfg_path.read_text(encoding="utf-8"))["endPage"] == 0   # 算出来的页数只显示在界面上
         assert app.end_var.get() == "3"
         script_before = script_p.read_bytes()
         # 用户生成后改了输入框再点运行
@@ -132,8 +132,8 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
 
         # ── 2) P1-07 结束页写入失败：不得显示成功/启用运行 ──
         out2 = tdp / "proj-fail"
-        orig_set_end = app_module.set_project_end_page
-        app_module.set_project_end_page = lambda project_dir, end_page: False
+        orig_set_pages = app_module.set_project_pages
+        app_module.set_project_pages = lambda *args, **options: False
         try:
             app.round_var.set(str(rd))
             app.out_var.set(str(out2))
@@ -143,7 +143,7 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
             app.on_generate()
             wait_generate()
         finally:
-            app_module.set_project_end_page = orig_set_end
+            app_module.set_project_pages = orig_set_pages
         lg = app.text.get("1.0", "end-1c")
         assert "结束页同步失败" in lg and app.generated is None and app.view.runnable is False, lg[-800:]
         assert app.view.run_button.instate(["disabled"])
@@ -208,6 +208,19 @@ with tempfile.TemporaryDirectory(prefix="ui-review-") as td:
         assert app.round_var.get() == str(rd), app.round_var.get()
         assert "在所选目录下找到导出的这一轮" in lg and "自检通过" in lg
         print("P2-06 async round lookup (+ parent dir): OK")
+
+        # ── 5) 抓完了但有文件没写成（退出码 6）：说清楚是文件的问题，不说成任务异常 ──
+        class UnsavedTask(FakeTask):
+            def poll(self):
+                return ("", 6)
+
+        app_module.ScriptTask = UnsavedTask
+        app.text.delete("1.0", "end")
+        app.on_run()
+        pump(lambda: app._task is None)
+        lg = app.text.get("1.0", "end-1c")
+        assert "有文件没写成（退出码 6）" in lg and "任务异常退出" not in lg, lg
+        print("exit code 6 wording: OK")
     finally:
         app.run_selftest = orig_sv
         app_module.ScriptTask = orig_task_cls

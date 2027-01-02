@@ -61,13 +61,9 @@ def _project_safety_error(code_dir: Path) -> str:
     return ""
 
 
-def set_project_end_page(project_dir: Path, end_page: int) -> bool:
-    """同步结束页到项目设置；写失败返回 False（不吞异常、不假装成功）。"""
-    return set_project_pages(project_dir, None, end_page)
-
-
-def set_project_pages(project_dir: Path, start_page: int | None, end_page: int) -> bool:
-    """同步起始页/结束页到项目的 config.json；写入失败返回 False。
+def set_project_pages(project_dir: Path, start_page: int | None, end_page: int, *, site_pages: int = 0) -> bool:
+    """同步起始页/结束页到项目的 config.json，起始页给 None 就不动它；已经一样的不写。写入失败返回 False。
+    结束页为 0（自动）时，site_pages 是网站现在的页数：安全上限放到它的两倍，以后变多也不会被截断。
     早先生成的项目页码还写在 翻页获取数据.py 里，要一起改。"""
     code_dir = Path(project_dir) / "运行代码"
     p = code_dir / SCRIPT_NAME
@@ -80,7 +76,7 @@ def set_project_pages(project_dir: Path, start_page: int | None, end_page: int) 
             updates['startPage'] = int(start_page)
         _start = int(updates.get('startPage', settings.values.get('startPage') or 1))
         _end = int(end_page)
-        _needed = _end - _start + 1 if _end >= _start else 0
+        _needed = _end - _start + 1 if _end else 2 * (site_pages - _start + 1)
         try:
             _old_max = int(settings.values.get('maxPages') or 200)
         except (TypeError, ValueError):
@@ -101,6 +97,8 @@ def set_project_pages(project_dir: Path, start_page: int | None, end_page: int) 
                             t2, count=1)
             if t2 != t:
                 changes[p] = t2
+        if not changes and all(settings.values.get(key) == value for key, value in updates.items()):
+            return True
         save_config = settings.original is not None or not values_in_script
         settings.save(updates if save_config else None, changes, writer=_write_text_atomic)
         return True
@@ -244,7 +242,8 @@ def run_cmd_text() -> str:
     return RUN_CMD_T.substitute(PYTHON=str(exe).replace("%", "%%"))
 
 
-def generate(round_dir: Path, out_dir: Path, *, start_page=1, end_page=0, page_size=None, info=None) -> dict:
+def generate(round_dir: Path, out_dir: Path, *, start_page=None, end_page=None, page_size=None, info=None) -> dict:
+    """写出项目。start_page / end_page 是这次指定的页码，盖过项目里原来的；不给就沿用原来的，新项目是第 1 页到自动（0）。"""
     settings = SettingsSnapshot.load(Path(out_dir) / '运行代码' / 'config.json')
     info = info if info is not None else analyze_round(round_dir)
     _fc_raw = info.get("formCipher") if isinstance(info.get("formCipher"), dict) else None
@@ -275,8 +274,8 @@ def generate(round_dir: Path, out_dir: Path, *, start_page=1, end_page=0, page_s
         raise RuntimeError("认不出业务接口：导出的这一轮里没有看起来像翻页的请求。"
                            "在插件的请求列表里点开要采集的那个接口，再点「导出这一轮」，用新导出的目录生成。")
 
-    options = local_options(settings.values, start_page=int(start_page), end_page=int(end_page),
-                            page_size=int(page_size))
+    chosen = {key: int(value) for key, value in (("startPage", start_page), ("endPage", end_page)) if value is not None}
+    options = local_options({**settings.values, **chosen}, page_size=int(page_size))
     if options.get('endPage'):
         _need_pages = int(options['endPage']) - int(options['startPage']) + 1
         if _need_pages > int(options.get('maxPages') or 0):

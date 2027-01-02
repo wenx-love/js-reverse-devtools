@@ -381,16 +381,18 @@ with tempfile.TemporaryDirectory(prefix="review-config-") as td:
         assert p.read_bytes() == b, p
     print("P1-06 config atomic + rollback: OK")
 
-    # P1-07 重新生成保留运行参数；配置写入失败必须抛错；set_project_end_page 写失败返回 False
+    # P1-07 重新生成保留运行参数，指定了页码就用指定的；配置写入失败必须抛错；set_project_pages 写失败返回 False
     cfg_now = json.loads(cfg_path.read_text(encoding="utf-8"))
     cfg_now.update({"startPage": 6, "resume": False, "dedupeKey": "id", "bodyKind": "json"})
     cfg_path.write_text(json.dumps(cfg_now, ensure_ascii=False), encoding="utf-8")
     rd2 = make_gql_export(root / "regen")
     info2 = g.analyze_round(rd2)
-    g.generate(rd2, out, start_page=1, end_page=0, info=info2)
-    kept = json.loads(cfg_path.read_text(encoding="utf-8"))
-    assert kept["startPage"] == 6 and kept["resume"] is False and kept["dedupeKey"] == "id", kept
-    assert g.set_project_end_page(out, 7) is True
+    for pages, want in (({}, (6, 0)), ({"start_page": 1, "end_page": 4}, (1, 4)), ({"end_page": 0}, (1, 0))):
+        g.generate(rd2, out, info=info2, **pages)
+        kept = json.loads(cfg_path.read_text(encoding="utf-8"))
+        assert (kept["startPage"], kept["endPage"]) == want, (pages, kept)
+        assert kept["resume"] is False and kept["dedupeKey"] == "id", kept
+    assert g.set_project_pages(out, None, 7) is True
     assert json.loads(cfg_path.read_text(encoding="utf-8"))["endPage"] == 7
     assert load_collector(out).config.end_page == 7
 
@@ -403,7 +405,7 @@ with tempfile.TemporaryDirectory(prefix="review-endfail-") as td:
         return orig_replace(self, target)
     Path.replace = block_cfg
     try:
-        assert g.set_project_end_page(out, 7) is False
+        assert g.set_project_pages(out, None, 7) is False
     finally:
         Path.replace = orig_replace
     cfg = json.loads((out / "运行代码" / "config.json").read_text(encoding="utf-8"))

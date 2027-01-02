@@ -18,7 +18,7 @@ from collector_analysis.analyze import analyze_round
 from collector_analysis.files import file_overview, find_round_dir
 from collector_analysis.preflight import preflight_lines
 from collector_data.diagnostics import data_warnings
-from collector_project.generate import _project_safety_error, set_project_end_page, set_project_pages
+from collector_project.generate import _project_safety_error, set_project_pages
 from collector_project.process import _kill_proc, _run_prepare_subprocess, _run_selftest_subprocess
 from collector_project.selftest import selftest_failure_tip
 from collector_ui import Window
@@ -72,8 +72,8 @@ class App:
         self._gen_cancel_started = 0.0
         self._gen_timeout_noted = False
         self._gen_snapshot: dict | None = None
-        self._generated_start = 1
-        self._generated_end = 0
+        self._generated_pages = (1, 0)   # 生成时写进项目的（起始页, 结束页），0 = 自动
+        self._site_pages = 0             # 自检得到的最大页数，0 = 不知道
         self._active_proc = None
         self._proc_lock = threading.Lock()
         self._closing = False
@@ -144,6 +144,7 @@ class App:
         if folder != self._selected_export_dir:
             # 换了导出目录：结束页清空，等自检出新的最大页数后自动填入；旧项目的运行资格作废
             self.end_var.set("")
+            self._site_pages = 0
             self.generated = None
             self.view.set_runnable(False)
             if self._gen_busy and not self._gen_cancelling and not self._closing:
@@ -243,6 +244,26 @@ class App:
             self.log(f"在所选目录下找到导出的这一轮：{rd.name}", 'detail')
         return rd
 
+    def _page_range(self) -> tuple[int, int] | None:
+        """界面上填的（起始页, 结束页），结束页 0 = 自动。填得不对时在日志里说明，返回 None。
+        填的正好是最大页数（多半是自检后程序填的）也按自动：写死了，网站以后变多就会少抓。"""
+        try:
+            start = int(self.start_var.get().strip() or 1)
+        except ValueError:
+            start = 0
+        if start < 1:
+            self.log(self._INVALID_START, 'warning')
+            return None
+        raw = self.end_var.get().strip()
+        try:
+            end = 0 if raw in ('', '自动') else max(0, int(raw))
+        except ValueError:
+            self.log(self._INVALID_END, 'warning')
+            return None
+        if end and end < start:
+            self.log(f"页码范围不对。结束页 {end} 不能小于起始页 {start}。", 'warning')
+            return None
+        return start, 0 if end == self._site_pages else end
 
     def on_generate(self) -> None:
         if self._task is not None or self._gen_busy or self._closing:
@@ -255,23 +276,10 @@ class App:
             return
         raw_path = Path(raw_dir)
         out_raw = self.out_var.get().strip().strip('"')
-        end_raw = self.end_var.get().strip()
-        requested_end = 0
-        if end_raw and end_raw not in ("0", "自动"):
-            try:
-                requested_end = int(end_raw)
-            except ValueError:
-                self.log(self._INVALID_END, 'warning')
-                return
-            if requested_end < 1:
-                requested_end = 0
-        try:
-            start_page = int(self.start_var.get())
-        except ValueError:
-            start_page = 1
-        if start_page < 1:
-            self.log(self._INVALID_START, 'warning')
+        pages = self._page_range()
+        if pages is None:
             return
+        start_page, requested_end = pages
 
         self._gen_token += 1
         token = self._gen_token
@@ -492,15 +500,17 @@ class App:
             self.log(f"自检通过（{st.get('how')}）：{st.get('detail')}（仅验证样本，未核验全量完整性）", 'success')
             if st.get("changed"):
                 self.log(f"请求格式已切换：bodyKind = {st['changed']}", 'detail')
-            max_pages = int(st.get("maxPages") or 0)
+            max_pages = self._site_pages = int(st.get("maxPages") or 0)
+            automatic = requested_end in (0, max_pages)
             if max_pages > 0:
-                if requested_end == 0:
-                    if set_project_end_page(Path(out), max_pages):
+                if automatic:
+                    # 算出来的页数只显示在界面上，项目里仍是自动，这里只把安全上限放够
+                    if set_project_pages(Path(out), start_page, 0, site_pages=max_pages):
                         self.end_var.set(str(max_pages))
                         self.log(f"结束页：{max_pages}（已按最大页数填写，可修改）", 'value')
                     else:
                         sync_failed = True
-                        self.log(f"结束页同步失败：无法将最大页数 {max_pages} 写入 config.json 或脚本。", 'error')
+                        self.log("结束页同步失败：写不进 config.json。", 'error')
                 elif requested_end > max_pages:
                     self.log(f"提醒：结束页 {requested_end} 超过最大页数 {max_pages}。采集将在最后一页自动停止。", 'warning')
                 else:
@@ -510,9 +520,7 @@ class App:
                     self.log("未能确定最大页数，结束页已设为自动。", 'warning')
                 else:
                     self.log(f"结束页：{requested_end}（总页数未知，遇到空页会提前停止）", 'value')
-            self._generated_start = start_page
-            self._generated_end = (max_pages if (requested_end == 0 and max_pages > 0 and not sync_failed)
-                                   else (requested_end if requested_end else 0))
+            self._generated_pages = (start_page, 0 if automatic else requested_end)
         else:
             detail = str(st.get('detail') or '未返回自检结果。').rstrip()
             if detail.startswith('Traceback (') and '\n' in detail:
@@ -553,33 +561,20 @@ class App:
             self.view.set_runnable(False)
             self.log(blocked, 'error')
             return
-        # 运行前按界面输入统一校验并同步起始页/结束页（生成后改过输入框也生效）
-        try:
-            start_page = int(self.start_var.get() or 1)
-        except ValueError:
-            self.log(self._INVALID_START, 'warning')
+        # 每次都按界面上的页码写进项目：生成后改过输入框、改过 config.json，都以界面为准。
+        # 安全上限生成时已经放够，页码没动就不再碰它，免得盖掉用户自己改的 maxPages
+        pages = self._page_range()
+        if pages is None:
             return
-        end_raw = self.end_var.get().strip()
-        end_page = 0
-        if end_raw and end_raw not in ("0", "自动"):
-            try:
-                end_page = int(end_raw)
-            except ValueError:
-                self.log(self._INVALID_END, 'warning')
-                return
-            if end_page < 0:
-                end_page = 0
-        if start_page < 1 or (end_page and end_page < start_page):
-            self.log(self._INVALID_START if start_page < 1 else
-                     f"页码范围不对。结束页 {end_page} 不能小于起始页 {start_page}。", 'warning')
+        start_page, end_page = pages
+        changed = pages != self._generated_pages
+        if not set_project_pages(self.generated, start_page, end_page, site_pages=self._site_pages if changed else 0):
+            self.log("页码同步失败，未启动采集。请检查 config.json 和脚本的写入权限。", 'error')
             return
-        if start_page != self._generated_start or end_page != self._generated_end:
-            if not set_project_pages(self.generated, start_page, end_page):
-                self.log("页码同步失败，未启动采集。请检查 config.json 和脚本的写入权限。", 'error')
-                return
-            self._generated_start = start_page
-            self._generated_end = end_page
-            self.log(f"已按界面输入同步页码：起始页 {start_page}，结束页 {end_page or '自动'}。", 'detail')
+        last = str(end_page) if end_page else f"自动（现在 {self._site_pages} 页）" if self._site_pages else "自动"
+        if changed:
+            self._generated_pages = pages
+            self.log(f"已按界面输入同步页码：起始页 {start_page}，结束页 {last}。", 'detail')
         self._cancel_scan()
         self._result_dir = script.resolve().parent.parent / '响应数据'
         self._previous_outputs = _saved_outputs(self._result_dir)
@@ -591,7 +586,7 @@ class App:
         self.view.set_running(True)
         # 有旧结果时，等脚本校验断点后再显示本次实际起始页。
         first = '' if (self._result_dir / 'result.json') in self._previous_outputs else f'起始页：{start_page}    '
-        self.log(f"开始运行采集    {first}结束页：{end_page or '自动'}", 'section')
+        self.log(f"开始运行采集    {first}结束页：{last}", 'section')
         self._task_poll = self.root.after(80, self._poll_task)
 
     def on_stop(self) -> None:
@@ -628,6 +623,8 @@ class App:
             self.log("采集已停止。已完成的页面会保留，当前未完成的页面不会保存。", 'warning')
         elif code == 0:
             self.log("采集结束（退出码 0）。", 'success')
+        elif code == 6:
+            self.log("有文件没写成（退出码 6）。原因和处理办法见上方。", 'error')
         elif code == 7:
             self.log("数据核对未通过（退出码 7）。请查看上方页码和停止原因。", 'error')
         else:

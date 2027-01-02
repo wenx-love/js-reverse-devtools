@@ -11,6 +11,7 @@ from .sqlite_file import save_sqlite
 
 EXPORT_NAMES = {'jsonl': 'result.jsonl', 'csv': 'result.csv', 'sqlite': 'result.db'}
 EXPORT_LABELS = {'jsonl': 'JSONL', 'csv': 'CSV', 'sqlite': 'SQLite'}
+BAD_DATA = '存在无法保存的字段或值，请检查数据格式。'   # 数据本身的问题，换个时候再写也一样
 
 
 def save_exports(paths, rows, *, clean_html=True, columns=None, new_rows=None, rebuild=(), before_replace=None):
@@ -43,5 +44,5 @@ def save_exports(paths, rows, *, clean_html=True, columns=None, new_rows=None, r
         except OSError:
             errors[fmt] = '写入失败，请检查目标文件、存储空间和写入权限。'
         except (TypeError, ValueError, OverflowError, RecursionError, csv.Error):
-            errors[fmt] = '存在无法保存的字段或值，请检查数据格式。'
+            errors[fmt] = BAD_DATA
     return errors

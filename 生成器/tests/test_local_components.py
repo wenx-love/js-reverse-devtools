@@ -81,8 +81,7 @@ class LocalConfigurationTests(unittest.TestCase):
         first = local_options({})
         first['outputFormats'].clear()
         self.assertIn('jsonl', local_options({})['outputFormats'])
-        options = local_options({'startPage': 3, 'resume': False, 'pageSize': 7, 'outputFormats': []},
-                                start_page=1, page_size=9)
+        options = local_options({'startPage': 3, 'resume': False, 'pageSize': 7, 'outputFormats': []}, page_size=9)
         self.assertEqual(options['startPage'], 3)
         self.assertEqual(options['pageSize'], 9)
         self.assertFalse(options['resume'])

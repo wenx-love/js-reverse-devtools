@@ -8,7 +8,10 @@ from ..html_engine import (
     html_total_count, infer_html_list_spec, parse_html_dom,
 )
 from ..writers.atomic import file_stamp
-from ..writers.json_file import backup_checkpoint, count_state, error_document, explicit_empty_list, load_checkpoint
+from ..writers.json_file import (
+    backup_checkpoint, count_state, error_document, explicit_empty_list, load_checkpoint, save_json_result,
+)
+from ..writers.outputs import EXPORT_LABELS
 from ..writers.progress import checkpoint_prefix, PAGE_ERRORS, PageProgress, valid_progress
 from .captcha import CaptchaSolver, needs_captcha
 from .challenge import Challenge, open_result_page
@@ -36,6 +39,10 @@ NEXT, AGAIN, DONE, RENEW = object(), object(), object(), object()
 
 # 退出码：0 正常，2 设置不对，4 请求失败，5 没有记录，6 写文件失败，7 自检发现数据有问题
 EXIT_SETTINGS, EXIT_REQUEST, EXIT_EMPTY, EXIT_WRITE, EXIT_DATA = 2, 4, 5, 6, 7
+
+ALREADY_DONE = "上次结果已完成到目标范围"
+# 抓完了但导出文件被占用没写成：这么久以内再运行，当作照着提示来补写，不重新抓；再久就是新的一次采集，如每天定时跑的
+EXPORT_RETRY_HOURS = 12
 
 
 class Collector:
@@ -147,6 +154,7 @@ class CollectRun:
         self.exports_ready = False        # 派生文件已和主结果一致，可以只追加
         self.checkpoint = {}              # 随主结果一起保存的下一页位置
         self.old_result = False           # 目录里有这次不接着用的旧结果，第一次入库前先备份
+        self.exports_left = []            # 上次已经抓完、只差没写成的导出格式
         self.previous = None
         self.resume_from = None
         self.resume_next_url = ""
@@ -178,6 +186,8 @@ class CollectRun:
             code = self.load_previous()
             if code is not None:
                 return code
+            if self.exports_left:
+                return self.finish_exports()
         self.resume_next_url = html_normalize_url(self.resume_next_url) if self.resume_next_url else ""
         self.resume_page_url = html_normalize_url(self.resume_page_url) if self.resume_page_url else ""
         if self.resume_from is not None and not self.resume_next_url and not self.cursor_mode:
@@ -190,7 +200,7 @@ class CollectRun:
             if not self.progress.restore(self.previous):
                 return self.data_failure("invalid_progress", self.last_saved)
             # 校验主结果后才能重建派生文件。续采第一份新结果仍须与上次的实际记录比较。
-            self.output_errors.extend(self.files.rebuild(self.rows))
+            self.note_errors(self.files.rebuild(self.rows))
             self.exports_ready = True
             self.old_result = False   # 接着往下抓，旧记录都还在
             print(f"检测到未抓完的 result.json：已抓 {len(self.rows)} 条，到第 {self.last_saved} 页 → 从第 {self.resume_from} 页继续（想从头抓就把 config.json 的 resume 改成 false）")
@@ -221,8 +231,13 @@ class CollectRun:
                 print("提醒：上次条数核对状态已过期，按当前实际记录重新核对。")
             self.previous = previous
             reason = self.why_not_resume(previous, rows)
-            if previous.get("runStatus") == "incomplete":
+            if reason == ALREADY_DONE:
+                if time.time() - stamp[3] / 1e9 < EXPORT_RETRY_HOURS * 3600:
+                    self.exports_left = [x for x in previous.get("pendingExports") or () if x in self.config.output_formats]
+            elif previous.get("runStatus") == "incomplete":
                 print("提醒：上次未完成：" + PAGE_ERRORS[previous["stopReason"]])
+            if self.exports_left:
+                return None
             if reason:
                 print(f"不续采（{reason}），从头开始抓")
             else:
@@ -246,15 +261,9 @@ class CollectRun:
     def why_not_resume(self, previous, rows):
         """上次的结果不能接着抓时说明原因，能接着抓返回空串。"""
         config = self.config
-        end, total = int(previous.get("endPage") or 0), previous.get("totalCount")
-        target = config.end_page
-        if not target and total and not previous.get("runStatus"):   # 老结果没有运行状态，按总数推末页
-            target = _pages(int(total), config.page_size)
-        search = previous.get("search") or ""
+        end, search = int(previous.get("endPage") or 0), previous.get("search") or ""
         if not rows:
             return "上次没有已保存记录"
-        if self.via_form:
-            return "表单翻页需要现场 token，不自动续采"
         if not previous.get("configHash"):
             return "旧结果缺少配置指纹（旧版本生成）"
         if str(previous["configHash"]) != self.files.fingerprint:
@@ -266,12 +275,47 @@ class CollectRun:
             return "页大小或搜索词与上次不同"
         if end < config.start_page:
             return "上次结束页小于当前起始页"
-        finished = bool(previous.get("completed")) and previous.get("stopReason") != "requested_end"
-        if end >= target if target else finished:
-            return "上次结果已完成到目标范围"
+        if self.reached_end(previous, end):
+            return ALREADY_DONE
+        if self.via_form:
+            return "表单翻页需要现场 token，不自动续采"
         if self.cursor_mode and not (isinstance(previous.get("nextCursor"), str) and previous["nextCursor"]):
             return "游标任务缺少下一页游标"
         return ""
+
+    def reached_end(self, previous, end):
+        """上次是不是已经抓到头了。到头的再运行要从头抓；没到头的从下一页接着抓。"""
+        if self.config.end_page:
+            return end >= self.config.end_page
+        # 自动：看有没有到过末页
+        reason = previous.get("stopReason")
+        if reason == "count_conflict":
+            # 条数和声明的总数，到了末页才会去比。这时去要“下一页”只会是空的，就永远等不到重新抓了
+            return True
+        if reason == "requested_end" or not previous.get("runStatus"):
+            # 按结束页停下的，那一页可能正好就是末页；很早的结果没有运行状态。都按页数、总数推
+            last = previous.get("totalPages") or _pages(int(previous.get("totalCount") or 0), self.config.page_size)
+            if last:
+                return end >= last
+        return bool(previous.get("completed")) and reason != "requested_end"
+
+    def finish_exports(self):
+        """上次已经抓完，只是导出文件被占用没写成：按 result.json 补写它们就结束，不重新抓。返回退出码。"""
+        names = "、".join(EXPORT_LABELS[name] for name in self.exports_left)
+        print(f"上次已经抓完，只差 {names} 没写成：这次只补写，不重新抓取")
+        errors = self.files.rebuild(self.previous["rows"], only=self.exports_left)
+        if not errors:
+            try:
+                save_json_result(self.config.result_file, {k: v for k, v in self.previous.items() if k != "pendingExports"})
+            except OSError:
+                errors = ["result.json 写入失败：请检查文件占用、磁盘空间和目录权限。"]
+        self.note_errors(errors)
+        if errors:
+            print("提示：还是写不进去，这次没有重新抓取。要不管它直接重新抓，把 config.json 的 resume 改成 false")
+            return EXIT_WRITE
+        print(f"{names} 已补写完整。要重新抓取，再运行一次")
+        print("保存到：", self.config.result_file)
+        return 0
 
     def take_over(self, previous, rows):
         """接着上次的结果往下抓。"""
@@ -969,8 +1013,12 @@ class CollectRun:
         if total_pages:
             print("最大页数：", total_pages)
             self.report["maxPages"] = total_pages
-            if self.config.end_page > total_pages:
-                print(f"提醒：结束页 {self.config.end_page} 超过最大页数 {total_pages}，实际最多抓到第 {total_pages} 页")
+            end = self.config.end_page
+            if end > total_pages:
+                print(f"提醒：结束页 {end} 超过最大页数 {total_pages}，实际最多抓到第 {total_pages} 页")
+            elif end and end < total_pages and not self.config.selftest:   # 自检本来就只试两页
+                left = f"第 {end + 1} 到 {total_pages} 页" if end + 1 < total_pages else f"第 {total_pages} 页"
+                print(f"提示：结束页设的是 {end}，{left}这次不抓。要一直抓到最后一页，把结束页留空（config.json 里 endPage 写 0）")
 
     def save_page(self, rows, total_pages, *, pages=0, more=None, terminal="", problem="", can_page=None,
                   linked=False, next_cursor=None, next_page_url=None, page_url=None):
@@ -1015,13 +1063,38 @@ class CollectRun:
         errors = self.files.save(self.rows, self.total, self.progress.last, self.progress, new_rows=new_rows,
                                  reset=not self.exports_ready, rows_path=self.rows_path if self.rows_fixed else None,
                                  **self.checkpoint)
-        for error in errors:
-            if error not in self.output_errors:
-                self.output_errors.append(error)
-            print("输出提交警告：", error)
+        self.note_errors(errors)
         saved = not any(error.startswith("result.json") for error in errors)
         self.exports_ready = self.exports_ready or saved
         return saved
+
+    def note_errors(self, errors):
+        """记下现在还有哪些文件没写成。同一件事只在刚出现时说一次，后来补上了也说一声，不再算失败。"""
+        for error in errors:
+            if error not in self.output_errors:
+                print(f"提醒：{error}")
+        if self.output_errors and not errors:
+            print("刚才没写成的文件已补写完整")
+        self.output_errors[:] = errors
+
+    def settle_exports(self):
+        """抓完了还有文件没写成：杀毒软件扫描这类占用很快就放开，等一下再写一次。还不行就记进 result.json。
+        返回 True 表示再运行一次就能只补写它们。"""
+        if not self.output_errors:
+            return False
+        time.sleep(1)
+        self.note_errors(self.files.retry(self.rows))
+        if not self.files.blocked or not self.config.resume or self.config.selftest:
+            return False
+        try:
+            return self.files.note_blocked()
+        except OSError:
+            return False
+
+    def unsaved(self):
+        """收尾时再说一遍哪些文件没写成，返回退出码。"""
+        print("提醒：有文件没写成：" + "".join(self.output_errors))
+        return EXIT_WRITE
 
     def keep_old_result(self):
         """这次从头抓，第一次入库就会整份替换旧结果：先备份，中途失败也找得回来。备份不成就停下，旧文件不动。"""
@@ -1030,7 +1103,7 @@ class CollectRun:
         except OSError as exc:
             error = "result.json 写入失败：旧结果备份不了，已停止并保留原文件。请检查磁盘空间和目录权限。"
             self.output_errors.append(error)
-            print("输出提交警告：", error, exc)
+            print(f"提醒：{error}", exc)
             return False
         self.old_result = False
         if folder is not None:
@@ -1048,7 +1121,7 @@ class CollectRun:
             print("连续两页响应相同或整页均为重复记录，停止翻页。")
         print(f"提醒：第 {self.page} 页：{PAGE_ERRORS[code]}")
         if self.output_errors:
-            return EXIT_WRITE
+            return self.unsaved()
         return 0 if self.rows else EXIT_EMPTY
 
     def data_failure(self, code, page):
@@ -1068,6 +1141,7 @@ class CollectRun:
 
     # ── 汇总 ──
     def summary(self):
+        rerun_helps = self.settle_exports()
         elapsed = time.monotonic() - self.started
         timing = f"总耗时：{elapsed:.1f}s" + (f"，平均每页 {elapsed / self.pages_done:.2f}s" if self.pages_done else "")
         if not self.rows:
@@ -1088,7 +1162,9 @@ class CollectRun:
         if self.progress.status == "source_end":
             print("已从首页到达末页。")
         elif self.progress.status == "range_complete":
-            print(f"已完成第 {self.config.start_page} 至 {self.progress.last} 页，未确认全量完整性。")
+            left = 0 if self.config.selftest else self.report.get("maxPages", 0) - self.progress.last
+            print(f"已完成第 {self.config.start_page} 至 {self.progress.last} 页，未确认全量完整性。"
+                  + (f"后面还有 {left} 页没抓。" if left > 0 else ""))
         else:
             print("提醒：已保存可用记录，未确认全量完整性。")
         if self.progress.warnings:
@@ -1096,9 +1172,10 @@ class CollectRun:
         print("保存到：", self.config.result_file)
         print(timing)
         if self.output_errors:
-            print("派生输出曾发生写入错误：" + "；".join(self.output_errors))
-            print("请关闭占用文件的程序后重新运行采集，失败的派生格式会从 result.json 重建。")
-            return EXIT_WRITE
+            code = self.unsaved()
+            if rerun_helps:
+                print(f"提示：关闭占用文件的程序，{EXPORT_RETRY_HOURS} 小时内再运行一次：只补写这些文件，不重新抓取")
+            return code
         return 0
 
 

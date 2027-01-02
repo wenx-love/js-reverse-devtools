@@ -54,7 +54,7 @@ from collector_analysis.files import CREDENTIALS_NAME, file_overview, find_round
 from collector_analysis.preflight import SUPPORTED_CONTRACT, preflight_lines
 from collector_analysis.request_template import body_template_from_js, params_template_from_url_concat
 from collector_data.export_analysis import signer_check
-from collector_project.generate import run_cmd_text, set_project_end_page, set_project_pages
+from collector_project.generate import run_cmd_text, set_project_pages
 from collector_project.selftest import selftest, selftest_failure_tip
 from collector_ui.task import ScriptTask
 from selftest_temp import selftest_workspace
@@ -140,7 +140,7 @@ def _cli(argv: list[str]) -> int | None:
     if argv[0] == "--gen" and len(argv) >= 3:
         cleanup_stale_selftests()
         try:
-            r = generate(Path(argv[1]), Path(argv[2]), start_page=1, end_page=0)
+            r = generate(Path(argv[1]), Path(argv[2]))
         except UnsupportedFormError as exc:
             print(str(exc))
             return 2

@@ -72,10 +72,25 @@ class ResultFiles:
         self.fingerprint = fingerprint(config)
         self._store = ResultStore()
 
-    def rebuild(self, rows):
-        """派生文件按主结果整份重建，返回写失败的说明。"""
+    @property
+    def blocked(self):
+        """被占用、没权限而没写成的格式，放开后再写就行。"""
+        return self._store.blocked
+
+    def rebuild(self, rows, only=None):
+        """派生文件按主结果整份重建（给了 only 就只重建这几个格式），返回写失败的说明。"""
         config = self.config
-        return self._store.export(config.export_paths, rows, config.output_formats, config.clean_html, reset=True)
+        return self._store.export(config.export_paths, rows, config.output_formats, config.clean_html,
+                                  selected=only, reset=only is None)
+
+    def retry(self, rows):
+        """再写一次还没写成的派生文件，写好了的不动。返回仍然失败的说明。"""
+        config = self.config
+        return self._store.export(config.export_paths, rows, config.output_formats, config.clean_html, new_rows=[])
+
+    def note_blocked(self):
+        """把没写成的格式记进 result.json 的 pendingExports，返回记了没有。"""
+        return self._store.note_blocked(self.config.result_file)
 
     def keep_previous(self):
         """把上次的几个结果文件复制到 历史结果/，返回那个目录。"""

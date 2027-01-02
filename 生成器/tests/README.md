@@ -60,7 +60,7 @@ python tests\compare_samples.py <改前的仓库副本>      # 同一批真实�
 |---|---|
 | `test_local_runtime.py` | 运行库整包复制、静态检查（用到的设置名都存在、模块没漏列、只引用允许的包）、失败状态怎么传到自检 |
 | `test_local_protected_site.py` | 端到端：生成的项目用自己带的运行库在假瑞数站上跑完。JSON / 表单 / multipart / GET、加密信封、页面签名、会话过期、表单翻页、加速乐、接口在别的子域时的请求头、脚本出错时的说明 |
-| `test_local_run_safety.py` | 旧结果先备份、记录列表认定后不换、会话失效重新过挑战、5xx 等一等再要、自检遇到 403/429 不整轮重跑 |
+| `test_local_run_safety.py` | 旧结果先备份；自动模式抓到网站当时的最后一页，结束页设小了说明哪几页没抓；导出文件被占用时只补写不重新抓；记录列表认定后不换、会话失效重新过挑战、5xx 等一等再要、自检遇到 403/429 不整轮重跑 |
 | `test_local_upgrade.py` | `--upgrade` 只换运行代码；写入失败整体还原；早先格式的项目拒绝并说明 |
 | `test_local_generate.py` | 签名头怎么处理、登录凭据只进 `登录凭据.json`、旧配置的值迁移、一键运行脚本里的解释器路径 |
 | `test_local_site_config.py` | `site.json` / `config.json` 的分工，重新生成时各项怎么保留，界面同步页码只写 `config.json` |
@@ -104,6 +104,7 @@ python tests\compare_samples.py <改前的仓库副本>      # 同一批真实�
 | `test_no_popup_run_gate.py` | 不弹窗，自检通过才能点「运行采集」 |
 | `test_generate_responsive.py` | 生成和自检时界面不卡；取消、超时 |
 | `test_selftest_stream_skip_cancel.py`、`test_selftest_cleanup.py` | 自检日志实时显示、确定性失败不重试；取消、超时、崩溃后的清理 |
-| `test_ui_review_fixes.py` | 页码同步、结束页写失败、生成中换目录、关窗终止子进程 |
+| `test_page_range.py` | 界面上填的页码就是实际用的（重新生成、运行前、命令行）；程序填的最大页数不写死；安全上限放宽但不盖掉手改的 |
+| `test_ui_review_fixes.py` | 页码同步、结束页写失败、生成中换目录、关窗终止子进程、有文件没写成时的说法 |
 | `collector_stop_ui_check.py` | 停止、重跑和清理；不在 `run_all.py` 里，单独运行 |
 | `test_item23.py` | 联网：欧冶的真实导出件在子进程里自检 |

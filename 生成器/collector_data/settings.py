@@ -182,12 +182,11 @@ def read_config_bytes(raw, *, normalized=False):
     return checked if normalized else value
 
 
-def local_options(existing, *, start_page=None, end_page=None, page_size=None):
+def local_options(existing, *, page_size=None):
     """读取已有用户偏好。每页条数来自当前项目结构，0 结束页表示自动。"""
     options = dict(LOCAL_DEFAULTS, outputFormats=list(DEFAULT_FORMATS))
-    for key, value in [('startPage', start_page), ('endPage', end_page), ('pageSize', page_size)]:
-        if value is not None:
-            options[key] = value
+    if page_size is not None:
+        options['pageSize'] = page_size
     options.update({k: existing[k] for k in options if k in existing and k != 'pageSize'})
     return validate_config(options)
 

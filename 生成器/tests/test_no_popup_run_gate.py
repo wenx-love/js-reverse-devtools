@@ -108,7 +108,8 @@ assert "生成完成，可以点击「运行采集」。" in lg
 assert app.end_var.get() == "315"
 assert app.generated == out_ok and view.runnable is True
 assert (out_ok / "运行代码" / "翻页获取数据.py").exists()
-assert load_collector(out_ok).config.end_page == 315
+config = load_collector(out_ok).config
+assert (config.end_page, config.max_pages) == (0, 630)   # 页数只显示在界面上，项目里是自动，安全上限留一倍余量
 assert states() == {"run": "enabled", "gen": "enabled", "scan": "enabled", "stop": "disabled"}, states()
 print("自检通过: 无弹窗, 按钮状态:", states())
 
