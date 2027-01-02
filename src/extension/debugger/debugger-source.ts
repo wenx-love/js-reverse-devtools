@@ -17,6 +17,7 @@
  */
 import { asCondition } from './condition-checks.js';
 import { breakpointIdOf } from './placing.js';
+import { tagOf, targetNo } from './target-ids.js';
 
 interface Place { scriptId: string; lineNumber: number; columnNumber: number }
 export interface SourceIo {
@@ -26,14 +27,14 @@ export interface SourceIo {
   /** 写给人看的脚本名字 */
   nameOf(scriptId: string): string;
 }
-interface Site { /** SAME_MS 里的段数，和从什么时候数起 */ n: number; since: number; hash: string; sample: string; at: Place; fn: string; /** 从什么时候起由这里管着 */ on?: number; /** 管不住 */ failed?: true }
-/** cut 条件自己动手；stop 浅的时候停一次；inner 停过以后在那个函数里面下的 cut。length：条件那段脚本的长度，各不相同，报上来时认得出是哪一个 */
-interface Trap { key: string; kind: 'cut' | 'stop' | 'inner'; at: Place; fn: string; length: number; /** SAME_MS 里判断了几次 */ hits: number; since: number; tries: number; told?: true }
+interface Site { /** SAME_MS 里的段数，和从什么时候数起 */ n: number; since: number; hash: string; sample: string; at: Place; fn: string; /** 从什么时候起由这里管着 */ on?: number; /** 下断点以前生成的都报完了（见 arm 的记号） */ clear?: boolean; /** 管不住 */ failed?: true }
+/** cut 条件自己动手；stop 浅的时候停一次；inner 停过以后在那个函数里面下的 cut。key：哪一处；sites：靠它管着的是哪几处（撤了它，这几处就没人管了）。length：条件那段脚本的长度，各不相同，报上来时认得出是哪一个 */
+interface Trap { key: string; sites: string[]; kind: 'cut' | 'stop' | 'inner'; at: Place; fn: string; length: number; /** SAME_MS 里判断了几次 */ hits: number; since: number; tries: number; told?: true }
 
 /** 同一处这么多毫秒里新建了这么多段内容相同的：平常的网页远到不了（模板引擎、JSONP 这些一共几十段） */
 const SAME_MS = 2000, SAME_MAX = 200;
 /** 记着几处、留着几个断点 */
-const SITES_MAX = 200, TRAPS_MAX = 80;
+const SITES_MAX = 200, TRAPS_MAX = 400;
 /** 换成了的每一轮只判断两三次；SAME_MS 里判断了这么多次，就是没换成 */
 const HITS_MAX = 40, HITS_FEW = 12;
 /** 条件第一次判断过以后，过这么久看换没换成 */
@@ -41,17 +42,31 @@ const LOOK_MS = 200;
 /** 停了这么多次还看不出是哪个函数，不再试 */
 const TRIES = 4;
 /**
- * 动手以后还会来一阵以前的：通知有积压，先打开网页后按 F12 的，连上那一下就有几万段。过了 BACKLOG_MS，SAME_MS 里还有 STILL_MAX 段的，是没管住
+ * 断点下好以后，SAME_MS 里还有 STILL_MAX 段的，是没管住。不过下好以后还会来一阵以前的：通知有积压，先打开网页后按 F12 的，连上那一下就有几万段，
+ * 机器忙的时候要很久才报得完（原来满 15 秒就算没管住，断点已经管用了也会停收）。
+ * 所以下好断点以后让网页执行一小段做记号，轮到它的通知时，以前的都报完了，从那时起才数。BACKLOG_MS 还没轮到它的，也算没管住
  */
-const BACKLOG_MS = 15_000, STILL_MAX = 1000;
+const BACKLOG_MS = 60_000, STILL_MAX = 1000;
+/**
+ * 记号也用断点条件的地址（不当成网页的脚本，开发者工具里也不列出来），按长度认：都比停反调试的条件短。
+ * 不等它的答复：网页停在「脚本开始执行前」的时候求值要等放行以后才执行，等的话两边就卡住了；disableBreaks：它自己不再停一次（Edge 159 实测）
+ */
+const MARKS = 90;
+/** 管着的那几处生成的脚本，记着最近这么多个：它们自己又生成的紧跟在后面 */
+const KIDS_MAX = 64;
 
 /**
  * 第 1 种的条件，总是不成立。断点在叫 name 的函数里：调用它的是它自己、或者隔着转手函数（收下的正好是它和给它的参数）还是它自己，传给自己的又没有对象、函数，就是在不停地调用自己（为什么要看这几样，见 cut）；
  * 名字指的确实是它，就改成空函数。
- * 名字直接写在里面，不用 eval：记录加密调用等 eval 出来的脚本时，每一段新脚本执行前都停一下，条件里 eval 的也算
+ * 名字直接写在里面，不用 eval：记录加密调用等 eval 出来的脚本时，每一段新脚本执行前都停一下，条件里 eval 的也算。
+ * 严格模式的代码（ES 模块、"use strict"）不让看 callee，是它在调用的也看不到 caller：看调用栈里这个名字隔着不超过两层又出现一次，名字指的函数源码里就写着没有出口的递归（同 runsAway）
  */
-const cutIf = (name: string): string => '(() => { try { const f = arguments.callee; let g = f.caller, n = 0; while (g && g !== f && ++n < 5 && g.arguments.length === arguments.length + 1 && [].includes.call(g.arguments, f)) g = g.caller;'
-  + ' if (g === f && [].every.call(arguments, (x) => Object(x) !== x) && ' + name + ' === f) ' + name + ' = function () {} } catch {} return false })()';
+const cutIf = (name: string): string => '(() => { try { let f = null, g = null, me, n = 0; try { f = arguments.callee; g = f.caller; while (g && g !== f && ++n < 5 && g.arguments.length === arguments.length + 1 && [].includes.call(g.arguments, f)) g = g.caller } catch { g = null }'
+  + ' if (g) me = g === f && ' + name + ' === f;'
+  + ' else { const E = Error, l = E.stackTraceLimit; let s; E.stackTraceLimit = 9; try { s = new E().stack } finally { E.stackTraceLimit = l }'
+  + ' const a = s.split("\\n").filter((x) => /^\\s+at /.test(x) && !x.includes("debugger://breakpoint")).map((x) => (/^\\s+at (?:\\S+\\.)?([\\w$]+) \\(/.exec(x) || [])[1]);'
+  + ' me = a[0] === ' + JSON.stringify(name) + ' && a.slice(1, 4).includes(a[0]) && ' + runsAwayRe(name) + '.test(Function.prototype.toString.call(' + name + ')) }'
+  + ' if (me && [].every.call(arguments, (x) => Object(x) !== x)) ' + name + ' = function () {} } catch {} return false })()';
 /** 第 2 种的条件：调用栈里看得到同一处出现了两次（递归），又不深。前三行是 Error 和条件自己的两层；网页平时只留 10 层，取的这一下多留几层再放回去 */
 const SHALLOW = '(() => { try { const E = Error, l = E.stackTraceLimit; let s; E.stackTraceLimit = 40; try { s = new E().stack } finally { E.stackTraceLimit = l } const a = s.split("\\n").slice(3); return a.length < 34 && new Set(a).size < a.length } catch { return false } })()';
 
@@ -71,7 +86,10 @@ function inside(x: any, f: any): boolean {
   return !!p && !!from && !!to && p.scriptId === from.scriptId && before(from, p) && before(p, to);
 }
 /** 源码里就写着没有出口的递归：自己(++计数)，或者隔着转手函数 h(自己, ++计数)。debugProtection 都是这样，混淆以后也还在 */
-const runsAway = (name: string, code: string): boolean => new RegExp('(?:^|[^\\w$])' + name.replace(/\$/g, '\\$&') + '\\s*[(,]\\s*\\+\\+\\s*[A-Za-z_$]').test(code);
+function runsAwayRe(name: string): RegExp { return new RegExp('(?:^|[^\\w$])' + name.replace(/\$/g, '\\$&') + '\\s*[(,]\\s*\\+\\+\\s*[A-Za-z_$]'); }
+const runsAway = (name: string, code: string): boolean => runsAwayRe(name).test(code);
+/** 是声明（在语句的开头）：名字能改。var x = function F(…) 里给自己起的名字不让改，每一层都试一遍网页要卡好几秒 */
+const declares = (name: string, code: string): boolean => new RegExp('(?:^|[;{}\\n])\\s*function\\s+' + name.replace(/\$/g, '\\$&') + '\\s*\\(').test(code);
 
 /** 一个会话（主页面、一个 Worker、一个跨站 iframe）一个 */
 export class DebuggerSource {
@@ -87,6 +105,10 @@ export class DebuggerSource {
   /** 上一次停在 debugger 上时，生成它的函数（位置）和它连同下面一共几层 */
   private last: { key: string; depth: number; at: number } | null = null;
   private made = 0;
+  /** 还没轮到的记号：长度 → 管着哪几处 */
+  private marks = new Map<number, string[]>();
+  /** 管着的那几处最近生成的脚本（见 KIDS_MAX） */
+  private kids = new Set<string>();
   constructor(private io: SourceIo) {}
 
   /** 设置里关了「自动跳过 debugger」：下着的都撤掉 */
@@ -97,6 +119,8 @@ export class DebuggerSource {
     this.sites.clear();
     this.failed.clear();
     this.fresh.clear();
+    this.marks.clear();
+    this.kids.clear();
     this.last = null;
   }
 
@@ -109,6 +133,8 @@ export class DebuggerSource {
     if (this.fresh.size > FRESH_MAX) this.fresh.delete(this.fresh.keys().next().value as string);
     const top = params?.stackTrace?.callFrames?.[0], hash = String(params?.hash ?? '');
     if (!top?.scriptId || !hash) return false;
+    // 管着的那几处生成的那一段，自己又生成的（猿人学 match/10 每一层两段）：每一段都是新的一处，也算管着的
+    if (this.kids.has(String(top.scriptId))) return this.keep(params.scriptId);
     const at: Place = { scriptId: String(top.scriptId), lineNumber: Number(top.lineNumber ?? 0), columnNumber: Number(top.columnNumber ?? 0) }, key = placeKey(at), now = Date.now();
     let s = this.sites.get(key);
     // 刚用到的放在最后，满了先去掉最久没用到的：生成出来的那一段自己又生成一段的（猿人学 match/10），每一段都是新的一处，真正的源头不能被它们挤掉
@@ -119,16 +145,22 @@ export class DebuggerSource {
     if ((!s.on && s.hash !== hash) || now - s.since > SAME_MS) { s.hash = hash; s.n = 0; s.since = now; }
     s.n++;
     if (s.on) {
-      if (now - s.on > BACKLOG_MS && s.n > STILL_MAX) s.failed = true;
-      return !s.failed;
+      if (s.clear ? s.n > STILL_MAX : now - s.on > BACKLOG_MS) s.failed = true;
+      return !s.failed && this.keep(params.scriptId);
     }
     s.sample = String(params.scriptId);
     if (s.n < SAME_MAX) return false;
     s.on = now;
     void this.start(key, s);
+    return this.keep(params.scriptId);
+  }
+  private keep(scriptId: unknown): true {
+    this.kids.add(String(scriptId));
+    if (this.kids.size > KIDS_MAX) this.kids.delete(this.kids.keys().next().value as string);
     return true;
   }
-  private giveUp(key: string): void { const s = this.sites.get(key); if (s) s.failed = true; }
+  /** 这几处没有断点管着了：马上改口，照常去数，不等 BACKLOG_MS */
+  private giveUp(keys: string[]): void { for (const k of keys) { const s = this.sites.get(k); if (s) s.failed = true; } }
 
   private async start(key: string, s: Site): Promise<void> {
     try {
@@ -137,28 +169,40 @@ export class DebuggerSource {
         this.bad.add(s.hash);
       }
       const code = NAME.test(s.fn) ? String((await this.io.send('Debugger.getScriptSource', { scriptId: s.at.scriptId }).catch(() => null))?.scriptSource ?? '') : '';
-      if (this.sites.get(key) === s) await this.arm(key, code && new RegExp('function\\s+' + s.fn.replace(/\$/g, '\\$&') + '\\s*\\(').test(code) && runsAway(s.fn, code) ? 'cut' : 'stop', s.at, s.fn);
+      if (this.sites.get(key) === s) await this.arm(key, code && declares(s.fn, code) && runsAway(s.fn, code) ? 'cut' : 'stop', s.at, s.fn);
     } catch { s.failed = true; }
   }
 
-  private async arm(key: string, kind: Trap['kind'], at: Place, fn: string): Promise<void> {
-    const text = kind === 'stop' ? SHALLOW : cutIf(fn), condition = asCondition(text + ' '.repeat(kind === 'stop' ? 0 : ++this.made % 400)), params = { location: at, condition }, id = breakpointIdOf('Debugger.setBreakpoint', params);
-    if (this.traps.has(id)) return;
+  private async arm(key: string, kind: Trap['kind'], at: Place, fn: string, sites = [key]): Promise<void> {
+    // 子目标（Worker、跨站 iframe）的编号前面带着「w几!」，断点的编号是整个前面带
+    const tag = tagOf(targetNo(at.scriptId)), text = kind === 'stop' ? SHALLOW : cutIf(fn), condition = asCondition(text + ' '.repeat(kind === 'stop' ? 0 : ++this.made % 200 * 2), true), params = { location: at, condition }, id = tag + breakpointIdOf('Debugger.setBreakpoint', { location: { ...at, scriptId: at.scriptId.slice(tag.length) } });
+    const there = this.traps.get(id);
+    // 认出那个函数以后在它里面下的，可能就是停下的这一处：先撤掉原来那个
+    if (there && !(kind === 'inner' && there.kind === 'stop')) return;
+    if (there) this.drop(there);
     // 答复回来以前条件就可能判断过了、停在上面了：编号是算得出来的，先记下
-    const t: Trap = { key, kind, at, fn, length: condition.length, hits: 0, since: 0, tries: 0 };
+    for (const k of sites) { const s = this.sites.get(k); if (s) { s.clear = false; if (s.on) s.on = Date.now(); } }
+    const t: Trap = { key, sites, kind, at, fn, length: condition.length, hits: 0, since: 0, tries: 0 };
     this.traps.set(id, t);
     const r = await this.io.send('Debugger.setBreakpoint', params).catch(() => null), now = String(r?.breakpointId ?? '');
     if (this.traps.get(id) !== t) { if (now && !this.traps.has(now)) void this.io.send('Debugger.removeBreakpoint', { breakpointId: now }).catch(() => undefined); return; }
-    if (now !== id) { this.traps.delete(id); if (now) this.traps.set(now, t); else this.giveUp(key); }
-    if (this.traps.size > TRAPS_MAX) this.drop([...this.traps.values()][0]);
+    if (now !== id) { this.traps.delete(id); if (now) this.traps.set(now, t); else this.giveUp(sites); }
+    if (now) { const mark = asCondition('0' + ' '.repeat(++this.made % MARKS * 2), true); this.marks.set(mark.length, sites); void this.io.send('Runtime.evaluate', { expression: mark, silent: true, disableBreaks: true }).catch(() => undefined); }
+    if (this.traps.size > TRAPS_MAX) { const old = [...this.traps.values()][0]; this.drop(old); this.giveUp(old.sites); }
   }
 
   private drop(t: Trap): void {
     for (const [id, x] of [...this.traps]) if (x === t) { this.traps.delete(id); void this.io.send('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => undefined); }
   }
 
-  /** 一个断点的条件判断了一次（length：那段脚本的长度）。是这里的给 true */
+  /** 一个断点的条件判断了一次（length：那段脚本的长度），或者轮到了一个记号。是这里的给 true */
   condition(length: number): boolean {
+    const due = this.marks.get(length);
+    if (due) {
+      this.marks.delete(length);
+      for (const k of due) { const s = this.sites.get(k); if (s) { s.clear = true; s.n = 0; s.since = Date.now(); } }
+      return true;
+    }
     const t = [...this.traps.values()].find((x) => x.length === length && x.kind !== 'stop');
     if (!t) return false;
     const now = Date.now();
@@ -166,7 +210,7 @@ export class DebuggerSource {
     if (++t.hits > HITS_MAX) {
       // 每一层都判断、一层也没断：名字在这里看不到。换成停一次；在那个函数里面下的也不行，就不管了
       this.drop(t);
-      if (t.kind === 'cut') void this.arm(t.key, 'stop', t.at, t.fn); else this.giveUp(t.key);
+      if (t.kind === 'cut') void this.arm(t.key, 'stop', t.at, t.fn); else this.giveUp(t.sites);
       return true;
     }
     if (!t.told) { t.told = true; setTimeout(() => { if (t.hits <= HITS_FEW && [...this.traps.values()].includes(t)) this.say(t.at.scriptId, t.fn); }, LOOK_MS); }
@@ -181,9 +225,9 @@ export class DebuggerSource {
 
   /** 停在上面了：认出那个函数换掉。由调用的人放行 */
   async onTrap(params: any): Promise<void> {
-    const on = (params.hitBreakpoints as unknown[]).flatMap((x) => this.traps.get(String(x)) ?? []), got = await this.cut(params.callFrames, true);
+    const on = (params.hitBreakpoints as unknown[]).flatMap((x) => this.traps.get(String(x)) ?? []), got = await this.cut(params.callFrames, on.map((t) => t.key));
     // 还看不出是哪个函数的，下一层再看；名字不让改的，不再试
-    for (const t of on) { if (got === 'unsure' && ++t.tries < TRIES) continue; this.drop(t); if (got !== 'done') this.giveUp(t.key); }
+    for (const t of on) { if (got === 'unsure' && ++t.tries < TRIES) continue; this.drop(t); if (got !== 'done') this.giveUp(t.sites); }
   }
 
   private on(frame: any, expression: string): Promise<any> {
@@ -210,7 +254,7 @@ export class DebuggerSource {
 
   /**
    * 现在停着，有一个函数在不停地调用自己、每一层生成一段 debugger：把它换成空函数。这一层接着执行完，再调用自己时调用的已经是空函数，一层层退出去。
-   * 以后的每一轮由留在它里面的断点管（见 arm）。done 换成了；no 名字不让改；unsure 认不出是哪个函数。flood：同一处已经生成了很多段（停在 stop 那种断点上）。
+   * 以后的每一轮由留在它里面的断点管（见 arm）。done 换成了；no 名字不让改；unsure 认不出是哪个函数。flood：停在 stop 那种断点上的，是哪几处（同一处已经生成了很多段）。
    * 停在「脚本开始执行前」（插桩断点）的时候不能用：求值本身也是一段新脚本，又要停在开始执行前，Edge 159 里两边等着，网页再也不动（Node 22 里不会）。
    *
    * 调用栈里重复出现的不一定是它：webpack 的 __webpack_require__（一个模块加载时执行了一次 debugger）、遍历一棵树的、字节码解释器，都是网页自己要用的。
@@ -220,11 +264,11 @@ export class DebuggerSource {
    *  3. 传给自己的没有对象、函数（混淆器的只传一个计数），源码里就写着没有出口的递归（runsAway）；
    *  4. 停在 debugger 上的，还要连着两圈都一样，又比上一次停下时正好深了一圈：只执行一次 debugger 的不算。flood 的已经看到了很多段，不用再看这一条。
    */
-  async cut(frames: any[], flood = false): Promise<'done' | 'no' | 'unsure'> {
+  async cut(frames: any[], flood?: string[]): Promise<'done' | 'no' | 'unsure'> {
     try { return await this.cutIn(Array.isArray(frames) ? frames : [], flood); }
     finally { void this.io.send('Runtime.releaseObjectGroup', { objectGroup: 'ob-recover-source' }).catch(() => undefined); }
   }
-  private async cutIn(frames: any[], flood: boolean): Promise<'done' | 'no' | 'unsure'> {
+  private async cutIn(frames: any[], flood?: string[]): Promise<'done' | 'no' | 'unsure'> {
     const keys = frames.slice(0, FRAMES_MAX).map((f, i) => (f?.functionLocation?.scriptId ? placeKey(f.functionLocation) : '?' + i)), again = (i: number): number => keys.indexOf(keys[i], i + 1);
     let i = 0, made = '', args: any[] | null = null;
     for (; i < keys.length; i++) {
@@ -256,7 +300,7 @@ export class DebuggerSource {
     // 名字不让改（const、给自己起的名字）
     if (!to || to === key) { this.failed.add(key); this.io.log('warn', '反调试：' + this.io.nameOf(script) + ' 里的函数 ' + name + ' 不停地生成 debugger，没能停掉它'); return 'no'; }
     this.say(script, name);
-    await this.arm(key, 'inner', { scriptId: String(f.location?.scriptId ?? script), lineNumber: Number(f.location?.lineNumber ?? 0), columnNumber: Number(f.location?.columnNumber ?? 0) }, name);
+    await this.arm(key, 'inner', { scriptId: String(f.location?.scriptId ?? script), lineNumber: Number(f.location?.lineNumber ?? 0), columnNumber: Number(f.location?.columnNumber ?? 0) }, name, flood);
     return 'done';
   }
 

@@ -16,9 +16,12 @@ const CONDITION_CHARS = 20_000;
 /** 这段新脚本是断点的条件（插件的，或用户在 DevTools 里写的）：不是页面的脚本 */
 export const isConditionScript = (p: { url?: unknown; length?: unknown } | undefined): boolean => p?.url === CONDITION_URL && !(Number(p.length) > CONDITION_CHARS);
 
-/** 条件末尾写上这个地址：不当成页面的脚本 */
+/**
+ * 条件末尾写上这个地址：不当成页面的脚本。长度都凑成单数；even：凑成双数，只给 debugger-source.ts 的断点用。
+ * 两边都靠长度认自己的：它的从三百多个字符起，每个加几个空格，和 USER_ACTS 那几种撞上过，判断的次数算到了别人头上（2027-01-02）
+ */
 const TAIL = '\n//# sourceURL=' + CONDITION_URL + '\n';
-export const asCondition = (text: string): string => text + TAIL;
+export const asCondition = (text: string, even = false): string => text + ((text.length + TAIL.length) % 2 === (even ? 0 : 1) ? '' : ' ') + TAIL;
 
 /** 这么久里数一次 */
 export const CHECK_WINDOW_MS = 2000;
@@ -44,8 +47,8 @@ export class ConditionChecks {
     let text = had?.condition === condition ? had.text : '';
     if (!text) {
       if (had) this.keyOf.delete(had.text.length);
-      let size = condition.length + TAIL.length;
-      while (this.keyOf.has(size)) size++;
+      let size = asCondition(condition).length;
+      while (this.keyOf.has(size)) size += 2;
       text = asCondition(condition + ' '.repeat(size - condition.length - TAIL.length));
       this.texts.set(key, { condition, text });
     }
