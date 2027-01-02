@@ -22,6 +22,7 @@ import { challengeSection, riverSection } from './round-section.js';
 import { callRecBarEl } from './call-recording.js';
 import { renderResponseSection } from './response-section.js';
 import { showBodyProvenance, showFieldProvenance } from './field-provenance.js';
+import { reproRow } from './repro-row.js';
 import { messagesSection } from './messages.js';
 import { peersOf } from './message-store.js';
 import { targetTitle, targetWord } from './targets.js';
@@ -30,6 +31,8 @@ import { plainId } from '../../debugger/target-ids.js';
 /** 只重新分一遍类时留着的：写结果的那一块（可能还在往里写）、点开着的是哪个字段（同名的里的第几个）、明文字段展开着没有 */
 interface FieldsKept { out: HTMLElement; field?: string; nth: number; open: boolean }
 /** 现在画着的字段那一节；computed：当时列进「加密字段」的、看样子像明文的那几个 */
+/** 第几次点字段：上一个字段的分析后到时，知道已经点了别的 */
+let fieldClicks = 0;
 let shownFields: { r: NetworkRequestInfo; box: HTMLElement; out: HTMLElement; computed: string } | null = null;
 const fieldId = (f: WireField): string => f.where + ' ' + f.path;
 const fieldChips = (box: HTMLElement, id?: string): HTMLElement[] => Array.from(box.querySelectorAll<HTMLElement>('.req-field')).filter((b) => id === undefined || b.dataset.field === id);
@@ -88,7 +91,12 @@ export function renderRequestFields(r: NetworkRequestInfo, keep?: FieldsKept): H
       box.querySelectorAll('.req-field.active').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       // 整段请求体：没有字段名可找写入位置，按密文找页面里的加解密函数
-      void (f.where === 'raw-body' ? showBodyProvenance(r, f, out) : showFieldProvenance(r, f, out)).then(recheckFields);
+      const mine = ++fieldClicks;
+      void (f.where === 'raw-body' ? showBodyProvenance(r, f, out) : showFieldProvenance(r, f, out)).then(() => {
+        // 2027-01-01 用户：「在最后放一个复现代码的按钮」：都写完了才放；又点了别的字段的，out 已经是别的字段的了
+        if (mine === fieldClicks) out.append(...reproRow(r, f));
+        recheckFields();
+      });
     });
     return b;
   };

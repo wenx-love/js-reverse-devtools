@@ -13,7 +13,7 @@
  * 纯函数，不碰 chrome.*；存取在面板里。
  */
 import { DIGESTS, SWAPPABLE, isMd5Shifts, type ConstSwap, type DigestName } from './algo-kit.js';
-import { cipherSpec, fromTable, hasUnknown, isB64Table, isCipherSpec, openText, runPipeline, type IrNode, type IrSample } from './algorithm-ir.js';
+import { cipherSpec, fromTable, hasUnknown, isB64Table, isCipherSpec, openText, runPipeline, stepsOf, type IrNode, type IrSample } from './algorithm-ir.js';
 import { heldPulled } from './held-time.js';
 import { isFieldDec } from './field-decode.js';
 
@@ -120,6 +120,15 @@ export const noteKey = (u: string): string => (OTHER_WAY.test(u) ? '\u0001还有
  * whole：毫秒数只到整秒（末三位都是 000，match/1 的 Date.parse(new Date())），和秒的一样多 1 秒的零头
  */
 export const timeSkewLimit = (unit: 'ms' | 's', whole = false): number => (unit === 's' || whole ? 3000 : 2000);
+/**
+ * 2027-01-01：各次都一样的一点点偏移（几毫秒、几百毫秒）是「算出这个值到发出请求」花的时间，不是页面算的（和搜索认时间时一样，见 pipeline-search.ts）。
+ * 步骤、复现代码里不写「再减去 1（页面运行时算的偏移）」，时钟从它推回去，算出来的一样
+ */
+export function dropDelay(root: IrNode, clocks: readonly (number | undefined)[]): { root: IrNode; clocks: (number | undefined)[] } {
+  const rt = stepsOf(root).flatMap((n) => (n.op === 'time' ? [n.runtime] : []))[0] ?? 0;
+  if (!rt || Math.abs(rt) > timeSkewLimit('ms')) return { root, clocks: [...clocks] };
+  return { root: JSON.parse(JSON.stringify(root), (k, v) => (k === 'runtime' && typeof v === 'number' ? v - rt : v)) as IrNode, clocks: clocks.map((c) => (c === undefined ? c : c - rt)) };
+}
 export const sameScripts = (a: RuleScript[], b: RuleScript[]): boolean => {
   // 两边都知道写入的脚本：同一地址的内容哈希要相同（地址带版本号换了也算换了）；有一边不知道时不拿它判
   if (!a.length || !b.length) return true;

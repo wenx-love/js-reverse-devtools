@@ -181,6 +181,11 @@ export function showExport(title: string, lines: ExportLine[], file: { name: str
   copy.disabled = !file;
   exportDialog.hidden = false;
 }
+/** 别的文件往这个窗口里写以前先拿：返回的是「窗口还是不是我的」，关掉了、又开始做别的就不是了 */
+export function takeExport(): () => boolean {
+  const seq = ++exportSeq;
+  return () => seq === exportSeq;
+}
 /** 关掉对话框：正在做的都不要了，也不再等页面走完那一句 */
 export function closeExport(): void {
   exportDialog.hidden = true;

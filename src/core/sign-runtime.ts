@@ -540,6 +540,7 @@ const PIECES: Record<string, Piece> = {
 }` },
 };
 
+export const PIECE_NAMES = Object.keys(PIECES);
 /** 这几个函数和它们用到的，按先用后写排好，拼成一段源码 */
 export function runtimeFor(names: Iterable<string>): string {
   const done: string[] = [];

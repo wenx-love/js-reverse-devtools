@@ -321,19 +321,22 @@ export function asciiSteps(root: IrNode, samples: IrSample[], clock?: (s: IrSamp
   const traces = samples.map((s, i) => runPipeline(root, s, { clock: clock?.(s, i) })).flatMap((r) => ('error' in r ? [] : [r.trace]));
   return (n) => ('of' in n) && traces.length > 0 && traces.every((t) => /^[\x00-\x7f]*$/.test(t.get(n.of) ?? '\u0080'));
 }
-/** 各步写成一行一行的（面板、证据包、简报同一份）：「第 1 步：…」。samples：这一页的请求（按它们的输入写转字节的那几步） */
-export function stepLines(root: IrNode, samples: IrSample[] = [], clock?: (s: IrSample, i: number) => number | undefined): { steps: IrNode[]; no: Map<IrNode, number>; lines: string[] } {
+/**
+ * 各步写成一行一行的（面板、证据包、简报同一份）：「第 1 步：…」。samples：这一页的请求（按它们的输入写转字节的那几步）。
+ * brief：给面板、复现代码用的短写法——改过的常量只写有几个（另外列成对照表），直接连起来的不写「用 ""」
+ */
+export function stepLines(root: IrNode, samples: IrSample[] = [], clock?: (s: IrSample, i: number) => number | undefined, brief = false): { steps: IrNode[]; no: Map<IrNode, number>; lines: string[] } {
   const steps = stepsOf(root);
   const no = new Map<IrNode, number>(steps.map((n, i) => [n, i + 1]));
   const ascii = asciiSteps(root, samples, clock);
-  return { steps, no, lines: steps.map((n, i) => '第 ' + (i + 1) + ' 步：' + stepText(n, no, ascii)) };
+  return { steps, no, lines: steps.map((n, i) => '第 ' + (i + 1) + ' 步：' + stepText(n, no, ascii, brief)) };
 }
 
-/** 一步写成人话；no：各个节点是第几步（concat 写它连起来的是哪几步） */
+/** 32 位的常量写成十六进制 */
+export const hex32 = (x: number): string => '0x' + (x >>> 0).toString(16).padStart(8, '0');
 /** 改过的常量写成人话（和面板「与标准不同的地方」同一种写法）：代码里写的超过 32 位的照原样，后面写按 32 位算的值 */
-function swapText(sw: readonly ConstSwap[]): string {
-  const hx = (x: number): string => '0x' + (x >>> 0).toString(16).padStart(8, '0');
-  return sw.length + ' 个常量和标准不同：' + sw.map((x) => hx(x.from) + ' 改成了 ' + (x.text ? x.text + '（按 32 位算是 ' + hx(x.to) + '）' : hx(x.to))).join('、');
+function swapText(sw: readonly ConstSwap[], brief: boolean): string {
+  return sw.length + ' 个常量和标准不同' + (brief ? '' : '：' + sw.map((x) => hex32(x.from) + ' 改成了 ' + (x.text ? x.text + '（按 32 位算是 ' + hex32(x.to) + '）' : hex32(x.to))).join('、'));
 }
 /**
  * Base64 那一步。2026-12-16 用户（match/12）：「如果这一步实际由浏览器原生 btoa 完成……请写出『浏览器自带 btoa』，不要把它完全抹成通用 Base64」
@@ -355,10 +358,11 @@ function secretText(hex: string): string {
   return /^[\x20-\x7e]+$/.test(t) ? JSON.stringify(t) : '十六进制 ' + hex;
 }
 /**
+ * 一步写成人话；no：各个节点是第几步（concat 写它连起来的是哪几步）。
  * ascii：这一页各个请求里，这个节点的输入是不是都只有 ASCII 字符（asciiSteps 算的）。不给：照节点上写的写。
- * 都是 ASCII 时按 UTF-8 还是每个字符当一个字节转出来一样：没有依据的不说是 UTF-8
+ * 都是 ASCII 时按 UTF-8 还是每个字符当一个字节转出来一样：没有依据的不说是 UTF-8。brief：见 stepLines
  */
-export function stepText(n: IrNode, no: Map<IrNode, number>, ascii?: (n: IrNode) => boolean): string {
+export function stepText(n: IrNode, no: Map<IrNode, number>, ascii?: (n: IrNode) => boolean, brief = false): string {
   const q = (x: string): string => JSON.stringify(x);
   switch (n.op) {
     case 'path': return '接口路径' + (n.drop ? '（去掉开头的 ' + n.drop + ' 段）' : '');
@@ -371,17 +375,43 @@ export function stepText(n: IrNode, no: Map<IrNode, number>, ascii?: (n: IrNode)
     case 'const': return '常量 ' + q(n.value);
     case 'join': return '把第 ' + no.get(n.of) + ' 步拼成一串' + (n.sep ? '，中间用 ' + q(n.sep) : '');
     case 'base64': return base64Text(n, '第 ' + no.get(n.of) + ' 步', n.utf8 && !n.utf8By && !!ascii?.(n));
-    case 'concat': return '用 ' + q(n.sep) + ' 把第 ' + n.parts.map((p) => no.get(p)).join('、') + ' 步连起来';
+    case 'concat': return (brief && !n.sep ? '' : '用 ' + q(n.sep) + ' ') + '把第 ' + n.parts.map((p) => no.get(p)).join('、') + ' 步连起来';
     case 'xor': return '第 ' + no.get(n.of) + ' 步逐字符和密钥 ' + q(n.key) + (n.shift ? '（从第 ' + (n.shift + 1) + ' 个字符起）' : '') + '循环异或';
     case 'urlencode': return '第 ' + no.get(n.of) + ' 步 URL 编码（放进地址里）';
     case 'slice': return '取第 ' + no.get(n.of) + ' 步的第 ' + (n.from + 1) + '～' + n.to + ' 个字符';
     case 'hex': return '第 ' + no.get(n.of) + ' 步' + (n.utf8 && ascii?.(n) ? '' : n.utf8 ? '按 UTF-8 转成字节，' : '每个字符当一个字节，') + '写成十六进制（' + (n.upper ? '大写' : '小写') + (n.utf8 && ascii?.(n) ? '；' + SAME_BYTES : '') + '）';
     case 'digest': return '第 ' + no.get(n.of) + ' 步按 ' + (n.enc === 'utf16le' ? 'UTF-16（小端，每个字符两个字节）转成字节算' : 'UTF-8 转成字节算')
-      + (n.swap?.length || n.shifts ? '改过的 ' + n.alg + '（' + [...(n.swap?.length ? [swapText(n.swap)] : []), ...(n.shifts ? ['左移的位数是 ' + n.shifts.join('、')] : [])].join('；') + '，别的常量与标准相同）' : n.hmac !== undefined ? ' HMAC-' + n.alg + '（密钥 ' + q(n.hmac) + '）' : ' ' + n.alg) + '，写成' + (n.out === 'base64' ? ' Base64' : '十六进制（' + (n.out === 'HEX' ? '大写' : '小写') + '）');
+      + (n.swap?.length || n.shifts ? '改过的 ' + n.alg + '（' + [...(n.swap?.length ? [swapText(n.swap, brief)] : []), ...(n.shifts ? [brief ? '左移的位数也和标准不同' : '左移的位数是 ' + n.shifts.join('、')] : [])].join('；') + (brief ? '）' : '，别的常量与标准相同）') : n.hmac !== undefined ? ' HMAC-' + n.alg + '（密钥 ' + q(n.hmac) + '）' : ' ' + n.alg) + '，写成' + (n.out === 'base64' ? ' Base64' : '十六进制（' + (n.out === 'HEX' ? '大写' : '小写') + '）');
     case 'cipher': return '第 ' + no.get(n.of) + ' 步按 UTF-8 转成字节，用 ' + cipherLabel(n) + ' 加密（密钥 ' + secretText(n.key) + (n.iv !== undefined ? '，IV ' + secretText(n.iv) : '') + '，'
       + (n.padding === 'None' ? '不填充' : '填充 ' + (n.padding === 'Zero' ? '补 0' : n.padding)) + '）';
     case 'unknown': return '认不出：' + n.what;
   }
+}
+
+/** 一步里最要紧的几个字（做的是什么），照 stepText 里的写法，面板上加粗用 */
+export function stepKey(n: IrNode): string {
+  switch (n.op) {
+    case 'path': return '接口路径';
+    case 'params': return n.from === 'query' ? '其余地址参数' : '其余地址参数和请求体字段';
+    case 'pairs': return '「名字' + n.eq + '值」';
+    case 'field': return n.name;
+    case 'time': return '发请求的时间';
+    case 'const': return '常量';
+    case 'join': return '拼成一串';
+    case 'base64': return n.by === 'btoa' && !n.table ? 'btoa' : 'Base64';
+    case 'concat': return '连起来';
+    case 'xor': return '循环异或';
+    case 'urlencode': return 'URL 编码';
+    case 'slice': return '取';
+    case 'hex': return '十六进制';
+    case 'digest': return (n.swap?.length || n.shifts ? '改过的 ' : n.hmac !== undefined ? 'HMAC-' : '') + n.alg;
+    case 'cipher': return cipherLabel(n);
+    case 'unknown': return '认不出';
+  }
+}
+/** 这一步对这个请求算出的是什么；一个列表（其余参数的值）时是各项。算不了的 null */
+export function stepValue(n: IrNode, s: IrSample, run: IrRun = {}): string | string[] | null {
+  try { return evalNode(n, s, run, null); } catch (e) { if (e instanceof IrError) return null; throw e; }
 }
 
 /** 一组样本对不上的地方：第一处和期望不同的节点（期望由调用方给，例如从解出的明文得到的各段） */

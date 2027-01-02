@@ -5,10 +5,10 @@
 import { stepsOf, unsureOf, type IrNode } from '../../../core/algorithm-ir.js';
 import { isBinaryString } from '../../../core/binary-payload.js';
 import type { CipherHit, SecretSource } from '../../../core/cipher-search.js';
-import { valueShape } from '../../../core/field-verdict.js';
+import { valueShape, type Atom } from '../../../core/field-verdict.js';
 import { observedRequest } from '../../../core/observed-request.js';
 import { cipherOpens, ruleRun } from '../../../core/site-rules.js';
-import { chainDrafts, checkCode, decrypterOf, decryptPassed, inputPath, settleSigner, signCalls, signerDrafts, type CheckRow, type Decrypter, type RoundAnalysis, type OtherField, type Signer, type SignerDraft, type SignRequest, type SignSource } from '../../../core/sign-export.js';
+import { chainDrafts, checkCode, decrypterOf, decryptPassed, inputPath, settleSigner, signCalls, signerDrafts, type CheckRow, type Decrypter, type DigestRecipe, type RoundAnalysis, type OtherField, type Signer, type SignerDraft, type SignRequest, type SignSource } from '../../../core/sign-export.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 import { hostOf } from './text.js';
 import { scripts } from './script-store.js';
@@ -38,6 +38,11 @@ function signRequest(r: NetworkRequestInfo, clock?: number): SignRequest {
     contentType: headers.find((h) => h.name.toLowerCase() === 'content-type')?.value ?? '', time: r.time, ...(clock !== undefined ? { clock } : {}),
   };
 }
+/** 用到 Cookie 里的值的（淘宝的 _m_h5_tk）：函数里写成了固定的，只拿 Cookie 还是那个值的请求核对；list 的第一个是点开的那个 */
+function sameCookies(recipe: DigestRecipe, list: NetworkRequestInfo[]): NetworkRequestInfo[] {
+  const used = [...recipe.parts, ...(recipe.key ? [recipe.key] : [])].filter((p): p is Atom => 'kind' in p && p.where === 'cookie');
+  return list.filter((r, i) => i === 0 || used.every((a) => r.cookies?.some((c) => c.name === a.name && c.value.includes(a.text))));
+}
 /** 这个接口带着这个字段的请求，anchor 在最前，别的先取最近的 */
 function sameRequests(anchor: NetworkRequestInfo, n: SignNote): NetworkRequestInfo[] {
   const out = [anchor], seen = new Set([sameFieldIn(anchor, n.r, n.f)[0]]);
@@ -63,16 +68,16 @@ function pipeSource(n: SignNote, list: NetworkRequestInfo[]): { source: SignSour
   return out.length ? { source: { root, unsure: unsureOf(root) }, requests: out } : null;
 }
 type Made = { signer: Signer; draft: SignerDraft };
-async function signerFor(n: SignNote, anchor: NetworkRequestInfo, added: readonly string[], others: readonly OtherField[] = [], list = sameRequests(anchor, n)): Promise<Made | { no: string }> {
+export async function signerFor(n: SignNote, anchor: NetworkRequestInfo, added: readonly string[], others: readonly OtherField[] = [], list = sameRequests(anchor, n), fixed = false): Promise<Made | { no: string }> {
   const endpoint = endpointOf(anchor)!;
   let no = '没有可以拿来核对的请求';
   // 有管线的先用管线：重算找到的拼法只在一个请求上对上过，可能是碰巧
   const heard = n.rsa ? list.filter((r) => n.rsa!.plain.has(r.requestId)) : [];
   if (n.rsa && !heard.includes(anchor)) return { no: '发这次请求时没有记录到它的 RSA 加密：点「记录加密调用」以后让页面再发一次，点新的那一次' };
-  for (const x of [n.rsa ? { source: { rsa: n.rsa }, requests: heard.map((r) => ({ ...signRequest(r), plain: n.rsa!.plain.get(r.requestId)! })) } : null, n.pipe ? pipeSource(n, list) : null, n.recipe ? { source: { recipe: n.recipe }, requests: list.map((r) => signRequest(r)) } : null]) {
+  for (const x of [n.rsa ? { source: { rsa: n.rsa }, requests: heard.map((r) => ({ ...signRequest(r), plain: n.rsa!.plain.get(r.requestId)! })) } : null, n.pipe ? pipeSource(n, list) : null, n.recipe ? { source: { recipe: n.recipe }, requests: sameCookies(n.recipe, list).map((r) => signRequest(r)) } : null]) {
     if (!x) continue;
     if ('no' in x) { no = x.no; continue; }
-    const d = signerDrafts({ where: n.f.where, path: n.f.path, field: n.f.field }, x.source, x.requests, endpoint, added, others);
+    const d = signerDrafts({ where: n.f.where, path: n.f.path, field: n.f.field }, x.source, x.requests, endpoint, added, others, fixed);
     const got = 'no' in d ? d : await settle(d.drafts, d.why);
     if ('signer' in got) return got;
     no = got.no;

@@ -10,7 +10,7 @@
  * 都只写标准摘要、没有套两层的；别的照原来的写法显示。截取了十六进制里一段的，摘要后面加一步 slice（2026-12-25）。
  * 2026-12-25：HMAC 也写，密钥是脚本里的字面量的才写（digestStdOf）。密钥是请求里的字段、由字段拼出来的，换一个请求就不一样，不能写成常量
  */
-import type { IrNode } from './algorithm-ir.js';
+import { cipherLabel, type IrNode } from './algorithm-ir.js';
 import { DIGESTS, type ConstSwap, type DigestName } from './algo-kit.js';
 import type { Atom, DigestMatch } from './field-verdict.js';
 import type { DigestCall } from './digest-inputs.js';
@@ -94,4 +94,47 @@ export function pipelineFormula(whole: IrNode): string | null {
   }
   const call = root.hmac !== undefined ? 'HMAC-' + root.alg + '(密钥 = ' + JSON.stringify(root.hmac) + '，消息 = ' + text.join(' + ') + ')' : (root.swap?.length || root.shifts ? '改过的 ' : '') + root.alg + '(' + text.join(' + ') + ')';
   return call + (whole.op === 'slice' ? ' 的十六进制的第 ' + (whole.from + 1) + '～' + whole.to + ' 个字符' : '') + '，写成' + (root.out === 'base64' ? ' Base64' : '十六进制（' + (root.out === 'HEX' ? '大写' : '小写') + '）');
+}
+
+const shortLit = (s: string): string => { const q = JSON.stringify(s); return q.length > 48 ? q.slice(0, 40) + '…"' : q; };
+/** 时间戳那一步：加减的数照写；秒的，加减整千毫秒就是加减秒数 */
+function timeText(n: Extract<IrNode, { op: 'time' }>): string {
+  const off = -n.minus - n.runtime, sign = (x: number): string => (x < 0 ? ' - ' : ' + ') + Math.abs(x);
+  if (n.unit === 'ms') return '毫秒时间戳' + (off ? sign(off) : '');
+  return !off ? '秒时间戳' : off % 1000 === 0 ? '(秒时间戳' + sign(off / 1000) + ')' : '⌊(毫秒时间戳' + sign(off) + ') / 1000⌋';
+}
+/**
+ * 2027-01-01 用户：「自定义算法这里能不能美化一下」：整条管线写成一个式子，放在步骤的最上面，也写在复现代码开头。
+ * 改过的 MD5(毫秒时间戳 + 100000000) + "丨" + (秒时间戳 + 100000)。放进地址里的那次 URL 编码不写（最后一步里有）；有认不出的一段时 null
+ */
+export function wholeFormula(root: IrNode): string | null {
+  let ok = true;
+  const join = (sep: string): string => (sep ? '，用 ' + shortLit(sep) + ' 连起来' : '');
+  // arg：在括号里面（加号、逗号不用再加括号）
+  const w = (n: IrNode, sep = ''): string => {
+    switch (n.op) {
+      case 'path': return n.drop ? '接口路径（去掉开头 ' + n.drop + ' 段）' : '接口路径';
+      case 'params': return '[' + (n.from === 'query' ? '其余参数的值' : '其余参数和请求体的值') + (n.order === 'sorted' ? '，按字典序' : '') + join(sep) + ']';
+      case 'pairs': return '[' + (n.from === 'query' ? '其余参数' : '其余参数和请求体') + '的 名字' + n.eq + '值' + (n.order === 'sorted' ? '，按名字排序' : '') + join(sep) + ']';
+      case 'join': return w(n.of, n.sep);
+      case 'field': return n.name + (n.dec ? decText(n.dec) : '');
+      case 'time': return timeText(n);
+      case 'const': return shortLit(n.value);
+      case 'concat': return n.parts.map((p) => w(p)).join(n.sep ? ' + ' + shortLit(n.sep) + ' + ' : ' + ');
+      case 'base64': return (n.table ? '换过字母表的 Base64' : n.by === 'btoa' ? 'btoa' : n.url ? 'Base64（URL 写法）' : 'Base64') + '(' + w(n.of) + ')';
+      case 'hex': return '十六进制(' + w(n.of) + ')';
+      case 'xor': return '循环异或(' + w(n.of) + '，密钥 ' + shortLit(n.key) + ')';
+      case 'urlencode': return 'encodeURIComponent(' + w(n.of) + ')';
+      case 'slice': return '第 ' + (n.from + 1) + '～' + n.to + ' 个字符(' + w(n.of) + ')';
+      case 'digest': {
+        const name = (n.swap?.length || n.shifts ? '改过的 ' : n.hmac !== undefined ? 'HMAC-' : '') + n.alg;
+        const call = name + '(' + w(n.of) + (n.hmac !== undefined ? '，密钥 ' + shortLit(n.hmac) : '') + ')';
+        return n.out === 'base64' ? 'Base64(' + call + ')' : n.out === 'HEX' ? '大写(' + call + ')' : call;
+      }
+      case 'cipher': return cipherLabel(n) + '(' + w(n.of) + ')';
+      case 'unknown': ok = false; return '';
+    }
+  };
+  const text = w(root.op === 'urlencode' ? root.of : root);
+  return ok ? text : null;
 }

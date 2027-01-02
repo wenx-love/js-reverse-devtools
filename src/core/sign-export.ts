@@ -173,7 +173,7 @@ function kindOf(values: string[], seen: Seen[], at: SignAt, name: string): Kind 
   return new Set(values).size === 1 ? { k: 'fixed', value: values[0] } : null;
 }
 
-const HELPERS: Record<string, { needs?: string[]; code: string }> = {
+export const HELPERS: Record<string, { needs?: string[]; code: string }> = {
   list: { code: String.raw`function obList(o, multi, dots) {
   var out = [];
   for (var k in o) {
@@ -251,7 +251,8 @@ class Writer {
   rawBody = false;
   clocked = false;
   vars = 0;
-  constructor(readonly seen: Seen[], readonly self: { at: SignAt; path: string }, readonly dots: boolean) {}
+  /** fixed：只有这一次打开页面才有的值（Cookie、更早的返回内容给的密钥）可以写死——只给「复现代码」用；给采集器的不行，下次就不对了 */
+  constructor(readonly seen: Seen[], readonly self: { at: SignAt; path: string }, readonly dots: boolean, readonly fixed = false) {}
 
   private first(): Seen { return this.seen[0]; }
   private valuesOf(at: SignAt, path: string): (string | null)[] {
@@ -418,7 +419,9 @@ class Writer {
       return lit(a.text);
     }
     if (a.kind === 'field' && a.name && a.where) {
-      if (a.where === 'cookie') throw new No('用到了 Cookie ' + a.name + ' 的值');
+      // Cookie 不在采集器给的参数里：写成固定的值（只拿 Cookie 一样的请求核对，见 sameCookies）
+      if (a.where === 'cookie' && !this.fixed) throw new No('用到了 Cookie ' + a.name + ' 的值');
+      if (a.where === 'cookie') { this.unsure.push('用到了 ' + a.label + '，这里写成抓到时的值 ' + lit(a.text.length > 60 ? a.text.slice(0, 60) + '…' : a.text) + '，Cookie 换了要跟着换'); return lit(a.text); }
       return this.field(a.where === 'form' ? 'body' : (a.where as SignAt), a.name, a.dec);
     }
     if (!a.how) throw new No('用到的「' + a.label + '」换一个请求拼不出来');
@@ -568,10 +571,10 @@ function runtimes(n: IrNode, out: number[] = []): number[] {
 const TIME_CODE = { ms: 'String(time)', whole: 'String(Math.floor(time / 1000) * 1000)', s: 'String(Math.floor(time / 1000))' };
 const stampText = (ms: number, unit: 'ms' | 'whole' | 's'): string => String(unit === 's' ? Math.floor(ms / 1000) : unit === 'whole' ? Math.floor(ms / 1000) * 1000 : ms);
 
-function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint: Signer['endpoint'], other?: string): SignerDraft {
+function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint: Signer['endpoint'], other?: string, fixed = false): SignerDraft {
   const at: SignAt = target.where === 'form' ? 'body' : (target.where as SignAt), first = seen[0];
   if (at === 'body' && NESTED.test(target.path) && !first.body.some((x) => x[0] === target.path)) throw new No('它在请求体的里层');
-  const w = new Writer(seen, { at, path: target.path }, 'root' in source);
+  const w = new Writer(seen, { at, path: target.path }, 'root' in source, fixed);
   const get = isGet(first), rsa = 'rsa' in source;
   const selfName = at === 'header' ? first.headers.get(target.path)?.name ?? target.field : target.path;
   let value: string, shift = 0;
@@ -693,9 +696,9 @@ function draftOf(target: SignTarget, source: SignSource, seen: Seen[], endpoint:
 /**
  * 一个接口上的一个签名字段写成函数。requests：同一个接口（方法、路径、网站一样）带着这个字段的请求，点开的那个在最前。
  * 点开的那一个请求上看不出是哪种写法的（排没排序、值一样的几个字段），都写出来，由核对来分
- * others：同一个接口上别的签名给的字段，当作请求里没有它们（那边调用时也去掉）
+ * others：同一个接口上别的签名给的字段，当作请求里没有它们（那边调用时也去掉）；fixed 见 Writer
  */
-export function signerDrafts(target: SignTarget, source: SignSource, requests: SignRequest[], endpoint: Signer['endpoint'], added: readonly string[] = [], others: readonly OtherField[] = []): { drafts: SignerDraft[]; why?: string } | { no: string } {
+export function signerDrafts(target: SignTarget, source: SignSource, requests: SignRequest[], endpoint: Signer['endpoint'], added: readonly string[] = [], others: readonly OtherField[] = [], fixed = false): { drafts: SignerDraft[]; why?: string } | { no: string } {
   const seen = requests.map((r) => seenOf(r, added, others)).filter((s): s is Seen => !!s);
   if (!seen.length) return { no: '没有可以拿来核对的请求' };
   if (!['query', 'header', 'body', 'form'].includes(target.where)) return { no: '它不在地址参数、请求头、请求体里' };
@@ -703,7 +706,7 @@ export function signerDrafts(target: SignTarget, source: SignSource, requests: S
   let no = '';
   const self = { at: (target.where === 'form' ? 'body' : target.where) as SignAt, path: target.path };
   for (const x of 'recipe' in source ? sameRecipes(source.recipe, seen[0], self) : [{ source }]) {
-    try { drafts.push('recipe' in x ? draftOf(target, { recipe: x.recipe }, seen, endpoint, x.why) : draftOf(target, x.source, seen, endpoint)); }
+    try { drafts.push('recipe' in x ? draftOf(target, { recipe: x.recipe }, seen, endpoint, x.why, fixed) : draftOf(target, x.source, seen, endpoint, undefined, fixed)); }
     catch (e) { if (e instanceof No) no ||= e.message; else throw e; }
   }
   return drafts.length ? { drafts, ...(no ? { why: no } : {}) } : { no };

@@ -3,7 +3,6 @@
  */
 import { type RelatedWriter } from '../../../core/field-writers.js';
 import { describeHit, type CipherHit } from '../../../core/cipher-search.js';
-import { type IrNode } from '../../../core/algorithm-ir.js';
 import { setStatus } from './log.js';
 
 /** 复制一段文字到剪贴板的一行（瑞数、挑战页两节里复制 HTML、脚本地址和源码） */
@@ -125,13 +124,6 @@ export function paramsBlock(ps: { row: ParamRow; formula: string | null; notes: 
     out.push(...p.notes);
   }
   return out;
-}
-/** 步骤写进一个框；鼠标停在一步上看它是怎么知道的 */
-export function stepsBox(st: { steps: IrNode[]; lines: string[] }): HTMLElement {
-  const box = paramBox(st.lines);
-  box.classList.add('arith-steps');
-  Array.from(box.children).forEach((row, i) => { const ev = st.steps[i]?.ev; if (ev) (row as HTMLElement).title = ev; });
-  return box;
 }
 /** 一行可以点的说明 */
 export function provLink(cls: string, text: string, tip: string, onClick: () => void): HTMLDivElement {

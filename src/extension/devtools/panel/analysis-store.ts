@@ -8,8 +8,8 @@ import type { WireField } from '../../../core/semantic-names.js';
 import type { DigestRecipe, RsaRecipe } from '../../../core/sign-export.js';
 import type { NetworkRequestInfo } from '../../debugger/types.js';
 
-/** 点过的一个签名字段：r、f 是点的那一次。recipe：重算找到的拼法；pipe：写成的管线，clocks 是核对时各个值对应的时钟 */
-export interface SignNote { r: NetworkRequestInfo; f: WireField; recipe?: DigestRecipe; pipe?: { root: IrNode; clocks: Map<string, number> };
+/** 点过的一个签名字段：r、f 是点的那一次。recipe：重算找到的拼法；pipe：写成的管线，samples 是核对过的请求，clocks 是核对时各个值对应的时钟 */
+export interface SignNote { r: NetworkRequestInfo; f: WireField; recipe?: DigestRecipe; pipe?: { root: IrNode; samples: IrSample[]; clocks: Map<string, number> };
   /** 2026-12-25：RSA 公钥加密的，记录到的公钥；plain：哪个请求（requestId）加密前是什么 */
   rsa?: RsaRecipe & { plain: Map<string, string> } }
 /**
@@ -40,7 +40,7 @@ export function notePipe(r: NetworkRequestInfo, f: WireField, root: IrNode, samp
   const k = signKey(r, f), had = signNotes.get(k), at = new Map<string, number>();
   signLater.delete(k);
   samples.forEach((s, i) => { if (clocks[i] !== undefined) at.set(s.value.trim(), clocks[i]!); });
-  put(signNotes, k, { r, f, ...(had?.recipe ? { recipe: had.recipe } : {}), pipe: { root, clocks: at } });
+  put(signNotes, k, { r, f, ...(had?.recipe ? { recipe: had.recipe } : {}), pipe: { root, samples, clocks: at } });
 }
 /** 记录加密调用时核对到的 RSA 公钥加密 */
 export function noteRsa(r: NetworkRequestInfo, f: WireField, rsa: RsaRecipe, plain: Map<string, string>): void { if (r.message) return; const k = signKey(r, f); signLater.delete(k); put(signNotes, k, { r, f, rsa: { ...rsa, plain } }); }
