@@ -4,13 +4,12 @@
 import { type CandidateDecoder } from '../../../core/decoder-discovery.js';
 import { type ValidationScript } from '../../../core/capture-validation.js';
 import type { ScriptDry } from '../../../core/script-dry.js';
-import { changeCount, unpackChanges } from '../../../core/panel-view.js';
 import { FileHistory, mountHistory, sourceText } from '../file-history.js';
 import { type AnalysisTaskInfo } from '../decoder-analysis-client.js';
 import { definesGlobalIn } from '../../../core/escaped-names.js';
 import type { DiscoveredScript, ScriptParsedInfo } from '../../debugger/types.js';
 import type { DocIdentity, Script } from './types.js';
-import { inspectedTabId, readableBox, scriptCountEl, scriptListEl, scriptSearchEl } from './dom.js';
+import { readableBox, scriptCountEl, scriptListEl, scriptSearchEl } from './dom.js';
 import { shortUrl } from './text.js';
 import { setStatus } from './log.js';
 import { session } from './session.js';
@@ -69,45 +68,6 @@ export async function lastPickedUrl(): Promise<string | null> {
 export const HUGE_LINE_CHARS = 20_000;
 /** 超过这个大小的脚本：点了先显示「正在加载」，下一帧再渲染（2026-11-30 用户：「点击什么立刻响应，内容可以是正在加载」） */
 export const DEFER_SELECT_BYTES = 500_000;
-/**
- * 2026-11-30 nhsa：每次选脚本、重算都把 3.4 MB 源码、4 MB 还原结果和 14 万条转换记录写进 chrome.storage（主线程序列化，
- * 而且超过 10 MB 的默认上限）。大脚本只存源码，还原结果与转换记录不存（重新打开时点「还原」或下一次断点重新生成）；同一秒内多次只写一次
- */
-const CACHE_MAX_RECOVERED_CHARS = 1_000_000;
-const CACHE_MAX_TRANSFORMS = 5000;
-let saveCacheTimer: number | null = null;
-export function saveScriptsToCache(): Promise<void> {
-  if (saveCacheTimer !== null) return Promise.resolve();
-  return new Promise((resolve) => {
-    saveCacheTimer = window.setTimeout(() => { saveCacheTimer = null; saveScriptsToCacheNow().catch(() => { /* 存不下不影响使用 */ }).finally(resolve); }, 1000);
-  });
-}
-async function saveScriptsToCacheNow(): Promise<void> {
-  const epoch = session.pageLoadId;
-  const key = await getCacheKey();
-  if (epoch !== session.pageLoadId || !session.documentIdentity) return;
-  const data = scripts.filter((s) => !!s.url).map(s => {
-    const small = (s.recovered ?? '').length <= CACHE_MAX_RECOVERED_CHARS && changeCount(s.transforms) <= CACHE_MAX_TRANSFORMS;
-    return {
-      url: s.url,
-      source: s.source,
-      size: s.size,
-      recovered: small ? s.recovered ?? null : null,
-      transforms: small && s.transforms ? unpackChanges(s.transforms) : null,
-      stats: small ? s.stats || null : null,
-    };
-  });
-  await chrome.storage.local.set({
-    [key]: {
-      scripts: data,
-      timeOrigin: session.documentIdentity.timeOrigin,
-      tabId: inspectedTabId,
-      lastSelectedUrl: session.activeScript?.url || null,
-      ts: Date.now(),
-    },
-  });
-}
-
 // ── 2026-12-02 用户：「文件可以搜索，搜索框放在文件这两个字的右边」──
 // 按文件地址（列表项的 title，动态脚本是「VM 编号（动态执行）」）搜，不分大小写，空格分开的几个词都要出现；
 // 搜索时数量显示成「匹配 / 全部」；新加进列表的文件同样按当前的词过滤（用户：不需要快捷键）

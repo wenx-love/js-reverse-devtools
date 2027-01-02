@@ -13,6 +13,39 @@
 
 export type MapDir = 'gen-to-input' | 'input-to-gen';
 
+const DIGITS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+/**
+ * 一串位置写成文字（和 source map 的写法一样）：step 个数一组，每个数写和上一组里同一个数的差。存进缓存用：
+ * 850 KB 的脚本有 22 万对位置，这样写是 450 KB，照原样写成 JSON 比代码还大
+ */
+export function packNumbers(list: ArrayLike<number>, step: number): string {
+  const last = new Array<number>(step).fill(0), out: string[] = [];
+  for (let i = 0; i < list.length; i++) {
+    const k = i % step, d = list[i] - last[k];
+    last[k] = list[i];
+    let x = d < 0 ? -d * 2 + 1 : d * 2;
+    do { const low = x % 32; x = (x - low) / 32; out.push(DIGITS[x ? low + 32 : low]); } while (x);
+  }
+  return out.join('');
+}
+/** 读回来；不是这样写的、不够一组的给 null */
+export function unpackNumbers(text: unknown, step: number): number[] | null {
+  if (typeof text !== 'string') return null;
+  const last = new Array<number>(step).fill(0), out: number[] = [];
+  for (let i = 0; i < text.length;) {
+    let x = 0, unit = 1, low = 0;
+    do {
+      low = i < text.length ? DIGITS.indexOf(text[i++]) : -1;
+      if (low < 0 || unit > 2 ** 45) return null;
+      x += (low % 32) * unit;
+      unit *= 32;
+    } while (low >= 32);
+    const k = out.length % step;
+    out.push(last[k] += x % 2 ? -(x - 1) / 2 : x / 2);
+  }
+  return out.length % step ? null : out;
+}
+
 /** text[i] 开始的那个记号的末尾：字符串到配对的引号，名字 / 数字到不再是名字字符处，其余一个字符 */
 export function tokenEnd(text: string, i: number): number {
   const c = text[i];

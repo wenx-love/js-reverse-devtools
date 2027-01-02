@@ -16,6 +16,8 @@ export interface Script {
   scriptId?: string;
   startLine?: number;
   startColumn?: number;
+  /** 在「文件」列表里写的名字（内联脚本写着从第几行起）；没有的写地址里的文件名 */
+  label?: string;
   /** 这份代码是从哪个脚本的字节码翻出来的（vm-bytecode.ts 造的）：不在文件列表里，也不在页面里；它的位置在右栏的「字节码还原」里 */
   vmOf?: Script;
 }

@@ -12,7 +12,8 @@ import { btnClearSite, btnCopyOriginal, btnCopyRecovered, btnRecover, clearSiteM
 import { esc, fmtPos, formatBytes, longestLine, randomId, shortUrl } from './text.js';
 import { rtLog, setStatus } from './log.js';
 import { session } from './session.js';
-import { ANALYSIS_IDLE_MS, CLEAR_SITE_LABEL, DEFER_SELECT_BYTES, HUGE_LINE_CHARS, allCandidates, applyScriptFilter, candidateScript, discoveredScripts, fileHistory, getCacheKey, lastPickKey, lastPickedUrl, latestAnalysisTask, overflowWaiting, pauseTrail, rememberPick, saveScriptsToCache, scripts } from './script-store.js';
+import { ANALYSIS_IDLE_MS, CLEAR_SITE_LABEL, DEFER_SELECT_BYTES, HUGE_LINE_CHARS, allCandidates, applyScriptFilter, candidateScript, discoveredScripts, fileHistory, getCacheKey, lastPickKey, lastPickedUrl, latestAnalysisTask, overflowWaiting, pauseTrail, rememberPick, scripts } from './script-store.js';
+import { saveScriptsToCache, scriptFromCache } from './script-cache.js';
 import { spanCount } from '../../../core/packed-spans.js';
 import { packChanges } from '../../../core/panel-view.js';
 import { showTransforms } from './report.js';
@@ -22,7 +23,7 @@ import { clearSemanticEvidence } from './inline-values.js';
 import { tryDecodeWithoutPause } from './runtime-script.js';
 import { applyPauseMark, pauseScrolled } from './pause-rows.js';
 import { renderCodeWithLineNumbers } from './code-panes.js';
-import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, verifiedValues, viewInFlight } from './restored-view.js';
+import { RECOVERED_EMPTY, RECOVERED_PENDING, clearViewCache, ensureRestoredView, refreshRestoredView, renderRestoredView, scheduleSemanticRefresh, verifiedValues, viewInFlight } from './restored-view.js';
 import { callRec, restoreRecordingDispatch, scanAheadSoon, wasmDataTokenCache, wasmMemTokens } from './recording-store.js';
 import { formatOriginal, scriptLi } from './jump.js';
 import { offerSourceMap } from './mapped-view.js';
@@ -141,37 +142,21 @@ export async function loadScriptsFromCache(): Promise<boolean> {
   if (!arr || arr.length === 0) return false;
   if (cached.ts && Date.now() - cached.ts > 7 * 24 * 60 * 60 * 1000) return false;
 
+  const again = new Set<Script>();
   for (const item of arr) {
-    const s: Script = {
-      url: item.url,
-      source: item.source,
-      size: item.size || item.source?.length || 0,
-      recovered: item.recovered ?? undefined,
-      transforms: Array.isArray(item.transforms) ? packChanges(item.transforms) : undefined,
-      stats: item.stats || undefined,
-    };
-    scripts.push(s);
-    const li = document.createElement('li');
-    li.innerHTML = `<span class="script-name">${esc(shortUrl(s.url))}</span><span class="script-size">${formatBytes(s.size)}</span>`;
-    li.title = s.url;
-    li.addEventListener('click', () => pickScript(s, li));
-    scriptListEl.appendChild(li);
-    session.bytecode?.listed(s);
+    const { script, had } = scriptFromCache(item);
+    if (had) again.add(script);
+    listScript(script, script.label);
   }
-  scriptCountEl.textContent = String(scripts.length);
 
   // 选中上次选中的文件（优先用用户亲手点选的记录）
   const lastUrl = (await lastPickedUrl()) || cached.lastSelectedUrl;
   if (epoch !== session.pageLoadId || userPicked) return false;
-  let target = scripts[0];
-  if (lastUrl) {
-    const found = scripts.find(s => s.url === lastUrl);
-    if (found) target = found;
-  }
-  const allLi = scriptListEl.querySelectorAll('li');
-  let targetLi: HTMLElement | undefined;
-  allLi.forEach((li: any) => { if (li.title === target.url) targetLi = li; });
-  selectScript(target, targetLi);
+  // 一个网页里的几段内联脚本地址都一样：上次看的是第几个，就是第几个
+  const was: Script | undefined = scripts[cached.selected];
+  const target = was && (!lastUrl || was.url === lastUrl) ? was : scripts.find((s) => s.url === lastUrl) ?? scripts[0];
+  selectScript(target, scriptLi(target));
+  if (again.has(target)) void ensureRestoredView(target).catch(() => undefined);
   setStatus(`缓存加载: ${scripts.length} 个脚本`);
   return true;
 }
@@ -237,6 +222,7 @@ export function markTarget(script: Script, li: HTMLElement | undefined = scriptL
 /** 加进「文件」列表：列表里的一行 */
 function listScript(script: Script, labelText?: string): HTMLLIElement {
   if (!scripts.includes(script)) scripts.push(script);
+  if (labelText) script.label = labelText;
   scanAheadSoon();
   scriptCountEl.textContent = String(scripts.length);
   const li = document.createElement('li');
