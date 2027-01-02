@@ -11,6 +11,13 @@
  * 三条满足一条，就该安静了。安静以后怎么停、什么时候恢复，见 call-recorder.ts 的 judge、selfSent。
  *
  * 刚加载的页面（young）只认定时器直接调用、内容又都一样的：页面加载时一口气发好几个请求，都从同一个拦截器去算签名，要找的可能排在后面
+ *
+ * 2027-01-02：一直在跑的脚本（鼠标监控、上报，见 call-recorder.ts 的 SCRIPT_NOISE_TASKS）里的函数多半也是监控，不看内容、不看从哪里来的（见 Mode）：
+ *  - apart：连着 APART_ROUNDS 轮前后一个请求也没有，安静下来；
+ *  - noisy：连着 BESIDE_ROUNDS 轮没有要找的请求，也安静下来；enough：跟着要找的请求，已经记了 ENOUGH_ROUNDS 轮，够看了。
+ *    在等页面自己再发一次要找的请求时（held），别的脚本里的都不安静，这里的照样；
+ *  - drop：安静了以后只在用户点页面的那几秒里停，又连着 APART_ROUNDS 轮没有请求（往后多看一会儿，LATE_MS），撤掉。
+ * 不是第一次就撤：签完名过一两秒才发请求的、登录页改一下输入框就加密一次的，前后也没有请求
  */
 
 /** 前后这么久里收发过请求的，算是和它有关（页面自己运行的时间） */
@@ -20,6 +27,10 @@ export const ROUND_MS = 250;
 /** 那些内容第一次记到的一轮不算在内：同一个定时器是第三次停下时 */
 export const SAME_ROUNDS = 2;
 export const BESIDE_ROUNDS = 3;
+export const APART_ROUNDS = 2;
+export const ENOUGH_ROUNDS = 12;
+/** 签完名以后，最多隔这么久才发请求 */
+export const LATE_MS = 2000;
 export const OFTEN_ROUNDS = 5;
 export const OFTEN_MS = 10_000;
 /** 换了网页以后这么久里算刚加载 */
@@ -42,10 +53,13 @@ export function madeFrom(params: any, nameOf: (scriptId: string) => string, from
   return { timer: /^(?:setTimeout|setInterval|requestAnimationFrame|requestIdleCallback)$/.test(String(params?.asyncStackTrace?.description ?? '')), place: [list(params?.callFrames).slice(from, from + 64).map(at).join(' '), ...levels].join('\n') };
 }
 
-/** place：从没见过的地方来的；value：记到了没记过的内容；near：前后收发过要找的请求（wanted）、别的请求（other）、都没有（过了 NEAR_MS 才知道） */
-interface Round { from: number; to: number; task: number; timer: boolean; place: boolean; value: boolean; near?: 'wanted' | 'other' | 'none' }
-interface Fn { places: Set<number>; values: Set<number>; rounds: Round[]; /** 页面自己发要找的请求时用到它：一直记 */ kept: boolean }
-export interface Due { key: number; why: 'same' | 'beside' | 'often' }
+/** place：从没见过的地方来的；value：记到了没记过的内容；near：前后收发过要找的请求（wanted）、别的请求（other）、都没有（过了 NEAR_MS 才知道）；alone：往后看 LATE_MS 也没有 */
+interface Round { from: number; to: number; task: number; timer: boolean; place: boolean; value: boolean; near?: 'wanted' | 'other' | 'none'; alone?: boolean }
+interface Fn { places: Set<number>; values: Set<number>; rounds: Round[]; /** 页面自己发要找的请求时用到它：一直记 */ kept: boolean; /** 要往后多看一会儿的（见 LATE_MS） */ late?: boolean }
+/** 一直在跑的脚本里的函数，没有证实过有用的：还照常停着（loud）、已经安静了（quiet） */
+export type Mode = 'loud' | 'quiet' | null;
+/** own：页面自己发要找的请求时用到过 */
+export interface Due { key: number; why: 'same' | 'beside' | 'often' | 'noisy' | 'enough' | 'apart' | 'drop'; own?: true }
 
 /** 只拿来比是不是见过：留散列，不留原文（一段参数可能有几十 KB） */
 function hashOf(s: string): number {
@@ -67,6 +81,8 @@ export class SelfCalls {
   private wanted: number[] = [];
   private others: number[] = [];
   private own: number[] = [];
+  /** 最近发出的。own：页面自己发的 */
+  private sends: { t: number; wanted: boolean; own?: true }[] = [];
 
   /** 停了一次（now：页面自己运行到什么时候；task：在第几段执行里）。what：这一次记到的内容，没有的是空的 */
   stop(key: number, now: number, task: number, from: Made, what: string): void {
@@ -85,24 +101,47 @@ export class SelfCalls {
     if (unseen(f.values, what)) r.value = true;
   }
 
-  /** 发出了一个请求、收完了一个返回。own：是要找的，而且没有人在操作页面 */
-  request(now: number, kind: 'wanted' | 'other' | 'own'): void {
+  /** 发出了一个请求（sent）、收完了一个返回。own：是要找的，而且没有人在操作页面 */
+  request(now: number, kind: 'wanted' | 'other' | 'own', sent = false): void {
     const l = kind === 'wanted' ? this.wanted : kind === 'own' ? this.own : this.others;
     l.push(now);
     if (l.length > 64) l.shift();
+    if (kind === 'own') for (const x of this.sends) if (x.t === now && x.wanted) x.own = true;
+    if (!sent) return;
+    this.sends.push({ t: now, wanted: kind === 'wanted' });
+    if (this.sends.length > 64) this.sends.shift();
   }
 
-  /** 现在该安静的 */
-  due(now: number, young: boolean): Due[] {
+  /** 从这个时刻（往前 NEAR_MS）起发出了几个请求。turned：只数用户翻页、刷新带出来的要找的那些 */
+  sent(from: number, turned = false): number { return this.sends.filter((x) => x.t >= from - NEAR_MS && (!turned || (x.wanted && !x.own))).length; }
+
+  /** 现在该安静的、该撤掉的（drop）。held：在等页面自己再发一次要找的请求；modeOf：是不是一直在跑的脚本里的 */
+  due(now: number, young: boolean, held = false, modeOf: (key: number) => Mode = () => null): Due[] {
     const out: Due[] = [];
     for (const [key, f] of this.fns) {
       const done = f.rounds.filter((r) => now - r.to >= NEAR_MS);
       for (const r of done) {
-        const near = (l: number[]): boolean => l.some((t) => t >= r.from - NEAR_MS && t <= r.to + NEAR_MS);
+        const near = (l: number[], after = NEAR_MS): boolean => l.some((t) => t >= r.from - NEAR_MS && t <= r.to + after);
         if (near(this.own)) f.kept = true;
         r.near ??= near(this.wanted) ? 'wanted' : near(this.others) ? 'other' : 'none';
+        if (now - r.to >= LATE_MS) r.alone ??= !near(this.wanted, LATE_MS) && !near(this.others, LATE_MS);
       }
-      if (f.kept) continue;
+      const mode = modeOf(key);
+      f.late = mode === 'quiet';
+      if (mode === 'quiet') {
+        const seen = done.filter((r) => r.alone !== undefined).slice(-APART_ROUNDS);
+        if (seen.length === APART_ROUNDS && seen.every((r) => r.alone)) out.push({ key, why: 'drop' });
+        continue;
+      }
+      if (mode) {
+        let idle = 0, apart = 0;
+        for (let k = done.length - 1; k >= 0 && done[k].near !== 'wanted'; k--) { if (apart === idle && done[k].near === 'none') apart++; idle++; }
+        if (apart >= (young || held ? BESIDE_ROUNDS : APART_ROUNDS)) out.push({ key, why: 'apart' });
+        else if (!young && idle >= BESIDE_ROUNDS) out.push({ key, why: 'noisy', ...(f.kept ? { own: true as const } : {}) });
+        else if (!young && done.length >= ENOUGH_ROUNDS) out.push({ key, why: 'enough' });
+        continue;
+      }
+      if (f.kept || held) continue;
       // 从最近的一轮往前数，数到有用的、从新地方来的为止
       let idle = 0, same = 0, beside = 0, often = 0, timer = 0;
       for (let k = done.length - 1; k >= 0 && done[k].near !== 'wanted' && !done[k].place; k--) {
@@ -120,13 +159,13 @@ export class SelfCalls {
     return out;
   }
 
-  /** 还有刚停过、没到时候看的（过了 NEAR_MS 再来） */
+  /** 还有刚停过、没到时候看的（过了 NEAR_MS、LATE_MS 再来） */
   waiting(now: number): boolean {
-    return [...this.fns.values()].some((f) => f.rounds.length > 0 && now - f.rounds[f.rounds.length - 1].to < NEAR_MS);
+    return [...this.fns.values()].some((f) => f.rounds.length > 0 && now - f.rounds[f.rounds.length - 1].to < (f.late ? LATE_MS : NEAR_MS));
   }
 
   /** 一直记，不再看它 */
   keep(key: number): void { const f = this.fns.get(key); if (f) f.kept = true; }
   forget(key: number): void { this.fns.delete(key); }
-  clear(): void { this.fns.clear(); this.wanted = []; this.others = []; this.own = []; }
+  clear(): void { this.fns.clear(); this.wanted = []; this.others = []; this.own = []; this.sends = []; }
 }
