@@ -11,6 +11,7 @@ import urllib.parse
 from . import browser
 from .errors import CollectError
 from .network import cookie_pairs
+from .responses import body_text, error_words
 from .xhr import find_request
 
 
@@ -79,7 +80,7 @@ class Challenge:
         except CollectError as exc:
             # 常见是 400 空页面（被限流/封禁），或 challengeUrl 不对：把状态和响应开头写出来
             raise CollectError(exc.code, "%s（挑战页 %s 返回 HTTP %s，响应 %d 字节：%r；可能被限流/封禁或地址不是挑战页）"
-                               % (exc, url, resp.status_code, len(resp.text), resp.text[:80])) from None
+                               % (exc, url, resp.status_code, len(resp.text), error_words(body_text(resp))[:80])) from None
         code = self.network.get(session, script, headers={"Accept": "*/*", "Referer": url}).text
         return session, Page(resp.status_code, resp.text, _header_list(resp), url, url, {script: code})
 

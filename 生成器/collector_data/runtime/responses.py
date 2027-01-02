@@ -1,5 +1,6 @@
-"""看懂返回的是什么：解码、二进制、XML 记录集、挑战页。"""
+"""看懂返回的是什么：解码、二进制、XML 记录集、挑战页、防火墙的拦截页。"""
 import html as html_lib
+import json
 import re
 import urllib.parse
 
@@ -53,6 +54,31 @@ def has_protect_script(text):
 
 def has_challenge_mark(text):
     return "$_ts" in text or has_protect_script(text)
+
+
+def page_words(text):
+    """网页上看得见的字，压成一行。没收尾的脚本、注释一直算到页面结尾，和浏览器一样。"""
+    text = re.sub(r"<!--.*?(?:-->|\Z)|<(script|style)\b.*?(?:</\1\s*>|\Z)", " ", text, flags=re.S | re.I)
+    return " ".join(html_lib.unescape(re.sub(r"<[^<>]*>", " ", text)).split())
+
+
+def block_notice(text):
+    """防火墙拦截页上写的（类型, 原因），认不出类型时是空的。创宇盾写在脚本的数据里，等脚本跑了页面上才有；
+    类型有 pac（精准访问控制）、frequency_high（访问太频繁）等，留空时页面用脚本里自带的那句“疑似黑客攻击”。
+    别家的取网页上看得见的字。"""
+    text, found = text or "", {}
+    for name, value in re.findall(r'"(error_403|error_403_type)"\s*:\s*("(?:[^"\\]|\\.)*")', text):
+        try:
+            found[name] = json.loads(value)
+        except ValueError:
+            pass
+    spare = re.search(r"""\berror_403['"]\]\s*\|\|\s*(['"])(.+?)\1""", text)
+    return found.get("error_403_type", ""), found.get("error_403") or (spare.group(2) if spare else page_words(text))
+
+
+def error_words(text):
+    """出错时的返回里给人看的话：网页只取字，开头常常是一大段样式；别的原样。"""
+    return (block_notice(text)[1] if is_full_page(text) else "") or text or ""
 
 
 def is_record_xml(text):

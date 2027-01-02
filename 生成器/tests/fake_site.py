@@ -25,6 +25,17 @@ def reply(status, body, content_type="application/json"):
     return response
 
 
+def firewall_page(kind="pac", words="创宇盾提示您：当前访问已被云防御精准访问控制拦截。"):
+    """创宇盾的拦截页，照真实页面的结构写：开头一大段样式，原因在脚本的数据里，中文是 \\u 转义。"""
+    data = json.dumps({"error_403": words, "client_ip": "203.0.113.9", "time_error": "02/Jan/2027:13:09:20 +0800",
+                       "error_403_type": kind, "display": False, "error_403_en": "Your request has been blocked"})
+    return ("<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\" />\n<style>\nbody{ background:#fff; font-size:14px;}\n"
+            + ".r-tip01 { color: #333; font-size: 18px; display: block; }\n" * 6 + "</style>\n</head>\n<body>\n"
+            '<span class="r-tip01" id="error_403"></span><p>当前网址：<span id="url"></span></p>\n<script>\n'
+            f"    var data = {data};\n    document.getElementById('error_403').innerText = data['error_403'] || '疑似黑客攻击';\n"
+            "</script>\n</body>\n</html>")
+
+
 def titles(*pages):
     return [f"第 {n} 页第 {i} 条公告标题" for n in pages for i in (1, 2, 3)]
 

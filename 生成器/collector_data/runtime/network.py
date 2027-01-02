@@ -1,5 +1,6 @@
 """发 HTTP 请求：严格校验证书、瞬时错误重试、遇到加速乐 521 先过挑战；以及会话 Cookie 的合并。"""
 import random
+import re
 import ssl
 import time
 import urllib.parse
@@ -87,6 +88,14 @@ class Network:
     def page_host(self):
         return urllib.parse.urlparse(self.config.page_url).hostname or ""
 
+    def fetch_site(self, url, page=""):
+        """浏览器的 Sec-Fetch-Site：请求的地址和页面（不给就是 pageUrl）同一个地址、同一个站的另一个子域，还是别的站。"""
+        page = page or self.config.page_url
+        here, there = _place(page), _place(urllib.parse.urljoin(page, url))
+        if here == there:
+            return "same-origin"
+        return "same-site" if (here[0], root_domain(here[1])) == (there[0], root_domain(there[1])) else "cross-site"
+
     def set_cookie(self, session, name, value, domain=None):
         """已有同名 Cookie 就改它的值，没有才新增：直接添加会和服务器发的同名 Cookie 变成两条。
         domain 是页面主机时只改这个主机（及父域 .xxx）的，不动别的子域的同名 Cookie（如 __jsluid_s）。"""
@@ -130,6 +139,30 @@ def _stop_on_policy(reason):
         raise CollectError("tls_blocked", "TLS_POLICY_BLOCKED：对端未提供安全重协商，已停止连接。") from None
     if "CERTIFICATE_VERIFY_FAILED" in reason:
         raise CollectError("tls_blocked", "TLS_POLICY_BLOCKED：证书验证失败，已停止连接。") from None
+
+
+def _place(url):
+    """协议、主机、端口；没写端口就是协议默认的。"""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme, parts.hostname, parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+
+
+def root_domain(host):
+    """a.b.gov.cn → b.gov.cn；a.b.com → b.com"""
+    parts = [x for x in (host or "").split(".") if x]
+    if len(parts) >= 3 and parts[-2] in ("com", "net", "org", "gov", "edu", "co", "ac") and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def client_hints(agent, url):
+    """Chromium 请求 HTTPS 地址都带的 sec-ch-ua 三项，版本跟 User-Agent 一致；http 地址和别的浏览器没有。"""
+    found = re.search(r"(?:Edg|Chrome)/(\d+)", agent)
+    if not found or not url.lower().startswith("https:"):
+        return {}
+    version, brand = found.group(1), "Microsoft Edge" if "Edg/" in agent else "Google Chrome"
+    return {"sec-ch-ua": '"%s";v="%s", "Not/A)Brand";v="8", "Chromium";v="%s"' % (brand, version, version),
+            "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"'}
 
 
 def cookie_pairs(text):

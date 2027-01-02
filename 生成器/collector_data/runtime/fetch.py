@@ -1,5 +1,5 @@
 """发出一页的请求。三条路：页面里发 XHR 再把改写后的请求发出去、请求和响应都加密的 XHR 往返、没有页面环境时直接发。
-被 WAF 限流时等一等再试，并把翻页间隔调大。"""
+被网站防火墙（WAF）按频率拦下时等一等再试，并把翻页间隔调大。"""
 import json
 import random
 import time
@@ -7,18 +7,36 @@ import urllib.parse
 
 from ..export_analysis import decrypt_apply, signer_match
 from .browser import js_error
+from .captcha import needs_captcha
+from .network import client_hints
+from .responses import block_notice, body_text
 from .signing import SIGN_NAMES
 from .xhr import add_query, FORM_TYPE, JSON_TYPE, PageResponse, parse_body
 
 _WAF_MARKS = ("创宇盾", "云防御", "精准访问控制", "访问被拦截", "error_403", "加速乐", "request blocked", "too many requests")
+_DENIED_WORDS = ("权限", "登录", "登陆", "授权", "unauthorized", "forbidden", "denied", "permission")
 
 
-def is_waf_block(resp):
-    """被 WAF（如创宇盾）按频率拦下了，而不是接口自己的业务错误。"""
+def is_waf_block(resp, *, allowed=False):
+    """被 WAF（如创宇盾）拦下了，等一等可能放行。加速乐后面的站，403 多半是嫌访问太快，说法五花八门，一般都算；
+    接口明说要验证码的、没有权限或没登录的不算，等也没用。allowed：这次已经抓成过页，不会是没有权限。"""
     if resp is None or resp.status_code not in (403, 429):
         return False
     text = (resp.text or "").lower()
-    return resp.status_code == 429 or any(m in text for m in _WAF_MARKS) or bool(resp.headers.get("X-Via-JSL"))
+    if resp.status_code == 429 or any(mark in text for mark in _WAF_MARKS):
+        return True
+    if not resp.headers.get("X-Via-JSL"):
+        return False
+    try:
+        answer = resp.json()
+    except ValueError:
+        answer = None
+    if not isinstance(answer, (dict, list)):   # 网页、一两个词的文本
+        return True
+    if needs_captcha(resp, plainly=True):
+        return False
+    answer = json.dumps(answer, ensure_ascii=False).lower()   # 中文可能写成 \u 转义，解开再看
+    return allowed or not any(word in answer for word in _DENIED_WORDS)
 
 
 class Pacer:
@@ -45,17 +63,36 @@ class Fetcher:
     def __init__(self, config, network, signer, xhr, cipher):
         self.config, self.network, self.signer, self.xhr, self.cipher = config, network, signer, xhr, cipher
         self.pacer = Pacer(config)
+        self.got_page = False   # 这次运行已经顺利处理过一页
+
+    def refused(self, resp):
+        """一页都没拿到，就被创宇盾的「精准访问控制」拦下。不是翻页太快，等几十秒再要还是一样
+        （2026-12-24 信用中国：等了 8/16/30 秒、换了会话都没用，真浏览器也被拦），不去反复撞它。
+        抓成过几页才遇到的，多半是翻得太快，照常等一等再试。"""
+        return not self.got_page and is_waf_block(resp) and block_notice(body_text(resp))[0] == "pac"
 
     # ── 请求头 ──
-    def api_headers(self, referer=""):
-        page = urllib.parse.urlparse(self.config.page_url)
-        return {
+    def api_headers(self, referer="", url="", method="POST", page=""):
+        """页面里发的 XHR 带的请求头。url 是接口地址，不给就当和页面在同一个地址下；page 是发请求的那个页面，不给就是 pageUrl。"""
+        origin = _origin(self.config.page_url)
+        headers = {
             "User-Agent": self.config.user_agent, "Accept": "application/json, text/plain, */*",
             "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", "Cache-Control": "no-cache", "Pragma": "no-cache",
-            "Content-Type": JSON_TYPE, "Origin": f"{page.scheme}://{page.netloc}", "Referer": referer or self.config.page_url,
+            "Content-Type": JSON_TYPE, "Origin": origin, "Referer": referer or self.config.page_url,
             "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": "same-origin",
             "X-Requested-With": "XMLHttpRequest",
         }
+        page = page or self.config.page_url
+        site = self.network.fetch_site(url, page)
+        if site != "same-origin":
+            # 接口在别的子域（2027-01-02 信用中国：www 的页面请求 public 的接口）：浏览器只报来源域名，
+            # jQuery、axios 跨域都不加 X-Requested-With；GET 没有正文，也就没有 Content-Type
+            headers.update({"Origin": _origin(page), "Referer": _origin(page) + "/", "Sec-Fetch-Site": site,
+                            **client_hints(self.config.user_agent, urllib.parse.urljoin(page, url))})
+            del headers["X-Requested-With"]
+            if method == "GET":
+                del headers["Content-Type"]
+        return headers
 
     def document_headers(self, referer):
         """页面跳转的样子（浏览器提交 <form>、点链接）：要 HTML，不带 X-Requested-With。"""
@@ -74,7 +111,7 @@ class Fetcher:
         """请求一页。paging_action 是表单翻页的接口；request_url 是页码在地址里时这一页的地址。"""
         args = (session, ctx, body, referer, paging_action, request_url, api_match)
         resp = self.fetch_once(*args)
-        if not is_waf_block(resp):
+        if not is_waf_block(resp, allowed=self.got_page) or self.refused(resp):
             return resp
         for wait in self.config.waf_retry_waits:
             before, after = self.pacer.slow_down()
@@ -87,8 +124,10 @@ class Fetcher:
             except Exception as exc:
                 print("WAF 重试请求失败：", exc)
                 break
-            if not is_waf_block(resp):
+            if not is_waf_block(resp, allowed=self.got_page):
                 print(f"重试成功，后续翻页间隔使用 {self.pacer.delay:g} 秒")
+                return resp
+            if self.refused(resp):   # 等的工夫里从限流变成了拒绝
                 return resp
         print("重试多次后仍被 WAF 拦截，建议稍后再跑或把 config.json 的 pageDelayMax 调大")
         return resp
@@ -133,7 +172,7 @@ class Fetcher:
     def captured_headers(self, session, request):
         """页面改写后的请求要带的请求头；Cookie 并回会话，不用 Cookie 头整体覆盖：
         页面只看得到 document.cookie，拿不到服务器 HttpOnly 的种子。"""
-        headers = self.api_headers(request.referer)
+        headers = self.api_headers(request.referer, request.url, request.method, request.page)
 
         def put(name, value):
             for old in [k for k in headers if k.lower() == str(name).lower()]:
@@ -182,7 +221,7 @@ class Fetcher:
         url = url or self.config.api_url
         if "://" not in url:
             url = urllib.parse.urljoin(self.config.page_url, url)
-        headers = {**self.api_headers(referer), **(self.config.extra_headers or {})}
+        headers = {**self.api_headers(referer, url, method, referer), **(self.config.extra_headers or {})}
         self.network.add_export_cookies(session)
         params = parse_body(body)
         unsigned = dict(params) if isinstance(params, dict) else params
@@ -203,6 +242,11 @@ class Fetcher:
         else:
             text = json.dumps(signed.params, ensure_ascii=False, separators=(",", ":"))
         return self.network.post(session, signed.url, data=text.encode("utf-8"), headers=headers)
+
+
+def _origin(url):
+    parts = urllib.parse.urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
 
 
 def _without_type(headers):

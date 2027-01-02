@@ -28,7 +28,7 @@ _SEND = """
     xhr.open(inp.method, inp.url, true);
     xhr.setRequestHeader('Accept', 'application/json, text/plain, */*');
     if (inp.type) xhr.setRequestHeader('Content-Type', inp.type);
-    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    if (inp.mark) xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
     for (var i = 0; i < inp.extra.length; i++) xhr.setRequestHeader(inp.extra[i][0], inp.extra[i][1]);
     if (inp.method === 'GET') xhr.send(); else xhr.send(inp.body);
 })()
@@ -45,6 +45,7 @@ class PageRequest:
     body: object = ""        # 要发出去的正文
     params: object = None    # 正文对应的参数对象，multipart 用
     referer: str = ""
+    page: str = ""           # 发请求的页面地址；翻页时可能是另外打开的结果页
     signed_headers: dict = field(default_factory=dict)
 
 
@@ -97,8 +98,8 @@ def parse_body(body):
 
 
 class PageXhr:
-    def __init__(self, config, signer):
-        self.config, self.signer = config, signer
+    def __init__(self, config, network, signer):
+        self.config, self.network, self.signer = config, network, signer
         self._last_id = 0
 
     def _send(self, ctx, body, api_url, form, method, tracked):
@@ -109,8 +110,10 @@ class PageXhr:
         if isinstance(signed.params, dict):
             text = json.dumps(signed.params, ensure_ascii=False, separators=(",", ":"))
         url = add_query(signed.url, signed.query)
+        page = str(ctx.eval("location.href") or "")
+        page = page if page.startswith("http") else self.config.page_url
         before = ctx.eval("window.__iv8__.netLog.entries.length")
-        data = {"url": url, "method": "GET", "body": "", "type": "",
+        data = {"url": url, "method": "GET", "body": "", "type": "", "mark": self.network.fetch_site(url, page) == "same-origin",
                 "extra": [[str(k), str(v)] for k, v in signed.headers.items()], "id": tracked}
         if method != "GET":
             as_form = self.config.body_kind == "form" or form
@@ -121,7 +124,7 @@ class PageXhr:
             data.update(url=signed.url, method="POST", body=text, type=FORM_TYPE if as_form else JSON_TYPE)
         ctx.expose(data, "xhrInput")
         ctx.eval(_SEND)
-        return before, PageRequest(url=url, method=method, body=text, params=signed.params, signed_headers=signed.headers)
+        return before, PageRequest(url=url, method=method, body=text, params=signed.params, page=page, signed_headers=signed.headers)
 
     def _fill(self, request, entry, referer):
         if not entry:

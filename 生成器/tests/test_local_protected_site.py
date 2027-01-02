@@ -13,7 +13,10 @@ import unittest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-from load_project import edit_config  # noqa: E402
+import requests  # noqa: E402
+
+from collector_data.runtime import browser  # noqa: E402
+from load_project import edit_config, load_collector  # noqa: E402
 from protected_site import answer, API, HOST, json_api, PAGE, ProtectedSite, rows, site_info  # noqa: E402
 import 生成采集器 as g  # noqa: E402
 
@@ -83,6 +86,57 @@ class ProtectedSiteTests(unittest.TestCase):
         first, second = [r for r in site.requests if r["url"] == PAGE]
         self.assertNotIn("Referer", first["headers"])
         self.assertEqual((second["headers"]["Referer"], second["headers"]["Sec-Fetch-Mode"]), (PAGE, "navigate"))
+
+    def test_api_on_another_subdomain_is_called_the_way_a_browser_does(self):
+        # 信用中国：www 的页面请求 public 的接口。来源只报域名，不带 X-Requested-With，GET 没有 Content-Type
+        sent = {}
+
+        def api(request):
+            sent[request.method] = {k.lower(): v for k, v in request.headers.items()}
+            return answer(request, body={"total": 3, "rows": rows(1)})
+
+        for method in ("GET", "POST"):
+            with self.subTest(method=method):
+                project = self.project(apiUrl="https://data.rs.test/api/list", httpMethod=method)
+                code, log, result = self.collect(ProtectedSite(None, routes={"/api/list": api}), project)
+                self.assertEqual((code, len(result.get("rows") or [])), (0, 3), log)
+                headers = sent[method]
+                self.assertEqual((headers["sec-fetch-site"], headers["referer"], headers["origin"]),
+                                 ("same-site", HOST + "/", HOST))
+                self.assertIn('"Google Chrome";v="143"', headers["sec-ch-ua"])
+                self.assertNotIn("x-requested-with", headers)
+                self.assertEqual(headers.get("content-type"), None if method == "GET" else "application/json")
+
+    def test_result_page_on_another_host_calls_its_own_host(self):
+        # 来源要看请求是从哪个页面发的，不是看 pageUrl
+        collector, page = load_collector(self.project()), "https://search.rs.test/result.html"
+        with browser.new_context(collector.config, page) as ctx:
+            browser.open_page(ctx, "<html><body></body></html>", [], page)
+            sent = {url: collector.fetcher.captured_headers(requests.Session(), collector.xhr.capture(
+                ctx, {"pageNo": 2}, api_url=url, api_match="/api/page")) for url in ("/api/page", "https://data.rs.test/api/page")}
+        own, other = ({k.lower(): v for k, v in headers.items()} for headers in sent.values())
+        self.assertEqual((own["sec-fetch-site"], own.get("x-requested-with")), ("same-origin", "XMLHttpRequest"))
+        self.assertEqual((other["sec-fetch-site"], other.get("x-requested-with"), other["origin"], other["referer"]),
+                         ("same-site", None, "https://search.rs.test", "https://search.rs.test/"))
+
+    def test_which_address_counts_as_the_same_place(self):
+        parts = load_collector(self.project())
+        for url, site in (("/api", "same-origin"), ("https://rs.test:443/api", "same-origin"), ("https://rs.test:8443/api", "same-site"),
+                          ("https://data.rs.test/api", "same-site"), ("http://rs.test/api", "cross-site"), ("https://rs.example/api", "cross-site")):
+            self.assertEqual(parts.network.fetch_site(url), site, url)
+        self.assertIn("sec-ch-ua", parts.fetcher.api_headers(url="https://data.rs.test/api"))
+        self.assertNotIn("sec-ch-ua", parts.fetcher.api_headers(url="http://data.rs.test/api"))   # Chromium 只给 https 带
+        parts.config.user_agent = "Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0"
+        self.assertNotIn("sec-ch-ua", parts.fetcher.api_headers(url="https://data.rs.test/api"))
+
+    def test_headers_for_an_api_on_the_page_host(self):
+        # 大多数站都是这种，已经跑通的不能变
+        site = ProtectedSite(json_api())
+        self.collect(site, self.project())
+        headers = {k.lower(): v for k, v in next(r for r in site.requests if "/api/list" in r["url"])["headers"].items()}
+        self.assertEqual({k: headers.get(k) for k in ("sec-fetch-site", "referer", "x-requested-with", "content-type", "sec-ch-ua")},
+                         {"sec-fetch-site": "same-origin", "referer": PAGE, "x-requested-with": "XMLHttpRequest",
+                          "content-type": "application/json", "sec-ch-ua": None})
 
     def test_encrypted_request_and_response(self):
         site = ProtectedSite(json_api(), wrapped=True)

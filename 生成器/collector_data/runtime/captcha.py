@@ -6,19 +6,22 @@
 import io
 import json
 import random
-import re
 import time
 import urllib.parse
 
-from .fetch import FORM_TYPE
+from .network import client_hints, root_domain
+from .responses import body_text, error_words
+from .xhr import FORM_TYPE
 
 _MARKS = ("验证码", "请刷新后重试")
 
 
-def needs_captcha(resp):
-    """接口要求先过图形验证码（业务码 10001/40001，或提示验证码、请刷新后重试）。"""
+def needs_captcha(resp, *, plainly=False):
+    """接口要求先过图形验证码（业务码 10001/40001，或提示验证码、请刷新后重试）。
+    plainly：只认明说的。「请刷新后重试」不算，服务器忙的时候也会这么说。"""
     if resp is None:
         return False
+    marks = _MARKS[:1] if plainly else _MARKS
     try:
         data = resp.json()
     except ValueError:
@@ -27,10 +30,10 @@ def needs_captcha(resp):
         if str(data.get("status")) in ("10001", "40001") or str(data.get("code")) in ("10001", "40001"):
             return True
         message = str(data.get("message") or data.get("msg") or "")
-        if any(mark in message for mark in _MARKS):
+        if any(mark in message for mark in marks):
             return True
     text = resp.text or ""
-    return resp.status_code in (400, 401, 403, 429, 500) and any(mark in text for mark in _MARKS)
+    return resp.status_code in (400, 401, 403, 429, 500) and any(mark in text for mark in marks)
 
 
 # ---------------------------------------------------------------- 识别
@@ -195,7 +198,7 @@ class CaptchaSolver:
                 self.network.get(session, self._with_seed(options), headers=self._headers("prime"))
             except Exception as exc:
                 print("验证码预请求失败，继续取图：", exc)
-        root = _root_domain(self.network.page_host)
+        root = root_domain(self.network.page_host)
         if not root:
             return
 
@@ -207,8 +210,10 @@ class CaptchaSolver:
             stamp = str(int(now * 1000))
             visit = dict.fromkeys(("_yfx_firsttime", "_yfx_lasttime", "_yfx_visittime", "_yfx_lastvisittime",
                                    "_yfx_domidgroup"), stamp)
-            visit.update(_yfx_domallsize="100", _yfx_cookie="2026" + str(random.randint(10 ** 15, 10 ** 16 - 1)))
-            put("_yfx_session_" + str(options["yfxId"]), json.dumps(visit, separators=(",", ":")))
+            visit.update(_yfx_domallsize="100", _yfx_cookie=time.strftime("%Y%m%d%H%M%S", time.localtime(now)) + stamp[-3:]
+                         + "".join(str(random.randint(10000, 99999)) for _ in range(3)))
+            # 页面脚本写 Cookie 前转义过；不转的话引号和花括号原样出现在请求头里，浏览器不会这么发
+            put("_yfx_session_" + str(options["yfxId"]), urllib.parse.quote(json.dumps(visit, separators=(",", ":")), safe=""))
             put("cookienum", str(random.random()))
         if options.get("hmId"):
             put("Hm_lvt_" + str(options["hmId"]), str(int(now)))
@@ -226,7 +231,7 @@ class CaptchaSolver:
         if resp.status_code == 200 and (kind.startswith("image/") or resp.content[:4] in (b"\x89PNG", b"GIF8")
                                         or resp.content[:3] == b"\xff\xd8\xff"):
             return resp.content
-        print("取验证码图片失败：HTTP %s %s" % (resp.status_code, (resp.text or "")[:120].replace("\n", " ")))
+        print("取验证码图片失败：HTTP %s %s" % (resp.status_code, error_words(body_text(resp))[:120].replace("\n", " ")))
         return None
 
     def _submit(self, session, ctx, referer, options, code):
@@ -260,19 +265,14 @@ class CaptchaSolver:
 
     def _headers(self, kind):
         """nav：直接打开图片地址（创宇盾的精准访问控制只放行这种）；prime：页面里的 <img>；json：校验请求。"""
-        config = self.config
-        agent = config.user_agent
-        found = re.search(r"(?:Edg|Chrome)/(\d+)", agent)
-        version = found.group(1) if found else "120"
-        headers = {
-            "User-Agent": agent, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            "sec-ch-ua": '"%s";v="%s", "Not/A)Brand";v="8", "Chromium";v="%s"' % (
-                "Microsoft Edge" if "Edg/" in agent else "Google Chrome", version, version),
-            "sec-ch-ua-mobile": "?0", "sec-ch-ua-platform": '"Windows"',
-        }
+        config, options = self.config, self.config.captcha
+        image = options.get("getUrl") or ""
+        url = urllib.parse.urljoin(config.page_url, options.get("checkUrl") or image or config.api_url if kind == "json" else image)
+        site = self.network.fetch_site(url)
+        headers = {"User-Agent": config.user_agent, "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+                   **client_hints(config.user_agent, url)}
         page = urllib.parse.urlparse(config.page_url)
         origin = f"{page.scheme}://{page.netloc}"
-        image = urllib.parse.urlparse(config.captcha.get("getUrl") or "")
         if kind == "nav":
             headers.update({
                 "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
@@ -281,25 +281,13 @@ class CaptchaSolver:
         elif kind == "prime":
             headers.update({
                 "Accept": "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
-                "Sec-Fetch-Dest": "image", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": "same-site",
-                "Referer": origin + "/" if image.netloc and image.netloc != page.netloc else config.page_url})
+                "Sec-Fetch-Dest": "image", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Site": site,
+                "Referer": config.page_url if site == "same-origin" else origin + "/"})
         else:
-            check = urllib.parse.urlparse(config.captcha.get("checkUrl") or config.captcha.get("getUrl") or config.api_url)
-            if (page.scheme, page.netloc) == (check.scheme, check.netloc):
-                site = "same-origin"
-            else:
-                sibling = page.hostname and check.hostname and page.hostname.split(".", 1)[-1] == check.hostname.split(".", 1)[-1]
-                site = "same-site" if sibling else "cross-site"
             headers.update({
                 "Accept": "application/json, text/javascript, */*; q=0.01", "Origin": origin, "Referer": origin + "/",
-                "Content-Type": FORM_TYPE + "; charset=UTF-8", "X-Requested-With": "XMLHttpRequest",
+                "Content-Type": FORM_TYPE + "; charset=UTF-8",
                 "Sec-Fetch-Dest": "empty", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Site": site})
+            if site == "same-origin":   # jQuery 跨域不加
+                headers["X-Requested-With"] = "XMLHttpRequest"
         return headers
-
-
-def _root_domain(host):
-    """a.b.gov.cn → b.gov.cn；a.b.com → b.com"""
-    parts = [x for x in (host or "").split(".") if x]
-    if len(parts) >= 3 and parts[-2] in ("com", "net", "org", "gov", "edu", "co", "ac") and len(parts[-1]) == 2:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])

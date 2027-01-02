@@ -23,8 +23,8 @@ from .picking import (
     find_rows, number, pick_cursor_value, pick_has_next, pick_protocol_error, pick_total_found, pick_total_pages, rows_at,
 )
 from .responses import (
-    body_text, has_challenge_mark, has_protect_script, is_binary, is_full_page, is_record_xml, raw_bytes, xml_number,
-    xml_records,
+    body_text, error_words, has_challenge_mark, has_protect_script, is_binary, is_full_page, is_record_xml, raw_bytes,
+    xml_number, xml_records,
 )
 from .results import dedupe_key, fill_links, list_row_key, ResultFiles
 from .signing import Signer
@@ -45,7 +45,7 @@ class Collector:
         self.config = config
         self.network = Network(config)
         self.signer = Signer(config)
-        self.xhr = PageXhr(config, self.signer)
+        self.xhr = PageXhr(config, self.network, self.signer)
         self.cipher = FormCipher(config, self.network)
         self.fetcher = Fetcher(config, self.network, self.signer, self.xhr, self.cipher)
         self.captcha = CaptchaSolver(config, self.network, self.xhr, self.fetcher)
@@ -164,6 +164,7 @@ class CollectRun:
         self.form_fields = None           # 结果页里翻页表单的字段
         self.form_lost = False            # 换了会话，结果页要重新提交表单才拿得到
         self.form_errors = 0              # 提交表单连着几次遇到服务器出错
+        self.captcha_passed = False       # 当前这一页已经过了验证码
         self.page_doc_url = config.api_url
         self.result_page_url = config.api_url
         self.sent_url = ""                # 最近一次接口请求的地址，XML 记录按它里面的起始条数切片
@@ -357,6 +358,7 @@ class CollectRun:
                 elif step is not AGAIN:
                     return step
                 self.round_pages += 1
+                self.fetcher.got_page = True
                 self.pacer.sleep()
         finally:
             if self.result_ctx is not None:
@@ -386,11 +388,14 @@ class CollectRun:
 
     def one_page(self):
         """请求并处理当前页。返回 NEXT / AGAIN / DONE / RENEW，或直接结束用的退出码。"""
+        self.captcha_passed = False
         resp = self.request_steadily()
         if not isinstance(resp, int) and self.captcha_solved(resp):
             # 整页重新请求，不单独重发接口：页码可能在地址里，这一页也可能是按页面链接或表单取的
             print("验证码通过，重新请求这一页")
+            self.captcha_passed = True
             resp = self.request_steadily()
+            self.report["captcha"] = not isinstance(resp, int) and needs_captcha(resp)   # 已经过了，再失败就是别的原因
         if isinstance(resp, int):
             return resp
         print("接口状态码：", resp.status_code)
@@ -398,7 +403,11 @@ class CollectRun:
         if resp.status_code != 200:
             step = self.renew(f"站点返回 {resp.status_code}") if self.needs_challenge(resp) else None
             if step is None:
-                print(resp.text[:300])
+                print(error_words(body_text(resp))[:300])
+                if self.fetcher.refused(resp):
+                    self.report["refused"] = True
+                    if not self.config.selftest:   # 自检失败后另有一条提示
+                        print("提醒：这次一页都没抓到就被网站防火墙拦下，不是翻页太快；连着重试没有用，先停半小时以上再运行")
                 return EXIT_REQUEST
             return step
         content_type = (resp.headers.get("content-type") or "").lower()
@@ -425,8 +434,11 @@ class CollectRun:
         return resp
 
     def server_failed(self, resp):
-        """服务器一时出错（5xx）。521 是加速乐要过挑战，不算。"""
-        return not isinstance(resp, int) and 500 <= resp.status_code < 600 and not self.needs_challenge(resp)
+        """服务器一时出错（5xx）。521 是加速乐要过挑战，不算。有的接口用 500 要验证码（信用中国的 40001），等几秒再要
+        还是一样，也不算；这一页已经过了验证码还这样，就照出错等一等。"""
+        if isinstance(resp, int) or not 500 <= resp.status_code < 600 or self.needs_challenge(resp):
+            return False
+        return self.captcha_passed or not (self.config.captcha and needs_captcha(resp, plainly=True))
 
     def request_page(self):
         """按当前的翻页方式请求这一页。返回响应；请求失败返回退出码。"""

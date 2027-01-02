@@ -46,7 +46,7 @@ python tests\compare_samples.py <改前的仓库副本>      # 同一批真实�
 | 文件 | 用途 |
 |---|---|
 | `load_project.py` | `load_collector(项目目录, 设置=值)` 按项目实际的设置建采集器；`run(采集器, 取页函数)` 跑一次采集、返回退出码和日志；`saved()` 读结果；`Reply` 假响应；`generate_small_project()` 现场生成一个小项目 |
-| `fake_site.py` | 假服务器 `FakeSite` 和五种翻页方式（页码在请求体、地址路径、XML 记录区间、页面链接、页面表单） |
+| `fake_site.py` | 假服务器 `FakeSite` 和五种翻页方式（页码在请求体、地址路径、XML 记录区间、页面链接、页面表单）；`firewall_page()` 是创宇盾的拦截页 |
 | `protected_site.py` | 离线的假瑞数站 `ProtectedSite`：挑战、改写请求、加密信封、会话过期都有，脚本由真的 iv8 执行 |
 | `ui_loop.py` | `Loop(root).until(条件)` 跑界面的事件循环，返回界面最长停了多久；后台替身用 `wait_ticks()` 确认界面还在响应 |
 
@@ -59,13 +59,14 @@ python tests\compare_samples.py <改前的仓库副本>      # 同一批真实�
 | 脚本 | 内容 |
 |---|---|
 | `test_local_runtime.py` | 运行库整包复制、静态检查（用到的设置名都存在、模块没漏列、只引用允许的包）、失败状态怎么传到自检 |
-| `test_local_protected_site.py` | 端到端：生成的项目用自己带的运行库在假瑞数站上跑完。JSON / 表单 / multipart / GET、加密信封、页面签名、会话过期、表单翻页、加速乐、脚本出错时的说明 |
+| `test_local_protected_site.py` | 端到端：生成的项目用自己带的运行库在假瑞数站上跑完。JSON / 表单 / multipart / GET、加密信封、页面签名、会话过期、表单翻页、加速乐、接口在别的子域时的请求头、脚本出错时的说明 |
 | `test_local_run_safety.py` | 旧结果先备份、记录列表认定后不换、会话失效重新过挑战、5xx 等一等再要、自检遇到 403/429 不整轮重跑 |
 | `test_local_upgrade.py` | `--upgrade` 只换运行代码；写入失败整体还原；早先格式的项目拒绝并说明 |
 | `test_local_generate.py` | 签名头怎么处理、登录凭据只进 `登录凭据.json`、旧配置的值迁移、一键运行脚本里的解释器路径 |
 | `test_local_site_config.py` | `site.json` / `config.json` 的分工，重新生成时各项怎么保留，界面同步页码只写 `config.json` |
 | `test_local_contract5.py`、`test_local_export_analysis.py` | 导出格式版本 5：两条样例确认页码字段；导出件带的签名、解密函数核对和现算 |
-| `test_local_captcha_retry.py` | 五种翻页方式下，验证码通过后重新请求被拦下的那一页，不丢页、不重复 |
+| `test_local_captcha_retry.py` | 五种翻页方式下，验证码通过后重新请求被拦下的那一页，不丢页、不重复；接口用 HTTP 500 要验证码时马上去过，服务器忙的时候不误认；验证码中途过期再过一次 |
+| `test_local_firewall.py` | 被网站防火墙拦下时写出原因、该等的等、一开始就被拒的不反复撞、抓到一半被拒的等一等；提示不错怪验证码；补的统计 Cookie 和页面写的一样 |
 | `test_local_static_head.py` | 静态列表从中间页导出时先回到第 1 页 |
 | `test_local_search_paging_links.py` | 搜索词字段、页码起点、详情链接、SQLite 各列 |
 | `test_local_url_concat.py` | 查询串整个被加密时，从页面脚本拼地址的写法还原参数 |

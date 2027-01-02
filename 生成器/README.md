@@ -154,7 +154,7 @@ python -m collector_data --check-config "项目目录/运行代码/config.json"
 | 登录态请求头 | 读 `round.secret.json` 的 `clickedRequestHeaders`，写入 `运行代码/登录凭据.json`（不写进代码）；旧导出可手填 |
 | 输出格式 | `result.json` 始终写（断点续采依据）；`outputFormats` 控制 `jsonl` / `csv`（扁平化字段 + 清洗 HTML 标签）/ `sqlite`（`result.db` records 表：记录的每个字段一列，展开方式同 CSV，原始记录放在 `data` 列；认得出 `messageTitle`、`noticeTime`、`createDate` 这类常见叫法时另给 `title`/`url`/`date` 常用列并把时间戳换成日期时间；整列没有值的字段不建列；与自带的 `id`/`data` 重名的字段加 `_2`），关闭的格式会清理旧派生文件；支持 `dedupeKey` 跨页去重；派生写入失败会报告并返回非零退出码 |
 | 断点续采 / 运维 | `configHash` 指纹覆盖实际生效请求体/分页/默认值/去重/搜索词（旧结果缺指纹或起始页不同不续采）；游标任务保存 `nextCursor`；每页/汇总输出耗时与预计剩余；`config.json` 可配 `pageDelay`、`requestTimeout`、`proxy`（留空直连、忽略环境代理）等；配置非法时停下并说明原因；从头重抓前先备份上一次的结果 |
-| 中途出错 | 会话失效（412/202/521，或瑞数令牌失效的 400）时重新过一次挑战，从停下的那一页接着抓；403/429 等待重试（8/16/30s）并自适应上调翻页间隔（0.5 → 5s）；服务器 5xx 等 3s、10s 再要；网络抖动 / SSL 错误自动重试 |
+| 中途出错 | 会话失效（412/202/521，或瑞数令牌失效的 400）时重新过一次挑战，从停下的那一页接着抓；403/429 等待重试（8/16/30s）并自适应上调翻页间隔（0.5 → 5s），一页都没抓到就被防火墙的访问规则拒绝时直接停下说明原因；服务器 5xx 等 3s、10s 再要；网络抖动 / SSL 错误自动重试 |
 | 多个列表 | 响应里同时有推荐、置顶等列表时，第 1 页认定记录列表的位置（`rowsPath`）后整次采集都取它，末页记录少也不会取错；认错了可在 `config.json` 里指定 |
 | 增量保存 | 每抓完一页原子更新 `result.json`（及 CSV/SQLite）；中途停止不丢已完成页 |
 | 通用规则 | 没有内置任何站点特例（`KNOWN_SITES` 为空）；遇到新站问题只加通用规则 |
@@ -180,7 +180,7 @@ python -m collector_data --check-config "项目目录/运行代码/config.json"
 - **详情链接**：接口记录里没有链接字段时，从渲染列表的页面脚本推链接拼法（字符串拼的 `href`，或 Angular `#` 路由页面行模板上的 `routerLink`）写进 `config.json` 的 `linkTemplate`（如 `…?id={id}`，可改或清空），采集时给每条补 `url`；拼法不唯一或有认不出的变量就留空。
 - **接口要登录态/鉴权头**：插件会在 `round.secret.json` 里写 `clickedRequestHeaders`（点开请求的实际请求头值，如 `Authorization`、`EncryptAesKey`、`language`；不含 Cookie）；生成器读出来写进项目的 `运行代码/登录凭据.json`，采集时带上，脚本、`site.json` 和 `config.json` 里不落值。手填的头放 `config.json` 的 `extraHeaders` / `extraCookies`，同名时盖过凭据文件，重新生成后保留。旧版生成器写在 `config.json` 里的值，重新生成时会挪进凭据文件。旧导出没有这个字段时，预判会提示「接口请求头里有登录/鉴权字段但导出件没有值」，可手填凭据文件；token 过期需重新导出或更新。分享项目前删掉 `登录凭据.json`，也别带上导出件的 `round.secret.json`。
 - **结束页 / 最大页数**：界面结束页默认留空，生成时由第 1 页返回的 `totalCount / 每页条数` 自动算出最大页数并填入（如 5），用户可手动改小/改大；填的超过最大页数会提醒，采集时到最大页数或空页自动停止。`config.json` 里 `endPage: 0` 表示自动抓完所有页（另有安全上限 `maxPages`，默认 200），`result.json` 的 `endPage` 写实际最后一页。
-- **翻页频率 / WAF 拦截**：翻页太快会被部分 WAF 按频率风控返回 403 HTML（不是接口业务错误）。生成的采集器默认每页间隔 `pageDelay = 0.5` 秒（另有 0~0.5s 随机抖动）；遇到 WAF 403/429 时按 `wafRetryWaits = [8, 16, 30]` 等待重试，并自动把翻页间隔按 `pageDelaySteps = [0.5, 1.0, 2.0, 4.0, 5.0]` 逐级上调（上限 `pageDelayMax = 5.0` 秒）测试，重试成功后后续页面沿用新的间隔；这几项都在 `config.json` 里调整。
+- **翻页频率 / WAF 拦截**：翻页太快会被部分 WAF 按频率风控返回 403 HTML（不是接口业务错误）。生成的采集器默认每页间隔 `pageDelay = 0.5` 秒（另有 0~0.5s 随机抖动）；遇到 WAF 403/429 时按 `wafRetryWaits = [8, 16, 30]` 等待重试，并自动把翻页间隔按 `pageDelaySteps = [0.5, 1.0, 2.0, 4.0, 5.0]` 逐级上调（上限 `pageDelayMax = 5.0` 秒）测试，重试成功后后续页面沿用新的间隔；这几项都在 `config.json` 里调整。还一页都没抓到就被创宇盾的「精准访问控制」拦下时不等也不重试：这时不是翻得太快，实测等几十秒、换会话都没用，真浏览器也一样被拦；日志会写出拦截页上的原因，先停半小时以上再运行。
 
 ## 已知限制
 

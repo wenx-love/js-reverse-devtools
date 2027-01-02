@@ -209,9 +209,10 @@ def _judge(trial: Trial, out_dir: Path, log: str, state: dict) -> dict:
         return {"ok": False, "how": "fail", "dataCode": found.get("dataCode", "invalid_progress"),
                 "detail": found.get("detail", "数据核对未通过。")}
     if trial.code != 0:
-        tail = [line for line in log.strip().splitlines() if line.strip()][-3:]
+        tail = [line.strip().rstrip("。；") for line in log.splitlines() if line.strip() and not line.startswith("===")][-3:]
         detail = "；".join(tail) or f"退出码 {trial.code}"
-        if state.get("captcha") or any(
+        # 旧项目不给状态，只能看日志里有没有提到验证码
+        if state.get("captcha") or not state.get("structured") and any(
                 k in log for k in ("验证码", "请刷新后重试", '"status":40001', '"status":10001', "验证码已失效")):
             detail += "（接口返回业务校验错误，可能需要图形验证码或有效会话，不是生成器参数问题）"
         return {"ok": False, "how": "fail", "detail": detail}
@@ -243,7 +244,7 @@ def _judge(trial: Trial, out_dir: Path, log: str, state: dict) -> dict:
 def _report_state(report: dict) -> dict:
     """运行代码的状态里，决定要不要重试、给什么提示的那几项。"""
     state = {"structured": True}
-    for key in ("reason", "httpStatus", "captcha"):
+    for key in ("reason", "httpStatus", "captcha", "refused"):
         if report.get(key):
             state[key] = report[key]
     return state
@@ -340,6 +341,9 @@ SELFTEST_TIPS = {
              "（如 \"Authorization\": \"Bearer ...\"）后重试。"),
     "captcha": "自检失败：接口要求图形验证码或业务校验。看日志里的验证码提示，可稍后重试，或在 运行代码/config.json 里写 captcha 覆盖。",
     "waf": "自检失败：被 WAF/限流拦截（403/429）。稍等一会儿再生成，或把 运行代码/config.json 里的 pageDelay / pageDelayMax 调大后重试。",
+    "refused": ("自检失败：网站防火墙的「精准访问控制」拦下了这个接口，不是验证码没过，也不是生成的参数有问题。"
+                "建议先停半小时以上再重新生成。想确认是不是这条网络暂时被限制了，用浏览器打开同一个页面搜一次，"
+                "浏览器也搜不出数据就是。"),
     "no_challenge_script": ("自检失败：挑战页/页面没找到 r='m' 保护脚本。看日志里的 HTTP 状态：400/空页面常见于被限流、"
                             "challengeUrl/pageUrl 不对；稍后重试或检查 运行代码/site.json 的 challengeUrl / pageUrl（要改就写进 config.json）。"),
     "challenge_page": "自检失败：挑战/加载页面没返回 200 完整页面。检查 运行代码/site.json 的 challengeUrl / pageUrl（要改就写进 config.json），或稍后重试。",
@@ -358,7 +362,7 @@ def _tip_reason(st: dict, text: str) -> str:
     if st.get("captcha"):
         return "captcha"
     if status in (403, 429):
-        return "waf"
+        return "refused" if st.get("refused") else "waf"
     if reason in ("network", "tls"):
         return "network"
     if reason in SELFTEST_TIPS:
@@ -369,10 +373,10 @@ def _tip_reason(st: dict, text: str) -> str:
     if any(k in text for k in ("sso.", "登录状态", "未登录", "Unauthorized")) or "authorization" in text.lower() \
             or old and "401" in text:
         return "auth"
-    if "验证码" in text:
+    # 这两样只给旧项目按字样认：新项目的日志里，过了的验证码、后来放行的限流也会提到，要看上面的状态
+    if old and "验证码" in text:
         return "captcha"
-    if any(k in text for k in ("创宇盾", "WAF", "限流", "Too Many Requests", "访问被拦截")) \
-            or old and ("403" in text or "429" in text):
+    if old and any(k in text for k in ("创宇盾", "WAF", "限流", "Too Many Requests", "访问被拦截", "403", "429")):
         return "waf"
     if "页面上没有找到" in text and ("r='m'" in text or 'r="m"' in text or "外链脚本" in text):
         return "no_challenge_script"
