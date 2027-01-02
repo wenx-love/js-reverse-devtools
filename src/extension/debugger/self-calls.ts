@@ -8,7 +8,12 @@
  *  - same：什么新内容都没有记到，SAME_ROUNDS 轮；
  *  - beside：每一轮都跟着别的请求（算出来的值是给它们用的），BESIDE_ROUNDS 轮；
  *  - often：OFTEN_MS 里已经有 OFTEN_ROUNDS 轮。再慢、又不跟着请求的不算：隔十几秒换一次的令牌，后面的请求会用上
- * 三条满足一条，就该安静了。安静以后怎么停、什么时候恢复，见 call-recorder.ts 的 judge、selfSent。
+ *  - stray：上面三条都是从最近一轮往前数，数到有要找的请求的那一轮为止。要找的请求页面自己隔几秒就发一次的，每秒调用一次的无关函数总有几轮正好赶上，永远数不满
+ *    （2027-01-02 量的：请求每 5 秒一次、4 个无关的函数，每分钟停 480 次，一直不少）。STRAY_MS 里最近 STRAY_ROUNDS 轮有赶上的、又不到一半，就是碰巧：
+ *    签名函数每一轮都挨着请求。页面自己发那个请求时用到过的（kept）、正等着它再发一次的（held），这一条照样算。
+ *    赶上的有用户点出来的请求就不算碰巧：一页一页地翻、签名函数在别处还要用几次的，安静了点完以后在回调里就不停了
+ * kept 也有过期的时候：又连着 KEPT_ROUNDS 轮没有要找的请求，那一次就是碰巧赶上的，照上面几条看
+ * 四条满足一条，就该安静了。安静以后怎么停、什么时候恢复，见 call-recorder.ts 的 judge、selfSent。
  *
  * 刚加载的页面（young）只认定时器直接调用、内容又都一样的：页面加载时一口气发好几个请求，都从同一个拦截器去算签名，要找的可能排在后面
  *
@@ -32,6 +37,9 @@ export const ENOUGH_ROUNDS = 12;
 /** 签完名以后，最多隔这么久才发请求 */
 export const LATE_MS = 2000;
 export const OFTEN_ROUNDS = 5;
+export const STRAY_ROUNDS = 10;
+export const STRAY_MS = 60_000;
+export const KEPT_ROUNDS = 20;
 export const OFTEN_MS = 10_000;
 /** 换了网页以后这么久里算刚加载 */
 export const YOUNG_MS = 15_000;
@@ -55,11 +63,11 @@ export function madeFrom(params: any, nameOf: (scriptId: string) => string, from
 
 /** place：从没见过的地方来的；value：记到了没记过的内容；near：前后收发过要找的请求（wanted）、别的请求（other）、都没有（过了 NEAR_MS 才知道）；alone：往后看 LATE_MS 也没有 */
 interface Round { from: number; to: number; task: number; timer: boolean; place: boolean; value: boolean; near?: 'wanted' | 'other' | 'none'; alone?: boolean }
-interface Fn { places: Set<number>; values: Set<number>; rounds: Round[]; /** 页面自己发要找的请求时用到它：一直记 */ kept: boolean; /** 要往后多看一会儿的（见 LATE_MS） */ late?: boolean }
+interface Fn { places: Set<number>; values: Set<number>; rounds: Round[]; /** 页面自己发要找的请求时用到它：一直记 */ kept: boolean; /** 算出来的存进了 Cookie、本地存储（见 keep） */ stored?: true; /** 要往后多看一会儿的（见 LATE_MS） */ late?: boolean }
 /** 一直在跑的脚本里的函数，没有证实过有用的：还照常停着（loud）、已经安静了（quiet） */
 export type Mode = 'loud' | 'quiet' | null;
-/** own：页面自己发要找的请求时用到过 */
-export interface Due { key: number; why: 'same' | 'beside' | 'often' | 'noisy' | 'enough' | 'apart' | 'drop'; own?: true }
+/** own：页面自己发要找的请求时用到过；others：多半跟着别的请求（stray 的） */
+export interface Due { key: number; why: 'same' | 'beside' | 'often' | 'stray' | 'noisy' | 'enough' | 'apart' | 'drop'; own?: true; others?: true }
 
 /** 只拿来比是不是见过：留散列，不留原文（一段参数可能有几十 KB） */
 function hashOf(s: string): number {
@@ -141,7 +149,11 @@ export class SelfCalls {
         else if (!young && done.length >= ENOUGH_ROUNDS) out.push({ key, why: 'enough' });
         continue;
       }
-      if (f.kept || held) continue;
+      const last = done.slice(-STRAY_ROUNDS), count = (x: Round['near']): number => last.filter((r) => r.near === x).length;
+      const stray = !young && !f.stored && last.length === STRAY_ROUNDS && now - last[0].from <= STRAY_MS && last.every((r) => !r.place) && count('wanted') > 0 && count('wanted') * 2 <= STRAY_ROUNDS
+        && !last.some((r) => this.sends.some((x) => x.wanted && !x.own && x.t >= r.from - NEAR_MS && x.t <= r.to + NEAR_MS)), others = count('other') > count('none');
+      if (f.kept && !f.stored && done.length >= KEPT_ROUNDS && done.slice(-KEPT_ROUNDS).every((r) => r.near !== 'wanted')) f.kept = false;
+      if (f.kept || held) { if (stray) out.push({ key, why: 'stray', ...(others ? { others: true as const } : {}) }); continue; }
       // 从最近的一轮往前数，数到有用的、从新地方来的为止
       let idle = 0, same = 0, beside = 0, often = 0, timer = 0;
       for (let k = done.length - 1; k >= 0 && done[k].near !== 'wanted' && !done[k].place; k--) {
@@ -155,6 +167,7 @@ export class SelfCalls {
       if (same >= SAME_ROUNDS && (!young || timer >= SAME_ROUNDS)) out.push({ key, why: 'same' });
       else if (!young && beside >= BESIDE_ROUNDS) out.push({ key, why: 'beside' });
       else if (!young && often >= OFTEN_ROUNDS) out.push({ key, why: 'often' });
+      else if (stray) out.push({ key, why: 'stray', ...(others ? { others: true as const } : {}) });
     }
     return out;
   }
@@ -165,7 +178,7 @@ export class SelfCalls {
   }
 
   /** 一直记，不再看它 */
-  keep(key: number): void { const f = this.fns.get(key); if (f) f.kept = true; }
+  keep(key: number): void { const f = this.fns.get(key); if (f) { f.kept = true; f.stored = true; } }
   forget(key: number): void { this.fns.delete(key); }
   clear(): void { this.fns.clear(); this.wanted = []; this.others = []; this.own = []; this.sends = []; }
 }

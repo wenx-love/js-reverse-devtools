@@ -3194,19 +3194,21 @@ export class CallRecorder {
     const plan = this.plan, doc = this.docs, on = (): boolean => this.active && this.plan === plan && this.docs === doc, now = this.pageTime();
     if (!plan || !on()) return;
     let due = this.turns.due(now, now - this.bornAt < YOUNG_MS, now < this.hold, (k) => (!this.isNoisy(k) ? null : this.quiet.has(k) ? 'quiet' : 'loud'));
-    const fresh = due.filter((x) => x.why === 'beside' || x.why === 'often');
+    const fresh = due.filter((x) => x.why === 'beside' || x.why === 'often' || x.why === 'stray');
     // 每次算出新的、存进了 Cookie、本地存储的（定时换的令牌）：后面的请求会用上，同时在算的几个都接着记
     if (fresh.length && await this.isStored(fresh)) { for (const x of fresh) this.turns.keep(x.key); due = due.filter((x) => !fresh.includes(x)); }
     const free = !due.length || await this.pageIdle() !== false;
     if (!on()) return;
     const list = free ? due.filter((x) => !this.isOff(x.key)) : [];
-    for (const { key: k, why, own } of list) {
+    for (const { key: k, why, own, others } of list) {
       this.turns.forget(k);
       if (why === 'drop') { this.unarm(k, 'hot'); continue; }
       this.quiet.add(k);
       if (why === 'apart') this.apart.add(k);
       if (own) this.retried.delete(k);
-      if (why === 'same' || why === 'often') this.signs.delete(k); else this.signs.add(k);
+      // 碰巧赶上的：页面自己下一次发那个请求时不恢复，不然又要停十轮（见 selfSent）
+      if (why === 'stray') this.retried.add(k);
+      if (why === 'same' || why === 'often' || (why === 'stray' && !others)) this.signs.delete(k); else this.signs.add(k);
       // 不会停在半路的，这时还开着的都是抛了异常的
       if (k >= 0 && this.staysPut(k)) this.letGo(k);
     }
@@ -3215,7 +3217,7 @@ export class CallRecorder {
     const names = (why: Due['why']): string => { const l = list.filter((x) => x.why === why).map((x) => this.nameOf(x.key)); return l.slice(0, 3).join('、') + (l.length > 3 ? ' 等 ' + l.length + ' 个' : ''); };
     if (calm.length < list.length) this.hooks.log('info', '记录加密调用：' + names('drop') + ' 所在的脚本一直在跑，你点了页面以后它又调用了几次，前后都没有请求，不再记录');
     if (calm.length) {
-      const parts = ([['same', '每次记到的都一样'], ['beside', '都是给别的请求用的'], ['apart', '所在的脚本一直在跑'], ['noisy', '所在的脚本一直在跑，只跟着别的请求'], ['enough', '所在的脚本一直在跑，已经记了十几次'], ['often', OFTEN_MS / 1000 + ' 秒里好几次']] as const).flatMap(([why, text]) => (names(why) ? [names(why) + '（' + text + '）'] : []));
+      const parts = ([['same', '每次记到的都一样'], ['beside', '都是给别的请求用的'], ['apart', '所在的脚本一直在跑'], ['noisy', '所在的脚本一直在跑，只跟着别的请求'], ['enough', '所在的脚本一直在跑，已经记了十几次'], ['often', OFTEN_MS / 1000 + ' 秒里好几次'], ['stray', '大多数时候前后没有要找的请求']] as const).flatMap(([why, text]) => (names(why) ? [names(why) + '（' + text + '）'] : []));
       this.hooks.log('info', '记录加密调用：页面自己一直在调用 ' + parts.join('；') + (calm.every((x) => x.why === 'enough') ? '' : '，前后没有要找的请求') + '。你没在操作页面的时候不再停在这里，免得开发者工具一直闪；你点页面、按键、刷新时照样记录');
     }
     if (!free || now < this.hold || this.turns.waiting(this.pageTime())) this.judgeSoon();
