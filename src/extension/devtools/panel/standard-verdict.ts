@@ -3,7 +3,7 @@
  */
 import { type WireField } from '../../../core/semantic-names.js';
 import { type FieldWriter } from '../../../core/field-writers.js';
-import { type CryptoFinding } from '../../../core/crypto-detect.js';
+import { type CryptoFinding, isAltered, orderText } from '../../../core/crypto-detect.js';
 import type { ValueCall } from '../../../core/value-call.js';
 import { valueShape, canBeDigest, isChanged, digestsOfSize, requestAtoms, variantsFromFindings, variantMatches, jwtKeyAmong, keyLike, rareAtoms, type Atom, type DigestKind } from '../../../core/field-verdict.js';
 import type { CharArithConst, CharArithMatch } from '../../../core/char-arith.js';
@@ -503,7 +503,7 @@ export async function fieldVerdictLines(r: NetworkRequestInfo, f: WireField, pre
     const like = scriptLabel(sc) + ' 里像 ' + x.algo + ' 的';
     // 左移位数记在这个脚本的每一处 MD5 上，只写一次
     if (x.modified.length) odd.add(like + x.part + '有 ' + x.modified.length + ' 个与标准不同：' + x.modified.slice(0, 3).map((m) => h8(m.expected) + ' 写成了 ' + h8(m.found)).join('、'));
-    if (x.order) odd.add(like + x.part + '先后与标准不同：依次是 ' + x.order.map(h8).join('、'));
+    if (x.order) odd.add(like + x.part + '先后与标准不同：' + orderText(x) + (x.loose ? '，可能只是倒着写、倒着存' : ''));
     if (x.shifts) odd.add(like + '左移位数与标准不同：' + x.shifts.join('、'));
   }
   for (const text of odd) out.push(provLine('warn', text + '（没能在页面里用固定输入核对：改的是不是只有这几处不确定）'));
@@ -608,7 +608,7 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
     const fds = (cr?.findings ?? []).filter((x) => x.fn && x.status !== 'partial' && (DIGEST_HEX_LEN[x.algo] ?? []).some((n) => runs.has(n)));
     // 同一个函数既有标准的一组又有改过的一组（match/1 的 core_md5）：按改过的算
     const byFn = new Map<number, CryptoFinding>();
-    for (const x of fds) { const had = byFn.get(x.fn!.start); if (!had || (had.status !== 'modified' && x.status === 'modified')) byFn.set(x.fn!.start, x); }
+    for (const x of fds) { const had = byFn.get(x.fn!.start); if (!had || (!isAltered(had) && isAltered(x))) byFn.set(x.fn!.start, x); }
     for (const fd of byFn.values()) {
       const sites = await localTry<HashCallSite[]>({ job: 'hash-calls', code: sc.source, offset: fd.fn!.body ?? fd.fn!.start + 1 }, 'field', '哈希计算位置：分析 ' + shortUrl(sc.url) + ' 出错');
       if (!alive()) return null;
@@ -632,9 +632,9 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
     return [provLine('ok', '记录到的调用：' + call + ' 返回的 ' + rec.ret!.s!.length + ' 个字符就是值里的这一段'),
       ...stackFrames(rec.frames, 5).map(({ fr, i, no }) => callFrameRow(fr, i === 0 ? '这里算的摘要' : '再往上 #' + no, i === 0))];
   };
-  if (!located.length) return rec ? [provHead('info', '哈希计算位置', ''), ...recLines()] : hits.some((h) => h.fd.status === 'modified') ? [provHead('warn', '真正哈希位置未定位', '')] : [];
+  if (!located.length) return rec ? [provHead('info', '哈希计算位置', ''), ...recLines()] : hits.some((h) => isAltered(h.fd)) ? [provHead('warn', '真正哈希位置未定位', '')] : [];
   // 改过常量的排前面；最多写 2 个摘要函数
-  located.sort((a, b) => Number(b.fd.status === 'modified') - Number(a.fd.status === 'modified'));
+  located.sort((a, b) => Number(isAltered(b.fd)) - Number(isAltered(a.fd)));
   const out: HTMLElement[] = [provHead('info', '哈希计算位置', '')];
   const row = (tagText: string, sc: Script, at: number, line: number, where: string, code: string): HTMLElement => {
     const el = document.createElement('div');
@@ -658,7 +658,7 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
     return el;
   };
   for (const h of located.slice(0, 2)) {
-    const algo = h.fd.status === 'modified' ? '改过常量的 ' + h.fd.algo : h.fd.algo;
+    const algo = isAltered(h.fd) ? '改过常量的 ' + h.fd.algo : h.fd.algo;
     for (const s of h.sites) {
       // 结果写进的地方（window.f）在拼这个字段的函数里读到了
       const user = s.target ? found.find((x) => { const p = prepared.find((q) => q.sc === x.sc); return !!p && !!x.w.fn && readsTarget(p.code.slice(x.w.fn.start, x.w.fn.end), s.target!); }) : undefined;
@@ -668,7 +668,7 @@ export async function hashPlaceLines(r: NetworkRequestInfo, f: WireField, found:
     }
     const fn = h.fd.fn!, fv = placeInView(h.sc, fn.start);
     const head = h.sc.source.slice(fn.start, Math.min(fn.end, fn.start + 120)).replace(/\s+/g, ' ');
-    out.push(row(h.fd.status === 'modified' ? '改过的常量在这个函数里（' + h.fd.modified.length + ' 个和标准不同）' : '含 ' + h.fd.algo + ' 常量的函数', h.sc, fn.start, h.sc.source.slice(0, fn.start).split('\n').length, (fn.name && fv?.name) || fn.name || '(匿名函数)', head + (fn.end - fn.start > 120 ? '…' : '')));
+    out.push(row(isAltered(h.fd) ? '改过的常量在这个函数里（' + (h.fd.modified.length ? h.fd.modified.length + ' 个和标准不同' : h.fd.order ? '先后和标准不同' : '左移的位数和标准不同') + '）' : '含 ' + h.fd.algo + ' 常量的函数', h.sc, fn.start, h.sc.source.slice(0, fn.start).split('\n').length, (fn.name && fv?.name) || fn.name || '(匿名函数)', head + (fn.end - fn.start > 120 ? '…' : '')));
   }
   out.push(...recLines());
   return out;

@@ -17,7 +17,7 @@ import {
   type Bytes, utf8Bytes, utf8Text, hexOf, hexBytes, base64Bytes, base64Canonical, base64Of, hmac, type DigestName, DIGESTS, type ConstSwap, swappedDigest,
   MD5_SHIFTS, SWAPPABLE, initOf,
 } from './algo-kit.js';
-import type { CryptoFinding } from './crypto-detect.js';
+import { orderText, type CryptoFinding } from './crypto-detect.js';
 import { msTimestampNear } from './value-history.js';
 import type { WireField } from './semantic-names.js';
 import { decText, openedValue, type FieldDec } from './field-decode.js';
@@ -203,10 +203,10 @@ export function variantsFromFindings(findings: CryptoFinding[]): DigestKind[] {
       swaps.push({ from: m.expected >>> 0, to: m.found >>> 0, ...(m.text ? { text: m.text } : {}) });
       changes.push(f.part + '里的 ' + hex8(m.expected) + ' 改成了 ' + (m.text ? m.text + '（按 32 位算是 ' + hex8(m.found) + '）' : hex8(m.found)));
     }
-    // 2026-12-25：初始值换了先后的，按位置换成代码里的；左移位数改过的（同一个脚本里各处记的是同一份）
+    // 2026-12-25：初始值换了先后的（2027-01-02 轮常量也是），按位置换成代码里的；左移位数改过的（同一个脚本里各处记的是同一份）
     for (const f of list) if (f.order) {
-      initOf(algo).forEach((v, i) => { if ((v >>> 0) !== f.order![i]) swaps.push({ from: v >>> 0, to: f.order![i] }); });
-      changes.push(f.part + '的先后和标准不同，依次是 ' + f.order.map(hex8).join('、'));
+      (f.std ?? initOf(algo)).forEach((v, i) => { if ((v >>> 0) !== f.order![i]) swaps.push({ from: v >>> 0, to: f.order![i] }); });
+      changes.push(f.part + '的先后和标准不同，' + orderText(f));
     }
     const shifts = list.find((f) => f.shifts)?.shifts;
     if (shifts) changes.push('左移的位数是 ' + shifts.join('、') + '（标准是 ' + MD5_SHIFTS.join('、') + '）');

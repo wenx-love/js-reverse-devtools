@@ -3,13 +3,13 @@
  * 说明写在那一行末尾，复制出去也带着。认不出的不写。
  */
 import { parseCode } from './parser.js';
-import { type CryptoFinding, detectCryptoConstants, findingNote } from './crypto-detect.js';
+import { type CryptoFinding, detectCryptoConstants, findingNote, isAltered } from './crypto-detect.js';
 import { rc4In } from './rc4-shape.js';
 
 /** 认出的一处。line 从 1 数，at 是写上说明以后的代码里的位置；label：短的说法；text：写在行尾的；fn：在哪个函数里 */
 export interface VmNote { line: number; at: number; label: string; text: string; fn: string }
 
-const shortOf = (f: CryptoFinding): string => f.algo + ' 的' + f.part + (f.status === 'standard' && f.total > 1 && !/与标准/.test(f.part) ? '（' + f.matched + '/' + f.total + ' 与标准相同）' : f.status === 'modified' && !/与标准/.test(f.part) ? '（改过）' : f.status === 'partial' ? '（只找到一部分）' : '');
+const shortOf = (f: CryptoFinding): string => f.algo + ' 的' + f.part + (f.loose ? '（数值相同，先后不同）' : f.order ? '（先后和标准不同）' : f.status === 'standard' && isAltered(f) ? '（改过）' : f.status === 'standard' && f.total > 1 && !/与标准/.test(f.part) ? '（' + f.matched + '/' + f.total + ' 与标准相同）' : f.status === 'modified' && !/与标准/.test(f.part) ? '（改过）' : f.status === 'partial' ? '（只找到一部分）' : '');
 
 export function noteCrypto(code: string): { code: string; notes: VmNote[] } {
   const found: { anchor: number; label: string; text: string; fn: string }[] = [];

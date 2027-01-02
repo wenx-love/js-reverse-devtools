@@ -6,6 +6,7 @@
  *   - 按输出形状推测算法（32 位十六进制 → MD5……），只是推测；
  *   - 核对实现里的魔数：MD5 轮常量、SHA 初始值与轮常量、SM3 / SM4、CRC32、FNV、MurmurHash3、TEA、ChaCha、AES S 盒、HMAC 填充、Base64 字母表。
  *     长得像标准算法、但有常量和标准差一点（差几个比特、差得很小）时，标出改过的常量——这种实现用标准库算不出同样的结果；
+ *     2027-01-02：轮常量、初始值还要看先后。数值一个不少、换了位置的也是改过的（原来只看在不在，说成「64/64 与标准相同」）；
  *   - 名字像标准摘要的函数（md5、hex_sha1、CryptoJS.MD5……）：面板在页面里用固定输入 "abc" 只读调用一次，与标准结果比（standardVectorMatch）。
  * 常量表按定义算出来（正弦、平方根与立方根的小数部分、GF(2^8) 求逆、CRC 多项式），不手抄。
  */
@@ -75,23 +76,24 @@ const B64URL = B64.slice(0, 62) + '-_';
 /** obfuscator.io 解码字符串数组时用的字母表：小写字母在前 */
 const B64_OBFUSCATOR = B64.slice(26, 52) + B64.slice(0, 26) + B64.slice(52);
 
-/** 一组常量：至少 min 个出现在同一个函数（或脚本顶层）里才算。ordered：代码里常按标准的先后写（逐轮展开、或一张表），缺的按位置找（byPosition） */
-interface Group { algo: string; part: string; values: number[]; min: number; ordered?: true }
+/** 一组常量：至少 min 个出现在同一个函数（或脚本顶层）里才算。ordered：代码里常按标准的先后写（逐轮展开、或一张表），缺的按位置找（byPosition）。
+ * seq：先后也是算法的一部分，数值都在、位置不同的算出来就不是标准的结果（placed） */
+interface Group { algo: string; part: string; values: number[]; min: number; ordered?: true; seq?: true }
 const GROUPS: Group[] = [
-  { algo: 'MD5', part: '64 个轮常量', values: MD5_T, min: 8, ordered: true },
-  { algo: 'SHA-1', part: '轮常量', values: SHA1_K, min: 3 },
-  { algo: 'SHA-256', part: '64 个轮常量', values: SHA256_K, min: 8, ordered: true },
-  { algo: 'SHA-256', part: '初始值', values: SHA256_INIT, min: 5 },
-  { algo: 'SHA-224', part: '初始值', values: SHA224_INIT, min: 5 },
-  { algo: 'SHA-512', part: '初始值（低 32 位）', values: SHA512_INIT_LO, min: 5 },
-  { algo: 'SHA-512', part: '80 个轮常量（低 32 位）', values: SHA512_K_LO, min: 8 },
-  { algo: 'SHA-384', part: '初始值（高 32 位）', values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5 },
+  { algo: 'MD5', part: '64 个轮常量', values: MD5_T, min: 8, ordered: true, seq: true },
+  { algo: 'SHA-1', part: '轮常量', values: SHA1_K, min: 3, seq: true },
+  { algo: 'SHA-256', part: '64 个轮常量', values: SHA256_K, min: 8, ordered: true, seq: true },
+  { algo: 'SHA-256', part: '初始值', values: SHA256_INIT, min: 5, seq: true },
+  { algo: 'SHA-224', part: '初始值', values: SHA224_INIT, min: 5, seq: true },
+  { algo: 'SHA-512', part: '初始值（低 32 位）', values: SHA512_INIT_LO, min: 5, seq: true },
+  { algo: 'SHA-512', part: '80 个轮常量（低 32 位）', values: SHA512_K_LO, min: 8, seq: true },
+  { algo: 'SHA-384', part: '初始值（高 32 位）', values: SHA384_INIT_64.map((v) => Number(v >> 32n)), min: 5, seq: true },
   // 至少 12 个：不到 0x10000 的有 9 个，字符编码表里会碰巧全有
   { algo: 'Keccak / SHA-3', part: '轮常量（低 32 位）', values: KECCAK_LO, min: 12 },
-  { algo: 'SM3', part: '初始值', values: SM3_IV, min: 5 },
-  { algo: 'SM3', part: '常量 T', values: SM3_T, min: 2 },
-  { algo: 'SM4', part: '系统参数 FK', values: SM4_FK, min: 3 },
-  { algo: 'SM4', part: '固定参数 CK', values: SM4_CK, min: 8 },
+  { algo: 'SM3', part: '初始值', values: SM3_IV, min: 5, seq: true },
+  { algo: 'SM3', part: '常量 T', values: SM3_T, min: 2, seq: true },
+  { algo: 'SM4', part: '系统参数 FK', values: SM4_FK, min: 3, seq: true },
+  { algo: 'SM4', part: '固定参数 CK', values: SM4_CK, min: 8, seq: true },
   { algo: 'RIPEMD-160', part: '轮常量', values: RIPEMD160_K, min: 4 },
   { algo: 'MurmurHash3', part: '常量', values: MURMUR3, min: 3 },
   { algo: 'ChaCha20 / Salsa20', part: '常量 "expand 32-byte k"', values: CHACHA, min: 3 },
@@ -103,8 +105,8 @@ const GROUPS: Group[] = [
   { algo: 'TEA / XTEA（也可能是黄金分割散列）', part: '常量 delta', values: [0x9e3779b9], min: 1 },
 ];
 /** MD5 的初始值就是 SHA-1 的前四个：同一函数里有 SHA-1 的第五个初始值或轮常量时算 SHA-1，否则算 MD5 */
-const SHA1_INIT_GROUP: Group = { algo: 'SHA-1', part: '初始值', values: SHA1_INIT, min: 4 };
-const MD5_INIT_GROUP: Group = { algo: 'MD5', part: '初始值', values: MD5_INIT, min: 3 };
+const SHA1_INIT_GROUP: Group = { algo: 'SHA-1', part: '初始值', values: SHA1_INIT, min: 4, seq: true };
+const MD5_INIT_GROUP: Group = { algo: 'MD5', part: '初始值', values: MD5_INIT, min: 3, seq: true };
 /** 常量表（数组字面量）：按下标逐项比 */
 const TABLES: { algo: string; part: string; values: number[] }[] = [
   { algo: 'AES', part: 'S 盒', values: AES_SBOX },
@@ -119,11 +121,11 @@ const WORD_TABLES: { algo: string; part: string; values: number[] }[] = [
   { algo: 'SHA-512', part: '80 个轮常量（高低 32 位交替）', values: SHA512_K_64.flatMap((v) => [Number(v >> 32n), Number(v & M32)]) },
 ];
 /** 写成 BigInt 的（64 位） */
-const BIG_GROUPS: { algo: string; part: string; values: bigint[]; min: number }[] = [
-  { algo: 'SHA-512', part: '初始值（64 位）', values: SHA512_INIT_64, min: 5 },
-  { algo: 'SHA-384', part: '初始值（64 位）', values: SHA384_INIT_64, min: 5 },
-  { algo: 'SHA-512', part: '80 个轮常量（64 位）', values: SHA512_K_64, min: 8 },
-  { algo: 'Keccak / SHA-3', part: '轮常量（64 位）', values: [...new Set(KECCAK_RC)], min: 8 },
+const BIG_GROUPS: { algo: string; part: string; values: bigint[]; min: number; seq?: true }[] = [
+  { algo: 'SHA-512', part: '初始值（64 位）', values: SHA512_INIT_64, min: 5, seq: true },
+  { algo: 'SHA-384', part: '初始值（64 位）', values: SHA384_INIT_64, min: 5, seq: true },
+  { algo: 'SHA-512', part: '80 个轮常量（64 位）', values: SHA512_K_64, min: 8, seq: true },
+  { algo: 'Keccak / SHA-3', part: '轮常量（64 位）', values: [...new Set(KECCAK_RC)], min: 8, seq: true },
   { algo: 'xxHash64', part: '素数', values: [0x9e3779b185ebca87n, 0xc2b2ae3d27d4eb4fn, 0x165667b19e3779f9n, 0x85ebca77c2b2ae63n, 0x27d4eb2f165667c5n], min: 3 },
   { algo: 'FNV-1 / FNV-1a（64 位）', part: '初始值与素数', values: [0xcbf29ce484222325n, 0x100000001b3n], min: 1 },
 ];
@@ -162,6 +164,10 @@ export interface CryptoFinding {
   startsWith?: number;
   /** 2026-12-25：同上，代码里全部初始值的先后（MD5、SHA-1、SHA-256、SM3）：照它排的变体拿去算（field-verdict.ts 的 variantsFromFindings） */
   order?: number[];
+  /** 2027-01-02：轮常量、系统参数换了先后的也记在 order 里。std：标准的先后（order 是它的一种排列） */
+  std?: number[];
+  /** 数值都在，代码里的先后和标准不同，但说明不了是不是改过：语句可能被混淆器打乱了，或者只是倒着写、倒着存。有 order 的拿去试着重算，都不说成改过 */
+  loose?: true;
   /** 2026-12-25：MD5 的左移位数和标准不同时，代码里的 16 个（每轮 4 个） */
   shifts?: number[];
   /** 说明另写（不用 findingNote 的通用写法） */
@@ -239,7 +245,23 @@ export function publishedNames(ast: File, want: (name: string) => boolean = () =
 }
 
 /** wide：代码里写的超过 32 位（只拿来当改过的常量，不拿来对标准值）；text 是它原来的写法 */
-interface Lit { value: number; start: number; node: t.Node; fnKey: number; fn: CryptoFinding['fn']; wide?: true; text?: string }
+interface Lit { value: number; start: number; node: t.Node; fnKey: number; fn: CryptoFinding['fn']; wide?: true; text?: string; /** 写在哪张表里（数组的起始位置）、第几项 */ arr?: { at: number; i: number }; /** 在一串并排写着的东西里是第几个：表里的一项，同一句 var 里的 a = 数，连着的几句 a = 数，对象里的 a: 数。how：在那一句里写在什么位置（写法一样的才是一串） */ slot?: { at: number; i: number; how?: string }; /** 写在 switch 的哪个分支里（分支的起始位置） */ branch?: number }
+/** 直接写在哪张表里、第几项；在一串并排的赋值里是第几个 */
+function cellOf(p: NodePath): Pick<Lit, 'arr' | 'slot'> {
+  const at = (q: NodePath | null | undefined): { at: number; i: number } | null => (q && typeof q.key === 'number' && q.parentPath?.node.start != null ? { at: q.parentPath.node.start, i: q.key } : null);
+  if (p.listKey === 'elements' && p.parentPath?.isArrayExpression()) { const arr = at(p); return arr ? { arr, slot: arr } : {}; }
+  const up = p.parentPath;
+  if (up?.isVariableDeclarator() || up?.isObjectProperty()) { const slot = at(up); return slot ? { slot } : {}; }
+  let q = p, how = '';
+  while (how.length < 120 && (q.parentPath?.isAssignmentExpression() || q.parentPath?.isBinaryExpression())) { how += q.parentPath.node.type + '.' + String(q.key) + ' '; q = q.parentPath; }
+  const slot = !how ? null : q.parentPath?.isSequenceExpression() ? at(q) : q.parentPath?.isExpressionStatement() ? at(q.parentPath) : null;
+  return slot ? { slot: { ...slot, how } } : {};
+}
+/** 在同一个函数里、最里面一层 switch 的哪个分支 */
+function branchOf(p: NodePath): Pick<Lit, 'branch'> {
+  for (let q: NodePath | null = p; q && !q.isFunction(); q = q.parentPath) if (q.isSwitchCase()) return q.node.start != null ? { branch: q.node.start } : {};
+  return {};
+}
 
 /** 整数字面量（含 -123 这种写法），换成 32 位无符号 */
 function intValue(p: NodePath<t.NumericLiteral>): { value: number; node: t.Node } | null {
@@ -297,6 +319,64 @@ function byPosition(g: Group, hits: Lit[], spare: Lit[], missing: number[], take
     want.forEach((i, j) => out.push({ expected: g.values[i] >>> 0, found: between[j].value, start: between[j].start, ...(between[j].text ? { text: between[j].text } : {}) }));
   }
   return out;
+}
+
+/**
+ * 写成一张表的：按下标和标准的逐项对（至少一半对得上），对不上的那几项就是改过的，差多少都认得出。不是写在一张表里的给 null。
+ * 对不上的是别的算法的标准值时也给 null：那是另一种算法的表（RIPEMD-160 的前三项和 SHA-1 的轮常量一样，crypto-js 里就有）
+ */
+function byIndex(g: Group, hits: Lit[], list: Lit[]): CryptoFinding['modified'] | null {
+  const idx = new Map<number, number>(g.values.map((v, i) => [v >>> 0, i])), votes = new Map<string, { at: number; from: number; n: number }>();
+  for (const h of hits) if (h.arr) { const from = h.arr.i - idx.get(h.value)!, k = h.arr.at + ':' + from, v = votes.get(k); if (v) v.n++; else votes.set(k, { at: h.arr.at, from, n: 1 }); }
+  const best = [...votes.values()].sort((a, b) => b.n - a.n)[0];
+  if (!best || best.n < g.values.length / 2) return null;
+  const cells = new Map(list.flatMap((l) => (l.arr?.at === best.at ? [[l.arr.i - best.from, l] as const] : [])));
+  const out = g.values.flatMap((v, i) => { const c = cells.get(i); return !c || (!c.wide && c.value === v >>> 0) ? [] : [{ expected: v >>> 0, found: c.value, start: c.start, ...(c.text ? { text: c.text } : {}) }]; });
+  const own = new Set(g.values.map((v) => v >>> 0)), known = KNOWN();
+  return out.length && !out.some((x) => known.has(x.found) && !own.has(x.found)) ? out : null;
+}
+/** 要挪动几个才排得回一路变大（总数减去最长的一路变大的） */
+function movedCount(at: number[]): number {
+  const ends: number[] = [];
+  for (const v of at) { let lo = 0, hi = ends.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ends[m] < v) lo = m + 1; else hi = m; } ends[lo] = v; }
+  return at.length - ends.length;
+}
+/**
+ * 2027-01-02：数值一个不少，再看先后（按代码里第一次出现的）。和标准的不同时给出代码里的先后：
+ *  - 轮常量写成一张表的，位置就是下标，换了几个（至多八分之一）就是改过；一句句写的也一样；
+ *  - 整张表倒过来、按列存的：取的时候可能也倒着取（K[63 - i]）；只有几个、没写成表的：先后看判断怎么写。拿去试着重算，不下结论（loose，有 order）；
+ *  - 初始值、只有几个的：多半是改过的（也可能只是倒着赋值），status 照旧是 standard，说明里写清楚；
+ *  - 说明不了什么的（loose）：分在 switch 的几个分支里，或者乱得厉害（混淆器把语句打乱了，标准的也是这样）；散在一张大表里（网易云：混淆器把全部的数收进一张表）；
+ *    同一个值写了不止一次（爱奇艺：C 编译出来的，按寄存器的先后赋值）；
+ *  - 有一处照标准的先后连着写全了的，就是标准的（js-md5：第一块另外优化过，初始值零散地先用了几次，最后才完整地写一遍；腾讯视频、苏宁、同花顺都用它）
+ */
+function placed(g: Group, hits: Lit[]): Pick<CryptoFinding, 'order' | 'std' | 'loose'> & { status?: 'modified' } | null {
+  const std = g.values.map((v) => v >>> 0), at = new Map(std.map((v, i) => [v, i])), seen = new Set<number>(), list: Lit[] = [], all = [...hits].sort((a, b) => a.start - b.start);
+  for (const h of all) if (!seen.has(h.value)) { seen.add(h.value); list.push(h); }
+  if (list.length !== std.length || all.some((_, k) => k + std.length <= all.length && std.every((v, i) => all[k + i].value === v))) return null;
+  const order = list.map((h) => h.value), init = g.part.startsWith('初始值'), home = list[0].arr, loose = { loose: true as const }, maybe = { order, std, ...loose };
+  const few = movedCount(order.map((v) => at.get(v)!)) <= Math.max(2, std.length / 8) && !order.every((v, i) => v === std[std.length - 1 - i]);
+  if (home && list.every((h) => h.arr?.at === home.at)) {
+    // 挨着写的（或者高低 32 位交替着写，隔一个）才是它的表
+    const step = list[1].arr!.i - home.i;
+    if (step > 2 || list.some((h, k) => h.arr!.i !== home.i + k * step)) return loose;
+    return init ? { order, std } : few ? { order, std, status: 'modified' } : maybe;
+  }
+  // 算出来的不算写了两次：a ^ b ^ c 正好等于第四个初始值
+  if (all.filter((h) => !t.isBinaryExpression(h.node)).length > list.length || new Set(list.map((h) => h.branch)).size > 1) return loose;
+  if (std.length >= 16) return few ? { order, std, status: 'modified' } : loose;
+  return init ? { order, std } : maybe;
+}
+/**
+ * 2027-01-02：MD5 的四个初始值就是 SHA-1 的前四个。同一串里紧挨着还有第五个大数（同一张表的下一项，同一句 var 里的下一个）、又不是哪一组的标准值，
+ * 脚本里又有 SHA-1 的轮常量：是 SHA-1，第五个改过。原来说成「MD5 的初始值，4/4 与标准相同」。
+ * 只看隔得远近不行：MD5 的后面常常紧跟着换字节序的掩码（有道、喜马拉雅：d = 271733878, h = 0; … 16711935 & …）
+ */
+function fifthInit(list: Lit[]): Lit | null {
+  const four = MD5_INIT.map((v) => list.find((l) => !l.wide && l.value === v && l.slot)), first = four[0]?.slot;
+  if (!first) return null;
+  const nth = (l: Lit | undefined, i: number): boolean => l?.slot?.at === first.at && l.slot.i === first.i + i && l.slot.how === first.how, next = list.find((l) => nth(l, 4));
+  return four.every(nth) && next && next.value >= 0x10000 && !KNOWN().has(next.value) ? next : null;
 }
 
 /**
@@ -381,9 +461,11 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
   /** 认出来的一个数（node：它整个的写法，含负号、算式） */
   const addLit = (raw: number, node: t.Node, p: NodePath): void => {
     if (node.start == null) return;
-    const value = minus(raw, p);
+    let value = minus(raw, p);
+    // 减法被混淆器抽成了函数（a - 680876936 写成 f(a, 680876936)），减号留在那个函数里：取负以后是标准值的，按它算
+    if (p.listKey === 'arguments' && !known.has(value >>> 0) && known.has(-value >>> 0)) value = -value;
     const { key, fn } = fnOf(p);
-    lits.push({ value: value >>> 0, start: node.start, node, fnKey: key, fn });
+    lits.push({ value: value >>> 0, start: node.start, node, fnKey: key, fn, ...cellOf(p), ...(known.has(value >>> 0) ? branchOf(p) : {}) });
     const i = MD5_T.indexOf(value >>> 0), up = p.parentPath;
     if (i >= 0 && up?.isCallExpression() && (up.node.arguments as t.Node[]).includes(node)) beside.push({ i, args: (up.node.arguments as t.Node[]).filter((a) => a !== node) });
   };
@@ -441,11 +523,11 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
       if (folded.has(p.node)) return;
       // 小的数既不是哪一组的标准值，也不当改过的常量
       const v = p.node.value;
-      if (v < 0x10000 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: '-' }) && !known.has(minus(v, p) >>> 0)) return;
+      if (v < 0x10000 && !SMALL.has(v) && !p.parentPath.isUnaryExpression({ operator: '-' }) && !known.has(minus(v, p) >>> 0) && !(p.listKey === 'arguments' && known.has(-v >>> 0))) return;
       const iv = intValue(p);
       if (!iv) {
         const w = wideValue(p);
-        if (w && w.node.start != null) { const { key, fn } = fnOf(p); lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key, fn, wide: true, text: w.text }); }
+        if (w && w.node.start != null) { const { key, fn } = fnOf(p); lits.push({ value: w.value, start: w.node.start, node: w.node, fnKey: key, fn, wide: true, text: w.text, ...cellOf(w.node === p.node ? p : p.parentPath) }); }
         return;
       }
       addLit(iv.value, iv.node, iv.node === p.node ? p : p.parentPath);
@@ -481,7 +563,8 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
   for (const l of lits) { const a = byFn.get(l.fnKey) ?? []; a.push(l); byFn.set(l.fnKey, a); }
   const out: CryptoFinding[] = [];
   const used = new Set<Lit>();
-  const groupIn = (g: Group, list: Lit[]): CryptoFinding | null => {
+  /** apart：这些数不在一个函数里，先后说明不了什么，不看 */
+  const groupIn = (g: Group, list: Lit[], apart = false): CryptoFinding | null => {
     const want = new Set(g.values.map((v) => v >>> 0));
     const hits = list.filter((l) => !l.wide && want.has(l.value));
     const distinct = new Set(hits.map((h) => h.value));
@@ -490,46 +573,53 @@ export function detectCryptoConstants(ast: File): CryptoFinding[] {
     // 同一函数里、没对上任何一组的大数，和缺的标准值差一点：改过的常量
     const modified: CryptoFinding['modified'] = [];
     const spare = list.filter((l) => (l.wide || !want.has(l.value)) && !used.has(l) && l.value >= 0x10000);
-    for (const m of missing) {
+    const cells = g.seq && missing.length && !apart ? byIndex(g, hits, list) : null;
+    if (cells) modified.push(...cells);
+    else for (const m of missing) {
       const c = spare.find((l) => near(l.value, m >>> 0) && !modified.some((x) => x.start === l.start));
       if (c) modified.push({ expected: m >>> 0, found: c.value, start: c.start, ...(c.text ? { text: c.text } : {}) });
     }
     // 2026-12-14 用户转来的 match/1：按标准的先后写的，差得多的按位置找（byPosition）
-    if (g.ordered && missing.length > modified.length) modified.push(...byPosition(g, hits, spare, missing, modified));
+    if (!cells && g.ordered && missing.length > modified.length) modified.push(...byPosition(g, hits, spare, missing, modified));
     hits.forEach((h) => used.add(h));
-    const first = hits.reduce((a, b) => (a.start <= b.start ? a : b));
+    const first = hits.reduce((a, b) => (a.start <= b.start ? a : b)), moved = g.seq && !missing.length && !apart ? placed(g, hits) : null;
+    // 改过的表：哪些函数用到它（摘要函数起名、调用记录的说明要看）
+    const home = (modified.length || moved) && first.arr ? arrays.find((a) => a.start === first.arr!.at) : undefined;
     return {
       algo: g.algo, part: g.part, status: modified.length ? 'modified' : missing.length ? 'partial' : 'standard',
-      matched: distinct.size, total: g.values.length, modified, fn: first.fn, anchor: first.start,
+      matched: distinct.size, total: g.values.length, modified, fn: first.fn, anchor: first.start, ...(home?.usedIn.length ? { usedIn: home.usedIn } : {}), ...moved,
     };
   };
+  const sha1K = SHA1_K.filter((v) => lits.some((l) => !l.wide && l.value === v)).length >= 3;
   for (const list of byFn.values()) {
     const before = out.length;
-    for (const g of GROUPS) {
-      const f = groupIn(g, list);
-      if (!f) continue;
-      if (f.status === 'standard' && g.part === '初始值' && (g.algo === 'SHA-256' || g.algo === 'SM3')) { const o = outOfOrder(g.values, list); if (o) f.order = o; }
-      out.push(f);
-    }
+    for (const g of GROUPS) { const f = groupIn(g, list); if (f) out.push(f); }
     // SHA-384 初始值的低 32 位就是 SHA-224 的初始值：高 32 位也在的是 SHA-384
     if (out.slice(before).some((f) => f.algo === 'SHA-384')) for (let i = out.length - 1; i >= before; i--) if (out[i].algo === 'SHA-224') out.splice(i, 1);
     const sha1Here = list.some((l) => l.value === 0xc3d2e1f0) || out.slice(before).some((f) => f.algo === 'SHA-1');
-    const init = groupIn(sha1Here ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
-    if (init) { if (init.status === 'standard') { const o = outOfOrder(sha1Here ? SHA1_INIT : MD5_INIT, list); if (o) { init.startsWith = o[0]; init.order = o; } } out.push(init); }
+    const fifth = (sha1Here || sha1K) && !list.some((l) => l.value === SHA1_INIT[4]) ? fifthInit(list) : null;
+    const init = groupIn(sha1Here || fifth ? SHA1_INIT_GROUP : MD5_INIT_GROUP, list.filter((l) => !used.has(l)));
+    if (init && fifth && !init.modified.length) { init.status = 'modified'; init.modified.push({ expected: SHA1_INIT[4], found: fifth.value, start: fifth.start, ...(fifth.text ? { text: fifth.text } : {}) }); }
+    if (init) { if (init.order) init.startsWith = init.order[0]; out.push(init); }
   }
   // 分散在几个函数里：整个脚本里一个不少才算（四个以上的数都碰巧出现的可能可以不计）
   const rest = lits.filter((l) => !l.wide && !used.has(l)), loose = new Set(rest.map((l) => l.value));
   for (const g of [...GROUPS, SHA1_INIT_GROUP, MD5_INIT_GROUP]) {
     if (g.values.length < 4 || out.some((f) => f.algo === g.algo && f.part === g.part) || !g.values.every((v) => loose.has(v >>> 0))) continue;
     if (g === MD5_INIT_GROUP && out.some((f) => f.algo === 'SHA-1')) continue;
-    const f = groupIn(g, rest);
+    const f = groupIn(g, rest, true);
     if (f) out.push({ ...f, status: 'standard', modified: [], fn: null, note: '识别：' + g.algo + ' 的' + g.part + '（' + f.matched + '/' + f.total + ' 与标准相同，分散在几个函数里）' });
   }
   const bigBy = new Map<number, typeof bigs>();
   for (const b of bigs) { const a = bigBy.get(b.fnKey) ?? []; a.push(b); bigBy.set(b.fnKey, a); }
   for (const list of bigBy.values()) for (const g of BIG_GROUPS) {
     const hits = list.filter((b) => g.values.includes(b.value)), matched = new Set(hits.map((b) => b.value)).size;
-    if (matched >= g.min) out.push({ algo: g.algo, part: g.part, status: matched === g.values.length ? 'standard' : 'partial', matched, total: g.values.length, modified: [], fn: hits[0].fn, anchor: Math.min(...hits.map((b) => b.start)) });
+    if (matched < g.min) continue;
+    const full = matched === g.values.length, seen = full && g.seq ? [...new Set([...hits].sort((a, b) => a.start - b.start).map((b) => b.value))] : [], off = seen.filter((v, i) => v !== g.values[i]).length;
+    // 先后不同的，和 32 位的一样分（placed）：换了几个的是改过，整个倒过来、乱得厉害的不下结论
+    const few = off > 0 && movedCount(seen.map((v) => g.values.indexOf(v))) <= Math.max(2, seen.length / 8) && seen.some((v, i) => v !== g.values[seen.length - 1 - i]);
+    out.push({ algo: g.algo, part: g.part, status: few ? 'modified' : full ? 'standard' : 'partial', matched, total: g.values.length, modified: [], fn: hits[0].fn, anchor: Math.min(...hits.map((b) => b.start)),
+      ...(few ? { note: '识别：' + g.algo + ' 的' + g.part + '，' + g.values.length + ' 个数值与标准相同，但先后不同（有 ' + off + ' 个不在标准的位置上）：多半是改过的 ' + g.algo + '，标准库算不出同样的结果，要照这里的先后' } : off ? { loose: true as const } : {}) });
   }
   if (sines.length && !out.some((f) => f.algo === 'MD5' && f.part === '64 个轮常量')) {
     out.push({ algo: 'MD5', part: '64 个轮常量', status: 'standard', matched: 64, total: 64, modified: [], fn: null, anchor: sines[0], note: '识别：像 MD5 的轮常量，用 sin 现算（|sin(i)| × 2^32，和标准的定义是同一个式子）' });
@@ -619,11 +709,14 @@ function shiftsBeside(at: { i: number; args: t.Node[] }[], vars: Map<string, num
   return Array.from({ length: 16 }, (_, k) => out[k]).every((x) => x !== undefined) && out.some((x, k) => x !== MD5_SHIFTS[k]) ? out : null;
 }
 
-/** 这几个值按代码里第一次出现的先后排，和标准的先后不同时给出代码里的先后；相同给 null */
-function outOfOrder(std: number[], list: Lit[]): number[] | null {
-  const want = std.map((v) => v >>> 0), seen: number[] = [];
-  for (const l of [...list].sort((a, b) => a.start - b.start)) if (!l.wide && want.includes(l.value) && !seen.includes(l.value)) seen.push(l.value);
-  return seen.every((v, i) => v === want[i]) ? null : seen;
+/** 算出来的结果和标准的不一样：改了常量、换了先后（说明不了什么的不算）、改了左移位数 */
+export const isAltered = (f: CryptoFinding): boolean => f.status === 'modified' || (!!f.order && !f.loose) || !!f.shifts;
+/** 先后和标准不同在哪里：只有两个互换的写是哪两个；短的整个列出来；长的写有几个、第一处在哪 */
+export function orderText(f: CryptoFinding): string {
+  const order = f.order ?? [], std = f.std ?? [], off = order.flatMap((v, i) => (v === std[i] ? [] : [i]));
+  if (off.length === 2) return hex(std[off[0]]) + ' 和 ' + hex(std[off[1]]) + ' 互换了位置';
+  if (order.length <= 8 || !off.length) return '依次是 ' + order.map(hex).join('、');
+  return '有 ' + off.length + ' 个不在标准的位置上，第一处是第 ' + (off[0] + 1) + ' 个：标准是 ' + hex(std[off[0]]) + '，这里是 ' + hex(order[off[0]]);
 }
 
 /**
@@ -648,8 +741,10 @@ export function aesBoxes(ast: File): string[] {
 /** 写在右栏行末的说明 */
 export function findingNote(f: CryptoFinding): string {
   if (f.note) return f.note;
-  if (f.shifts && f.status === 'standard' && f.startsWith === undefined) return '识别：' + f.algo + ' 的' + f.part + '（' + f.matched + '/' + f.total + ' 与标准相同），但左移的位数和标准不同（这里是 ' + f.shifts.join('、') + '）：多半是改过的 MD5，标准库算不出同样的结果';
-  if (f.startsWith !== undefined) return '识别：' + f.algo + ' 的' + f.part + '，' + f.total + ' 个数值与标准相同，但先后不同（标准从 ' + hex(MD5_INIT[0]) + ' 写起，这里从 ' + hex(f.startsWith) + ' 写起）：多半是改过的 ' + f.algo + '，标准库算不出同样的结果，要照这里的先后赋值';
+  if (f.shifts && f.status === 'standard' && !f.order) return '识别：' + f.algo + ' 的' + f.part + '（' + f.matched + '/' + f.total + ' 与标准相同），但左移的位数和标准不同（这里是 ' + f.shifts.join('、') + '）：多半是改过的 MD5，标准库算不出同样的结果';
+  if (f.loose) return '识别：' + f.algo + ' 的' + f.part + '，' + f.total + ' 个数值与标准相同，但代码里写的先后不同' + (f.order ? '（' + orderText(f) + '）' : '') + '：可能只是语句被打乱了、倒着写，也可能改过，要看算出来的结果';
+  if (f.startsWith !== undefined && f.startsWith !== MD5_INIT[0]) return '识别：' + f.algo + ' 的' + f.part + '，' + f.total + ' 个数值与标准相同，但先后不同（标准从 ' + hex(MD5_INIT[0]) + ' 写起，这里从 ' + hex(f.startsWith) + ' 写起）：多半是改过的 ' + f.algo + '，标准库算不出同样的结果，要照这里的先后赋值';
+  if (f.order) return '识别：' + f.algo + ' 的' + f.part + '，' + f.total + ' 个数值与标准相同，但先后不同（' + orderText(f) + '）：多半是改过的 ' + f.algo + '，标准库算不出同样的结果，要照这里的先后' + (f.part.startsWith('初始值') ? '赋值' : '');
   if (f.status === 'standard') return '识别：' + f.algo + ' 的' + f.part + '（' + f.matched + '/' + f.total + ' 与标准相同）';
   if (f.status === 'partial') return '识别：像 ' + f.algo + ' 的' + f.part + '（只找到 ' + f.matched + '/' + f.total + ' 个，其余可能是运行时算的或被拆开写的）';
   const diff = f.modified.slice(0, 3).map((m) => (m.text ?? hex(m.found)) + '（标准 ' + hex(m.expected) + '）').join('、');

@@ -13,7 +13,7 @@ import * as t from '@babel/types';
 import type { NodePath, Binding } from '@babel/traverse';
 import type { File } from '@babel/types';
 import { traverseWhere } from './quick-walk.js';
-import type { CryptoFinding } from './crypto-detect.js';
+import { isAltered, type CryptoFinding } from './crypto-detect.js';
 
 /** 三个字母以内、但看得懂的名字 */
 const WORDS = new Set(('add aes all api arg arr asc b64 bin bit buf cat cbc cmd crc cut dec def del des doc ecb enc end err ext fix fmt fns get has hex hub img init ins int key len lib log ' +
@@ -51,7 +51,7 @@ function coreOf(found: CryptoFinding[], all: CryptoFinding[]): Digest | null {
   const algo = [...kinds][0], body = init[0].fn!.body;
   // 轮常量表写在外面、这个函数里用到的，也要看改没改
   const own = all.filter((f) => CORE[f.algo] === algo && (f.fn?.start === init[0].fn!.start || (body !== undefined && f.usedIn?.includes(body))));
-  const changed = own.some((f) => f.status === 'modified' || f.startsWith !== undefined || f.shifts !== undefined);
+  const changed = own.some(isAltered);
   return changed ? { base: algo + 'Modified', text: '改过的 ' + SHOWN[algo] } : { base: algo, text: SHOWN[algo] };
 }
 
