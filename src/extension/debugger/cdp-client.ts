@@ -7,6 +7,7 @@ import { FIRST_STATEMENT_URL, OVER_URL, READ_URL } from './call-recorder.js';
 import { asCondition, isConditionScript } from './condition-checks.js';
 import { isWasmFrame } from './wasm-frames.js';
 import { isTinyAnonymous, tinyKey, RecentTiny, FloodMeter } from './tiny-scripts.js';
+import { DebuggerSource } from './debugger-source.js';
 import { setCookieExpiry } from '../../core/value-history.js';
 import { heldBefore, stopsBefore } from '../../core/held-time.js';
 import { createRoundCapture } from './round-capture.js';
@@ -264,12 +265,31 @@ export function setSkipDebuggerStatements(tabId: number, enabled: boolean): void
   mutedDebugger.delete(tabId);
   if (m && attachedTabs.has(tabId)) for (const b of m.values()) if (b.id) void sendCommand(tabId, 'Debugger.removeBreakpoint', { breakpointId: b.id }, SEND_TIMEOUT_MS, b.sid).catch(() => undefined);
   for (const [k, st] of anonByHash) if (k.startsWith(tabId + '|')) delete st.mute;
+  for (const [k, s] of sources) if (k.startsWith(tabId + '|')) s.stop();
 }
 
 // ── 2026-12-18 用户（datasearch.nmpa.gov.cn，报告「等你定的」第 2 条答「停收」）：页面每秒新建上千段很短的匿名脚本（反调试）时，
 // 关掉插件这个会话的 Debugger，不再收脚本通知。实测那个网站每秒 1.2 万段：Chrome 每段都报给插件，浏览器主进程越积越多，45～90 秒后
 // DevTools、面板、网页都不答；关掉以后浏览器、面板、网页都恢复。代价：插件的断点、记录加密调用、自动解码在这一页用不了
 // （DevTools 自己的会话不受影响，页面也照常执行原始脚本）。页面刷新、跳转时重新打开 ──
+/**
+ * 2027-01-02：先从源头停（debugger-source.ts），停不掉的才关 Debugger。用户：「我又点下一页插件什么都不触发，但是请求里会显示有一个新的请求」——
+ * 关了以后记录加密调用也停了，提示又点过「知道了」不再弹出，看着就是插件没有反应
+ */
+const sources = new Map<string, DebuggerSource>();
+function sourceOf(tabId: number, sid: string): DebuggerSource {
+  const k = tk(tabId, sid);
+  let s = sources.get(k);
+  if (!s) {
+    s = new DebuggerSource({
+      send: (method, params) => sendCommand(tabId, method, params, SEND_TIMEOUT_MS, sid),
+      log: (level, message) => log(tabId, level, message),
+      nameOf: (id) => { const u = metaOf(tabId, sid, id)?.url; return u ? u.split(/[?#]/)[0].split('/').pop() || u : 'eval 生成的脚本'; },
+    });
+    sources.set(k, s);
+  }
+  return s;
+}
 const floodMeters = new Map<string, FloodMeter>();
 /** 主会话现在停着的那一次是插件自己的（命中了插件的断点，或是单步）：停收时由插件放行；DevTools 自己的暂停留给用户 */
 const pauseOurs = new Map<string, boolean>();
@@ -278,8 +298,15 @@ const floodOff = new Set<number>();
 export const scriptNoticesOff = (tabId: number): boolean => floodOff.has(tabId);
 export const FLOOD_OFF_WHY = '这一页的主页面每秒新建上千段脚本（反调试），插件停收了脚本通知，断点和记录加密调用用不了；刷新页面后重新开始';
 function noteFlood(tabId: number, sid: string, params: any): void {
-  if ((!sid && floodOff.has(tabId)) || !isTinyAnonymous(params)) return;
   const k = tk(tabId, sid);
+  // 打开调试时补报的：网页以前攒下的，只这一阵，调用栈也不是生成它们的地方
+  if ((!sid && floodOff.has(tabId)) || enabling.has(k) || !isTinyAnonymous(params)) return;
+  if (!skipDebuggerOff.has(tabId) && sourceOf(tabId, sid).parsed(params)) {
+    // 递归着生成过的内容以后也不按哈希静音：静音要在每一段新脚本里下断点，一阵几千段网页就卡死了（见 guardMutedStorm）
+    const ak = k + '|' + params.hash, st = anonByHash.get(ak);
+    if (st) st.storm = true; else anonByHash.set(ak, { storm: true, parsed: [] });
+    return;
+  }
   let m = floodMeters.get(k);
   if (!m) { m = new FloodMeter(); floodMeters.set(k, m); }
   if (!m.add()) return;
@@ -325,6 +352,7 @@ async function stopScriptNotices(tabId: number, count: number): Promise<void> {
   if (!floodOff.has(tabId)) return;
   // 这个会话的断点（「这里不再暂停」的、用户下的）随 Debugger 一起没了；worker、跨站 iframe 的会话不动
   userBpIds.delete(tabId);
+  sources.get(tk(tabId, ''))?.clear();
   const m = mutedDebugger.get(tabId);
   if (m) for (const [k, b] of [...m]) if (!b.sid) m.delete(k);
   for (const k of [...anonByHash.keys()]) if (k.startsWith(tk(tabId, '') + '|')) anonByHash.delete(k);
@@ -381,6 +409,7 @@ function clearDebuggerSkipState(tabId: number, keepMutes: boolean): void {
     for (const [k, st] of anonByHash) if (k.startsWith(tabId + '|')) { st.last = undefined; st.parsed = []; if (k.slice(String(tabId).length + 1).split('|')[0] !== '') anonByHash.delete(k); }
   }
   skippedDebugger.delete(tabId);
+  for (const [k, s] of [...sources]) if (k.startsWith(tabId + '|')) { s.clear(); if (!keepMutes) sources.delete(k); }
   for (const k of [...swallowResumed.keys()]) if (k.startsWith(tabId + '|')) swallowResumed.delete(k);
   anonDebuggerTimes.delete(tabId);
   stormNotified.delete(tabId);
@@ -424,6 +453,8 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
   // 判断期间别人已经让它继续了、网页换了：不再恢复，也不交给面板
   if (!stillPaused(tabId, sid, params.obStop)) return true;
   const anonymous = !meta?.url;
+  // 2027-01-02：递归着生成的，看到第三层就从源头停掉（debugger-source.ts），不用一层层停下再继续，也到不了下面「停住不再继续」那一步
+  if (anonymous && stackHasRecursion(params?.callFrames) && await sourceOf(tabId, sid).cut(params.callFrames).catch(() => 'unsure') === 'done') { await passBy(tabId, sid, params.obStop); return true; }
   const where = sid ? '（' + whereOf(childOf(tabId, sid)) + '）' : '';
   let muted = mutedDebugger.get(tabId);
   if (!muted) { muted = new Map(); mutedDebugger.set(tabId, muted); }
@@ -496,6 +527,12 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
       ? `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；Function/eval 生成的匿名脚本 第 ${(loc.lineNumber ?? 0) + 1} 行，直接继续运行）；设置里可关`
       : `已跳过页面里的 debugger 语句 ${n} 次${where}（反调试；${meta?.url} 第 ${(loc.lineNumber ?? 0) + 1} 行）。这个位置以后不再暂停；设置里可关`);
   }
+  await passBy(tabId, sid, params.obStop);
+  return true;
+}
+/** 插件自己处理完的一次暂停：还停着就放行，这一次的 resumed 不转给面板 */
+async function passBy(tabId: number, sid: string, stop: number | undefined): Promise<void> {
+  if (!stillPaused(tabId, sid, stop)) return;
   const k = tk(tabId, sid);
   swallowResumed.set(k, (swallowResumed.get(k) ?? 0) + 1);
   try {
@@ -503,7 +540,6 @@ async function skipIfDebuggerStatement(tabId: number, sid: string, params: any):
   } catch {
     swallowResumed.set(k, Math.max(0, (swallowResumed.get(k) ?? 1) - 1));
   }
-  return true;
 }
 
 // ── 子目标（Worker、跨站 iframe）。它们各有自己的 V8 会话 ──
@@ -568,6 +604,8 @@ function dropSession(tabId: number, sid: string): void {
   pauseOurs.delete(k);
   swallowResumed.delete(k);
   floodMeters.delete(k);
+  sources.get(k)?.clear();
+  sources.delete(k);
   firstStmtScripts.delete(k);
   startPauses.delete(k);
   socketFeeds.get(k)?.reset();
@@ -782,6 +820,8 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     }
     // 2026-12-01 无限 debugger：暂停在页面的 debugger 语句上（不是本插件的断点）→ 这里不再暂停、继续运行，不交给面板
     const p = params as any;
+    const src = sources.get(k);
+    if (src?.mine(p)) { void src.onTrap(p).catch(() => undefined).then(() => passBy(tabId, sid, p.obStop)); return; }
     // 记录加密调用自己加在新文档最前面的那句 debugger（call-recorder.ts）：不是页面的，不按反调试处理。
     // 认脚本编号：暂停给的帧没有地址（CallFrame.url 已经不填了），脚本解析时给的地址是它的 sourceURL
     if (startPauses.delete(k) || (p?.reason === 'other' && firstStmtScripts.get(k)?.has(String(p.callFrames?.[0]?.location?.scriptId ?? '')))) { p.obFirstStatement = true; deliverPaused(tabId, p); return; }
@@ -907,7 +947,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     // 记录加密调用读值、问页面执行完没有时交给 Runtime.callFunctionOn 的函数（每调一次 V8 编译出一段，见 call-recorder.ts 的 READ_URL、OVER_URL）：不是页面的脚本
     if ((params as any)?.url === READ_URL || (params as any)?.url === OVER_URL) return;
     // 断点的条件（每判断一次编译一段）：也不是。记录加密调用的断点按它数判断了几次
-    if (isConditionScript(params as any)) { const n = Number((params as any).length); if (!isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n); return; }
+    if (isConditionScript(params as any)) { const n = Number((params as any).length); if (!sources.get(k)?.condition(n) && !isUserCondition(tabId, n)) hooks.onCondition?.(tabId, sid, n); return; }
     if (child && !child.full) { noteMeta(metasOf(tabId, sid), params, enabling.has(k)); guardMutedStorm(tabId, sid, (params as any)?.hash); } else handleScriptParsed(tabId, sid, params as any);
   } else if (method === 'Runtime.executionContextCreated') {
     // 新文档的默认上下文（扩展的隔离世界 isDefault 为 false，不算）

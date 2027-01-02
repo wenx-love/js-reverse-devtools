@@ -380,7 +380,8 @@ export function handleDebuggerEvent(msg: DebuggerPanelMessage): void {
       // 2026-12-18 用户（datasearch.nmpa.gov.cn）：「停收」。插件这个会话的 Debugger 关了，下的断点随它没了；刷新、跳转后重新打开（见 page-reset）
       rtLog('warn', '主页面 ' + ev.seconds + ' 秒内新建了 ' + ev.count + ' 段很短的匿名脚本（反调试），插件停收了脚本通知；刷新页面后重新开始');
       const flood = document.getElementById('script-flood');
-      if (flood && !scriptFloodClosed) flood.hidden = false;
+      // 2027-01-02：正在记录加密调用、被它打断的，点过「知道了」也再说一次：不说的话，看着就是再点下一页插件什么都不触发
+      if (flood && (!scriptFloodClosed || callRec.active || callRec.starting || /停收了脚本通知/.test(callRec.note))) flood.hidden = false;
       for (const id of ['antidebug-banner', 'antidebug-hold']) { const b = document.getElementById(id); if (b) b.hidden = true; }
       if (userBreakpoints.length) { userBreakpoints.length = 0; markBreakpointRows(session.activeScript); }
       session.bytecode?.stopsLost();

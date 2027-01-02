@@ -68,7 +68,7 @@ export class TinyForward<T> {
 /**
  * 2026-12-18 用户（datasearch.nmpa.gov.cn，报告「等你定的」第 2 条答「停收」）：很短的匿名脚本最近 secs 秒里一共新建了 perSec × secs 段以上，
  * 就停收脚本通知（cdp-client.ts 的 stopScriptNotices）。那个网站每秒 1.2 万段；平常的网页、启动时递归几千段就停的反调试，都远到不了。
- * add 记一段，刚到门槛的那一次返回 true（之后不再返回 true）
+ * add 记一段，刚到门槛的那一次返回 true（之后不再返回 true）。已经从源头停掉的那几处生成的不要记（见 debugger-source.ts 的 parsed）
  */
 export class FloodMeter {
   private counts: number[];

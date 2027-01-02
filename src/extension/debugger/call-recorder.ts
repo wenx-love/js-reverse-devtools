@@ -22,6 +22,7 @@
 import type { CallRecordPlan, CallRecordPoint, CallRecordRow, CallRecordValue, CallRecordLong, CallRecordFind, CallRecordFrame, CallRecordFound, CallRecordWatch, CallRecordHooked, CallRecordClimbed } from './types.js';
 import { longText, sameLong } from '../../core/long-text.js';
 import { asCondition, CHECK_WINDOW_MS, ConditionChecks } from './condition-checks.js';
+import { stackHasRecursion } from '../../core/debugger-statement.js';
 import { madeFrom, NEAR_MS, OFTEN_MS, SelfCalls, YOUNG_MS, type Due } from './self-calls.js';
 import { wasmBreakpoints, wasmModuleName, wasmFrameUrl, wasmParams, wasmStackTop, wasmMemory, wasmPauseAt, noHits, isWasmFrame, isRust, mayGive, onlyIn, pageOrigin, NO_RESULT, wasmInputs, wasmOutput, WasmLeftovers, WASM_RUNTIME, type WasmEntry, type WasmModuleFuncs } from './wasm-frames.js';
 
@@ -326,6 +327,11 @@ const EVAL_WAIT_MS = 5000;
  * 那一处多半是页面 eval 各种代码都走的一个小函数，或者根本不是 eval（2027-01-01 match/1：认成了定时器里的 debugger 那一句）。停一次要放行两回，定时器里的会一直闪到停止记录
  */
 const EVAL_DRY_STOPS = 10;
+/**
+ * 停在 eval 那一处以后，新脚本一段段地停在开始执行前：最多看这么多段不是要找的。2027-01-02 猿人学 match/2：每次翻页 eval 的新代码一开始就反调试，
+ * 递归着生成几千段 debugger，每段停一回、越停越深，网页再也不动了（scripts/p77-page-turns.ts）。看得出是递归着生成的，第二段就不等了
+ */
+const EVAL_MISSES = 8;
 /** 跟进 eval 的情况最多往日志里写这么多行 */
 const EVAL_LOGS = 12;
 /** 开始时哪些函数跟进 eval，最多往日志里写这么多行 */
@@ -797,7 +803,7 @@ export class CallRecorder {
   /** eval 那一处的断点编号 → evalSites 的 key */
   private ebps = new Map<string, string>();
   /** 设着的「脚本开始执行前」的断点：在哪一处 eval 时设的、什么时候（到时没停下就撤，见 EVAL_WAIT_MS） */
-  private instr: { id: string; site: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private instr: { id: string; site: string; timer: ReturnType<typeof setTimeout>; /** 等到的不是要找的有几段 */ miss?: number } | null = null;
   private checked = new Map<string, boolean>();
   /** 往上找到的调用者是哪个函数（fnPlace） */
   private climbedFn = new Map<number, string>();
@@ -1762,6 +1768,11 @@ export class CallRecorder {
         }
         if ((got.length || miss.length) && this.evalLogs++ < EVAL_LOGS) this.hooks.log(miss.length ? 'warn' : 'info', '记录加密调用：新 eval 出来的脚本 ' + sid + ' 里' + (got.length ? '下上了 ' + got.length + ' 个函数：' + got.join('、') : '') + (miss.length ? (got.length ? '；' : '') + '没下上 ' + miss.join('、') : ''));
       }
+    }
+    // 还在等的（没找到、不是从那一处来的）：看够了、或者停得太深，不等了
+    if (x && this.instr === x && ((x.miss = (x.miss ?? 0) + 1) >= EVAL_MISSES || frames.length >= DEEP_FRAMES || (x.miss > 1 && !fromSite && stackHasRecursion(frames)))) {
+      this.dropInstr();
+      if (this.evalLogs++ < EVAL_LOGS) this.hooks.log('info', '记录加密调用：停在 eval 那一处以后，' + x.miss + ' 段新脚本都不是要找的，这一次不等了');
     }
     await this.resumeIf(gen);
   }
