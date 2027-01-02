@@ -126,6 +126,8 @@ class CollectRun:
         self.seen = set()                 # 见过的去重键
         self.total = None                 # 声明的总条数，以第一次看到的为准
         self.raw_pages = []               # 单独保存的原始页
+        # 服务器出错时各等几秒再要。自检失败后会整个重跑，不在这里等
+        self.server_waits = () if config.selftest else config.server_retry_waits
         self.output_errors = self.report["writeErrors"] = []
         self.started = time.monotonic()
         self.pages_done = 0
@@ -161,6 +163,7 @@ class CollectRun:
         self.result_ctx = None            # 表单翻页时给结果页另开的页面环境
         self.form_fields = None           # 结果页里翻页表单的字段
         self.form_lost = False            # 换了会话，结果页要重新提交表单才拿得到
+        self.form_errors = 0              # 提交表单连着几次遇到服务器出错
         self.page_doc_url = config.api_url
         self.result_page_url = config.api_url
         self.sent_url = ""                # 最近一次接口请求的地址，XML 记录按它里面的起始条数切片
@@ -375,7 +378,7 @@ class CollectRun:
         if self.config.selftest or self.renewed_at == spot:
             return None
         self.renewed_at = spot
-        self.form_lost = self.form_fields is not None
+        self.form_lost = self.form_fields is not None and self.page > self.first_page
         self.form_fields = None
         print(f"提醒：{why}，会话失效，重新过挑战后从第 {self.page} 页接着抓")
         self.pacer.sleep()
@@ -411,25 +414,30 @@ class CollectRun:
 
     # ── 请求这一页 ──
     def request_steadily(self):
-        """请求这一页；服务器一时出错（5xx）时等一会儿再要。自检失败后会整个重跑，不在这里等。"""
+        """请求这一页；服务器一时出错（5xx）时等一会儿再要。"""
         resp = self.request_page()
-        for wait in () if self.config.selftest else self.config.server_retry_waits:
-            if isinstance(resp, int) or not 500 <= resp.status_code < 600 or self.needs_challenge(resp):
+        for wait in self.server_waits:
+            if not self.server_failed(resp):
                 break
             print(f"服务器返回 HTTP {resp.status_code}，{wait} 秒后重新请求第 {self.page} 页…")
             time.sleep(wait)
             resp = self.request_page()
         return resp
 
+    def server_failed(self, resp):
+        """服务器一时出错（5xx）。521 是加速乐要过挑战，不算。"""
+        return not isinstance(resp, int) and 500 <= resp.status_code < 600 and not self.needs_challenge(resp)
+
     def request_page(self):
         """按当前的翻页方式请求这一页。返回响应；请求失败返回退出码。"""
-        if self.via_form and self.form_fields is None and (self.page == self.first_page or self.form_lost):
+        if self.form_lost:
+            unfinished = self.reopen_form_result()
+            if unfinished is not None:
+                return unfinished
+        elif self.via_form and self.form_fields is None and self.page == self.first_page:
             resp = self.submit_form()
-            if resp is not None and (isinstance(resp, int) or self.page == self.first_page):
+            if resp is not None:
                 return resp
-            if resp is not None:   # 换了会话：拿新的结果页，再从它翻到停下的那一页
-                self.open_form_result(body_text(resp))
-            self.form_lost = False
         if self.walk.url:
             return self.follow_link()
         if self.via_form and self.form_fields is not None and self.page > self.first_page:
@@ -470,11 +478,30 @@ class CollectRun:
                                      headers=self.fetcher.document_headers(self.referer))
         except Exception as exc:
             return self.request_failed("提交表单失败：", exc)
+        if self.server_failed(resp) and self.form_errors < len(self.server_waits):
+            self.form_errors += 1
+            return resp   # 等一会儿重新提交；一直出错才换成从页面里提交
+        self.form_errors = 0
         if resp.status_code != 200 or not self.is_result_page(resp.text):
             print("返回的不是带保护脚本的完整页面，改用 iv8 XHR 提交")
             return None
         self.result_page_url = url
         return resp
+
+    def reopen_form_result(self):
+        """换了会话，结果页跟着作废：重新提交表单、载入新的结果页，接着从它翻到停下的那一页。载入了返回 None。
+        没拿到结果页时返回那次的响应或退出码，再请求这一页还会重新提交。它的内容是第 1 页，不能当成这一页收下。"""
+        resp = self.submit_form()
+        if resp is None:   # 和第 1 页一样：直接提交拿不到，就从页面里提交
+            resp = self.call_api(self.first_page)
+        if isinstance(resp, int) or resp.status_code != 200 or needs_captcha(resp):
+            return resp
+        text = body_text(resp)
+        if not self.is_result_page(text):
+            print(f"重新提交表单后没拿到结果页，没法翻到第 {self.page} 页")
+            return EXIT_REQUEST
+        self.open_form_result(text)
+        return None
 
     def is_result_page(self, text):
         """能当结果页用：完整网页；有页面环境时还要带保护脚本，后面的请求才发得出去。"""
@@ -518,16 +545,16 @@ class CollectRun:
         except Exception as exc:
             return self.request_failed("拿签名后的请求失败：", exc)
 
-    def call_api(self):
-        config = self.config
-        cursor = self.cursor if self.cursor_mode and self.page > config.start_page else None
+    def call_api(self, page=0):
+        config, page = self.config, page or self.page
+        cursor = self.cursor if self.cursor_mode and page > config.start_page else None
         if config.paging_rules().get("mode") == "cursor":
-            print(f"\n=== 第 {self.page} 页，cursor={str(cursor or '')[:60]} ===")
+            print(f"\n=== 第 {page} 页，cursor={str(cursor or '')[:60]} ===")
         else:
-            print(f"\n=== 第 {self.page} 页，start={(self.page - 1) * config.page_size} ===")
+            print(f"\n=== 第 {page} 页，start={(page - 1) * config.page_size} ===")
         try:
-            body = build_body(config, self.page, config.page_size, cursor=cursor)
-            self.sent_url = page_url(config, self.page, config.page_size, self.total)
+            body = build_body(config, page, config.page_size, cursor=cursor)
+            self.sent_url = page_url(config, page, config.page_size, self.total)
             return self.fetcher.fetch(self.session, self.ctx, body, self.referer, request_url=self.sent_url)
         except Exception as exc:
             return self.request_failed("拿签名后的请求失败：", exc)
@@ -654,6 +681,7 @@ class CollectRun:
         """表单翻页的结果页：取翻页表单的字段，再把页面载进新的页面环境，后续翻页从那里发。"""
         rules = self.config.paging_rules()
         self.form_fields = result_form_fields(self.config, text, rules.get("action"), (rules.get("page") or [None])[0])
+        self.form_lost = False
         self.page_doc_url = urllib.parse.urljoin(self.referer, self.result_page_url)
         if self.ctx is None:
             return

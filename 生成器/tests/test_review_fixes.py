@@ -369,7 +369,7 @@ with tempfile.TemporaryDirectory(prefix="review-config-") as td:
     # config.json 的 bodyKind=form 和 site.json 的 json 不一样时，自检变体失败必须精确恢复原文件
     before = {p: p.read_bytes() for p in (out / "运行代码").rglob("*") if p.is_file() and p.suffix != ".pyc"}
     orig_st = selftest_module.selftest
-    def always_fail(project_dir, on_output=None):
+    def always_fail(project_dir, **_):
         return {"ok": False, "how": "fail", "detail": "mock fail", "log": ""}
     selftest_module.selftest = always_fail
     try:

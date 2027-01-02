@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
 """验证码通过后，采集要重新请求被拦下的那一页。合成导出件和假服务器，不访问网络。"""
+import contextlib
+import io
 from pathlib import Path
 import sys
 import tempfile
@@ -9,6 +11,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
+from collector_data.runtime.captcha import Recognizer, vote  # noqa: E402
 from fake_site import CASES, FakeSite, reply, titles  # noqa: E402
 from load_project import generate_small_project  # noqa: E402
 
@@ -60,6 +63,18 @@ class CaptchaRetryTests(unittest.TestCase):
                 run = self.collect(case, blocked=2, retry_error=requests.exceptions.ReadTimeout("slow"))
                 self.assertEqual((run.rc, run.asked, run.titles, run.report["reason"]),
                                  (4, [1, 2, 2], titles(1), "network"))
+
+
+class RecognizerTests(unittest.TestCase):
+    def test_full_width_digits_count_as_the_same_answer(self):
+        # RapidOCR 把 4827 认成全角的：要和别的引擎算同一个答案，提交出去的也得是半角
+        recognizer = Recognizer(None)
+        recognizer._dddd = lambda image, model: ("4827", 0.4) if model == "old" else ("48Z7", 0.3) if model == "beta" else ("", 0.0)
+        recognizer._rapidocr = lambda image: iter([("４８２７", 0.9, "RapidOCR", 0.8)])
+        with contextlib.redirect_stdout(io.StringIO()):
+            found = recognizer.candidates(b"")
+        self.assertEqual([text for text, *_ in found], ["4827", "48Z7", "4827"])
+        self.assertEqual(vote(found), "4827")
 
 
 if __name__ == "__main__":

@@ -78,6 +78,6 @@ def backup_checkpoint(path, stamp):
 
 
 def save_json_result(path, result):
-    with staged_file(path) as tmp:
+    with staged_file(path, wait=True) as tmp:
         with tmp.open('w', encoding='utf-8') as stream:
             json.dump(result, stream, ensure_ascii=False, indent=2, allow_nan=False)

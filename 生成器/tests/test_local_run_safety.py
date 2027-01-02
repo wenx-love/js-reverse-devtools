@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 
@@ -15,6 +16,7 @@ from load_project import edit_config, generate_small_project, read_site  # noqa:
 from collector_analysis.analyze import analyze_round  # noqa: E402
 from collector_analysis.preflight import preflight_lines  # noqa: E402
 from collector_data.writers.history import HISTORY_NAME, keep_previous  # noqa: E402
+from collector_data.writers.json_file import save_json_result  # noqa: E402
 from fake_site import CASES, FakeSite, reply, titles  # noqa: E402
 
 BODY = "页码在请求体里"
@@ -79,6 +81,51 @@ class OldResultTests(SafetyCase):
         self.assertEqual((again.rc, again.asked, self.history(again)), (6, [1], []))
         self.assertEqual({name: (again.folder / name).read_bytes() for name in self.NAMES}, before)
         self.assertTrue(again.report["writeErrors"])
+
+    def refuse(self, method, name, times):
+        """别的程序开着文件：头 times 次改名或替换被 Windows 拒绝。"""
+        real, left = getattr(Path, method), [1] * times
+
+        def held(path, target):
+            if name(Path(target)) and left:
+                left.pop()
+                raise PermissionError(13, "另一个程序正在使用此文件")
+            return real(path, target)
+
+        return patch.object(Path, method, held)
+
+    def test_scanner_opening_the_fresh_copy_does_not_stop_the_run(self):
+        for times in (3, 99):   # 99：一直改不了名。内容已经复制完整，就留着临时的名字
+            with self.subTest(times=times):
+                project = self.project()
+                before = (FakeSite(BODY).collect(project).folder / "result.json").read_bytes()
+                with self.refuse("rename", lambda target: target.parent.name == HISTORY_NAME, times):
+                    run = FakeSite(BODY).collect(project)
+                self.assertEqual((run.rc, run.titles), (0, titles(1, 2, 3)), run.log)
+                backup, = self.history(run)
+                self.assertEqual(((backup / "result.json").read_bytes(), backup.name.startswith(".")), (before, times == 99))
+                self.assertIn(str(backup), run.log)
+
+    def test_result_opened_by_another_program(self):
+        target = lambda path: path.name == "result.json"  # noqa: E731
+        with self.refuse("replace", target, 4):
+            run = FakeSite(BODY).collect(self.project())
+        self.assertEqual((run.rc, run.titles), (0, titles(1, 2, 3)), run.log)
+        with self.refuse("replace", target, 99):    # 一直占着才停，提示写不进主结果
+            run = FakeSite(BODY).collect(self.project())
+        self.assertEqual((run.rc, run.asked), (6, [1]), run.log)
+
+    def test_waiting_for_a_real_handle_to_close(self):
+        folder = Path(tempfile.mkdtemp(prefix="local-held-"))
+        self.addCleanup(shutil.rmtree, folder)
+        path = folder / "result.json"
+        save_json_result(path, {"rows": [1]})
+        reader = path.open("rb")
+        threading.Timer(0.3, reader.close).start()
+        save_json_result(path, {"rows": [1, 2]})
+        self.assertTrue(reader.closed)
+        self.assertEqual(json.loads(path.read_text("utf-8")), {"rows": [1, 2]})
+        self.assertEqual([p.name for p in folder.iterdir()], ["result.json"])
 
     def test_locked_exports_do_not_block_the_backup(self):
         folder = Path(tempfile.mkdtemp(prefix="local-history-"))
@@ -217,6 +264,53 @@ class SessionTests(SafetyCase):
 
         run = FakeSite("页面表单翻页", respond).collect(self.project())
         self.assertEqual((run.rc, run.asked, run.titles), (4, [1, 2, 1], titles(1)), run.log)
+
+    def resubmit(self, answer, times=99, **changes):
+        """第 2 页时会话失效；之后头 times 次重新提交表单得到 answer()，它返回 None 就给正常的结果页。"""
+        state = {"lost": False, "submits": 0}
+
+        def respond(page):
+            if page == 2 and not state["lost"]:
+                state["lost"] = True
+                return reply(412, CHALLENGE, "text/html")
+            if page == 1 and state["lost"] and state["submits"] < times:
+                state["submits"] += 1
+                return answer()
+            return None
+
+        site = FakeSite("页面表单翻页", respond)
+        return site, site.collect(self.project(), **changes)
+
+    def test_resubmitting_the_form_waits_out_server_errors(self):
+        # 提交搜索的地址不认页码：出错时退到按它翻页，要第 3 页给的是第 1 页，后面的页就全丢了
+        for errors, waits in ((1, [3]), (2, [3, 10])):
+            with self.subTest(errors=errors):
+                site, run = self.resubmit(lambda: reply(503, "busy", "text/html"), times=errors)
+                self.assertEqual((run.rc, run.asked, run.titles), (0, [1, 2, *[1] * errors, 1, 2, 3], titles(1, 2, 3)), run.log)
+                self.assertEqual(([w for w in site.waits if w in (3, 10)], run.saved["runStatus"]), (waits, "source_end"))
+
+    def test_form_that_cannot_be_reopened_ends_the_run_as_failed(self):
+        for name, answer, status in (("一直 503", lambda: reply(503, "busy", "text/html"), 503),
+                                     ("不是完整页面", lambda: reply(200, "<div>系统繁忙</div>", "text/html"), 412)):
+            with self.subTest(name):
+                _site, run = self.resubmit(answer)
+                self.assertEqual((run.rc, run.titles, run.saved["runStatus"]), (4, titles(1), "in_progress"), run.log)
+                self.assertEqual(run.report["httpStatus"], status)
+
+    def test_captcha_while_resubmitting_the_form(self):
+        passed = []
+        _site, run = self.resubmit(lambda: None if passed else reply(200, '{"status": 40001, "message": "请输入验证码"}'),
+                                   solve=lambda *a, **k: passed.append(1) or True, captcha={"getUrl": "/get", "checkUrl": "/check"})
+        self.assertEqual((run.rc, run.titles, passed), (0, titles(1, 2, 3), [1]), run.log)
+
+    def test_first_form_submission_waits_before_switching_to_xhr(self):
+        for errors, switched in ((1, 0), (2, 0), (3, 1)):
+            with self.subTest(errors=errors):
+                left = [1] * errors
+                site = FakeSite("页面表单翻页", lambda page: reply(503, "busy", "text/html") if page == 1 and left and left.pop() else None)
+                run = site.collect(self.project())
+                self.assertEqual((run.rc, run.titles), (0, titles(1, 2, 3)), run.log)
+                self.assertEqual(run.log.count("改用 iv8 XHR 提交"), switched, run.log)
 
     def test_challenge_page_in_place_of_json(self):
         site = FakeSite(BODY, self.once(2, lambda: reply(200, CHALLENGE, "text/html")))

@@ -4,10 +4,23 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
+
+PAUSES = (0.05, 0.1, 0.2, 0.4, 0.8, 1.5)   # 一共约 3 秒
 
 
 class OutputConflict(OSError):
     """准备期间文件发生改变，或数据库有未合并的事务。"""
+
+
+def when_released(action):
+    """执行一次替换或改名。Windows 上文件正被别的程序打开时会被拒绝；杀毒软件、索引程序扫一下很快就放开，等一会儿再试。"""
+    for pause in PAUSES:
+        try:
+            return action()
+        except PermissionError:
+            time.sleep(pause)
+    return action()
 
 
 def file_stamp(path):
@@ -26,7 +39,8 @@ def check_database_idle(path):
 
 
 @contextmanager
-def staged_file(path, *, database=False, before_replace=None):
+def staged_file(path, *, database=False, before_replace=None, wait=False):
+    """写好临时文件再替换。wait：目标正被别的程序打开时等一会儿；导出文件不等，它可能一直在 Excel 里开着。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     previous = file_stamp(path)
@@ -45,7 +59,7 @@ def staged_file(path, *, database=False, before_replace=None):
             raise OutputConflict('文件已被修改')
         if database:
             check_database_idle(path)
-        tmp.replace(path)
+        when_released(lambda: tmp.replace(path)) if wait else tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
         if database:

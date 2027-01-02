@@ -2,6 +2,7 @@
 import re
 import urllib.parse
 
+from ..writers.atomic import when_released
 from .paging import dig
 from .responses import raw_bytes
 
@@ -99,8 +100,12 @@ class ImagePages:
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f"page-{page}{suffix}{_extension(data, resp.headers.get('content-type', ''), url)}"
         draft = path.with_name(path.name + ".tmp")
-        draft.write_bytes(data)
-        draft.replace(path)
+        try:
+            draft.write_bytes(data)
+            when_released(lambda: draft.replace(path))
+        except OSError as exc:
+            print(f"提醒：第 {page} 页图片写不进 {path.name}：{exc}")
+            return ""
         return f"images/{path.name}"
 
     def rows(self, payload, page, urls, session):

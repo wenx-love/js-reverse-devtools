@@ -144,15 +144,26 @@ class ProtectedSiteTests(unittest.TestCase):
             return (f"<html><body><form action='/query' method='post'><input name='pageNo' value='{number}'>"
                     f"<input type='hidden' name='tk' value='tk{number}'></form><ul>{listed}</ul><p>共 9 条</p></body></html>")
 
-        site = ProtectedSite(None, page="<html><body><form action='/search' method='post'><input name='kw' value=''></form></body></html>",
-                             expire_after=2)
-        site.api = lambda request, params: site.with_scripts(result_page(int(params.get("pageNo") or 1)))
-        project = self.project(bodyKind="form", apiUrl=HOST + "/search", apiMatch="/search", bodyTemplate={"kw": "词"}, pageSize=3,
-                               paging={"viaForm": True, "action": "/query", "page": ["pageNo"], "mode": "index", "size": None,
-                                       "search": None, "formFields": {"pageNo": "1"}})
-        code, log, result = self.collect(site, project)
-        self.assertEqual((code, len(result["rows"]), site.rounds), (0, 9, 2), log)
-        self.assertEqual([r["title"][2] for r in result["rows"]], list("111222333"))
+        for busy in (0, 1):   # 重新提交表单时服务器正好出一次错，也要接得上
+            with self.subTest(busy=busy):
+                site = ProtectedSite(None, expire_after=2, page="<html><body><form action='/search' method='post'>"
+                                                                "<input name='kw' value=''></form></body></html>")
+                errors = [503] * busy
+
+                def api(request, params):
+                    search = "/search" in request.url
+                    if search and site.rounds == 2 and errors:
+                        site.served -= 1
+                        return answer(request, errors.pop(), "busy", "text/html")
+                    return site.with_scripts(result_page(1 if search else int(params["pageNo"])))
+
+                site.api = api
+                project = self.project(bodyKind="form", apiUrl=HOST + "/search", apiMatch="/search", bodyTemplate={"kw": "词"},
+                                       pageSize=3, paging={"viaForm": True, "action": "/query", "page": ["pageNo"], "mode": "index",
+                                                           "size": None, "search": None, "formFields": {"pageNo": "1"}})
+                code, log, result = self.collect(site, project)
+                self.assertEqual((code, len(result["rows"]), site.rounds), (0, 9, 2), log)
+                self.assertEqual([r["title"][2] for r in result["rows"]], list("111222333"))
 
     def test_jiasule_page_is_solved_first(self):
         def page(request):

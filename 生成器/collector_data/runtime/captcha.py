@@ -63,6 +63,9 @@ def _prepared(image, kind):
         return image
 
 
+HALF_WIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}   # RapidOCR 常把数字认成全角的，和别的引擎对不上
+
+
 def vote(candidates):
     """candidates 是 [(文字, 置信度, 来源, 权重)]。同样的文字累加得分，返回得分最高的那个写法。"""
     groups = {}
@@ -135,7 +138,8 @@ class Recognizer:
                 continue
             if text:
                 found.append((text, confidence, source, weight))
-        return found + list(self._rapidocr(image))
+        found += self._rapidocr(image)
+        return [(text.translate(HALF_WIDTH), *rest) for text, *rest in found]
 
 
 # ---------------------------------------------------------------- 取图和提交

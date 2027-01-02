@@ -91,6 +91,8 @@ class FakeSite:
     def serve(self, sent):
         number = int(re.search(self.pattern, sent)[1])
         page = (number - 1) // 3 + 1 if self.case == "记录区间" else number
+        if sent.startswith(SITE + "/search"):
+            page = 1                                    # 提交搜索的地址不认页码，要哪页都给第 1 页
         self.asked.append(page)
         instead = self.respond(page)
         return self.answer(page) if instead is None else instead

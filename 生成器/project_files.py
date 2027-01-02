@@ -7,6 +7,7 @@ import tempfile
 
 
 from collector_data.settings import ConfigError, SCHEMA_VERSION, read_config_bytes, validate_config
+from collector_data.writers.atomic import when_released
 
 
 class ProjectError(RuntimeError):
@@ -45,7 +46,7 @@ def _replace_bytes(path: Path, data: bytes):
             tmp.unlink(missing_ok=True)
             raise
     try:
-        tmp.replace(path)
+        when_released(lambda: tmp.replace(path))
     finally:
         tmp.unlink(missing_ok=True)
 

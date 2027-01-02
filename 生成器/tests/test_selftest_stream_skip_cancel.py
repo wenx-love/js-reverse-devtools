@@ -49,7 +49,7 @@ with tempfile.TemporaryDirectory(prefix="selftest-variant-") as _td:
     post_project = make_variant_project(_root, False)
 
 
-    def fake_fail_final(project, on_output=None):
+    def fake_fail_final(project, on_output=None, **_):
         calls.append("run")
         if on_output:
             on_output("接口状态码： 400\n")
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix="selftest-variant-") as _td:
         print("viaForm final failure calls:", len(calls), "tried:", st.get("tried"))
         assert len(calls) == 1 and st.get("tried") == []
 
-        def fake_fail_transient(project, on_output=None):
+        def fake_fail_transient(project, on_output=None, **_):
             calls.append("run")
             if on_output:
                 on_output("某个临时错误\n")
@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(prefix="selftest-variant-") as _td:
     # 流式输出被收集
     seen = []
 
-    def fake_stream(project, on_output=None):
+    def fake_stream(project, on_output=None, **_):
         for i in range(3):
             if on_output:
                 on_output(f"line{i}\n")

@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 from dataclasses import dataclass
 import importlib.util
-import inspect
 import io
 import json
 import re
@@ -72,11 +71,11 @@ def _selftest_failure_is_final(st: dict) -> bool:
     return "页面上没有找到" in text and ("r='m'" in text or 'r="m"' in text or "外链脚本" in text)
 
 
-def selftest(project_dir: Path, on_output=None, *, temp_parent: Path | None = None) -> dict:
-    """生成后自检：从指定起始页开始，在临时输出目录中最多核对两页。
-    绝不在正式「响应数据」目录里读写/删除任何文件；成功、失败、取消、重试都不污染正式结果。"""
+def selftest(project_dir: Path, on_output=None, *, temp_parent: Path | None = None, body_kind: str = "") -> dict:
+    """生成后自检：从指定起始页开始，在临时输出目录中最多核对两页。body_kind 是这次换用的请求体格式。
+    绝不在正式「响应数据」目录里读写/删除任何文件，也不改项目的设置：取消和超时会直接结束进程，来不及还原。"""
     with selftest_workspace(temp_parent) as tmp_root:
-        return _selftest_in_dir(project_dir, tmp_root, on_output)
+        return _selftest_in_dir(project_dir, tmp_root, on_output, body_kind)
 
 
 @dataclass
@@ -113,10 +112,11 @@ def _project_modules(code_dir: Path):
         forget()
 
 
-def _run_library(code_dir: Path, out_dir: Path, state: dict, trial: Trial) -> None:
+def _run_library(code_dir: Path, out_dir: Path, state: dict, trial: Trial, body_kind: str) -> None:
     """运行库的项目：直接调用它的自检入口。"""
     collect = importlib.import_module(f"{LIBRARY}.runtime.collect")
     config = collect.Config.load(code_dir)
+    config.body_kind = body_kind or config.body_kind
     trial.via_form = config.via_form()
     state.update(structured=True, facts={"viaForm": trial.via_form, "method": str(config.http_method).upper(),
                                          "bodyKind": config.body_kind})
@@ -132,7 +132,7 @@ def _run_library(code_dir: Path, out_dir: Path, state: dict, trial: Trial) -> No
     trial.dedupe_key, trial.formats, trial.body_template = config.dedupe_key, tuple(config.output_formats), config.body_template
 
 
-def _run_script(script: Path, out_dir: Path, state: dict, trial: Trial) -> None:
+def _run_script(script: Path, out_dir: Path, state: dict, trial: Trial, body_kind: str) -> None:
     """早先生成的项目：设置是脚本里的全局变量，改好再调用它的 main()。"""
     # 脚本可能是同一秒内重写的同长度文件，先移除可能过期的字节码，避免跑到上一版
     for source in (script, script.with_name("common.py")):
@@ -142,6 +142,9 @@ def _run_script(script: Path, out_dir: Path, state: dict, trial: Trial) -> None:
     mod = importlib.util.module_from_spec(spec)
     try:
         spec.loader.exec_module(mod)
+        for part in (mod, sys.modules.get("common")) if body_kind else ():   # 两个脚本各读了一份
+            if hasattr(part, "BODY_KIND"):
+                part.BODY_KIND = body_kind
         # 新一些的项目运行时可能从第一页识别出分页；单页、已到末页时由脚本提前结束。
         trial.has_progress = hasattr(mod, "SELFTEST_MODE")
         paging = getattr(mod, "PAGING", None) or {}
@@ -170,7 +173,7 @@ def _run_script(script: Path, out_dir: Path, state: dict, trial: Trial) -> None:
     trial.body_template = getattr(mod, "BODY_TEMPLATE", None)
 
 
-def _selftest_in_dir(project_dir: Path, tmp_root: Path, on_output) -> dict:
+def _selftest_in_dir(project_dir: Path, tmp_root: Path, on_output, body_kind: str) -> dict:
     code_dir = Path(project_dir) / "运行代码"
     script = code_dir / SCRIPT_NAME
     if not script.is_file():
@@ -186,9 +189,9 @@ def _selftest_in_dir(project_dir: Path, tmp_root: Path, on_output) -> dict:
     try:
         with (_project_modules(code_dir), contextlib.redirect_stdout(writer), contextlib.redirect_stderr(writer)):
             if uses_library(code_dir):
-                _run_library(code_dir, out_dir, state, trial)
+                _run_library(code_dir, out_dir, state, trial, body_kind)
             else:
-                _run_script(script, out_dir, state, trial)
+                _run_script(script, out_dir, state, trial, body_kind)
     except Exception:
         return {"ok": False, "how": "fail", "detail": traceback.format_exc(limit=3), "log": log.getvalue(), **state}
     if trial.report is not None:
@@ -247,8 +250,7 @@ def _report_state(report: dict) -> dict:
 
 
 def selftest_with_variants(project_dir: Path, on_output=None, cancel_event=None, *, temp_parent: Path | None = None) -> dict:
-    """自检；第 1 页失败时按情况换请求体格式再试。
-    变体只改 config.json（运行代码从它读 bodyKind）；失败、取消、异常都恢复原样，只有确认成功才保留改动。"""
+    """自检；第 1 页失败时按情况换请求体格式再试。试的时候不改项目文件，试通了才把 bodyKind 写进 config.json。"""
     cfg_path = Path(project_dir) / "运行代码" / "config.json"
 
     def is_cancelled() -> bool:
@@ -259,17 +261,8 @@ def selftest_with_variants(project_dir: Path, on_output=None, cancel_event=None,
         res.update({"ok": False, "how": "fail", "detail": "已取消自检", "tried": []})
         return res
 
-    def run_once() -> dict:
-        fn = selftest
-        if temp_parent is not None:
-            return fn(project_dir, on_output=on_output, temp_parent=temp_parent)
-        try:
-            sig = inspect.signature(fn)
-            params = sig.parameters
-            accepts = ("on_output" in params) or any(p.kind == p.VAR_KEYWORD for p in params.values())
-        except Exception:
-            accepts = True
-        return fn(project_dir, on_output=on_output) if accepts else fn(project_dir)
+    def run_once(body_kind: str = "") -> dict:
+        return selftest(project_dir, on_output=on_output, temp_parent=temp_parent, body_kind=body_kind)
 
     def read_config() -> dict:
         try:
@@ -277,15 +270,6 @@ def selftest_with_variants(project_dir: Path, on_output=None, cancel_event=None,
         except Exception:
             return {}
         return cfg if isinstance(cfg, dict) else {}
-
-    original = cfg_path.read_bytes() if cfg_path.is_file() else None
-
-    def restore_config() -> None:
-        try:
-            if original is not None and cfg_path.read_bytes() != original:
-                cfg_path.write_bytes(original)
-        except Exception:
-            pass
 
     if is_cancelled():
         return cancelled_result()
@@ -317,7 +301,7 @@ def selftest_with_variants(project_dir: Path, on_output=None, cancel_event=None,
         return first
     facts = first.get("facts") or {}
     # GET 接口的参数在地址里，换 BODY_KIND 没意义；很早以前生成的项目没有 config.json，没地方改
-    if facts.get("method") == "GET" or original is None or first.get("httpStatus") in CHALLENGE_HTTP_STATUS:
+    if facts.get("method") == "GET" or not cfg_path.is_file() or first.get("httpStatus") in CHALLENGE_HTTP_STATUS:
         first["tried"] = []
         return first
     current = read_config().get("bodyKind") or facts.get("bodyKind") or "json"
@@ -334,21 +318,18 @@ def selftest_with_variants(project_dir: Path, on_output=None, cancel_event=None,
         if kind == current:
             continue
         if is_cancelled():
-            restore_config()
             return cancelled_result(first)
-        try:
-            set_kind(kind)
-            res = run_once()
-            tried.append({"kind": kind, "ok": bool(res.get("ok")), "detail": res.get("detail", "")})
-            if res.get("ok"):
-                res["changed"] = kind
-                res["tried"] = tried
-                return res
-            if _selftest_failure_is_final(res):
-                break
-        except Exception:
-            continue
-    restore_config()
+        res = run_once(kind)
+        tried.append({"kind": kind, "ok": bool(res.get("ok")), "detail": res.get("detail", "")})
+        if res.get("ok"):
+            try:
+                set_kind(kind)
+            except (OSError, ValueError) as exc:
+                return {**res, "ok": False, "how": "fail", "tried": tried,
+                        "detail": f"请求体格式换成 {kind} 能通过，但写不进 config.json：{exc}。请把它的 bodyKind 改成 {kind} 再自检。"}
+            return {**res, "changed": kind, "tried": tried}
+        if _selftest_failure_is_final(res):
+            break
     first["tried"] = tried
     return first
 

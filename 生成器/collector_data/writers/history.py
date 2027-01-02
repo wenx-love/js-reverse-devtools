@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import time
 
-from .atomic import OutputConflict, file_stamp
+from .atomic import OutputConflict, file_stamp, when_released
 
 
 HISTORY_NAME = '历史结果'
@@ -35,8 +35,11 @@ def keep_previous(primary, exports=()):
         while folder.exists():
             number += 1
             folder = root / f'{name}-{number}'
-        draft.rename(folder)
     except BaseException:
         shutil.rmtree(draft, ignore_errors=True)
         raise
+    try:
+        when_released(lambda: draft.rename(folder))
+    except OSError:   # 改不了名，内容也已经复制完整，就留着临时的名字
+        return draft
     return folder

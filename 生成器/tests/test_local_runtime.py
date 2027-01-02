@@ -23,6 +23,7 @@ from collector_data.runtime import picking  # noqa: E402
 from collector_data.runtime.browser import protect_script  # noqa: E402
 from collector_data.runtime.config import Config, SignOptions  # noqa: E402
 from collector_data.runtime.errors import CollectError, error_code  # noqa: E402
+import collector_project.selftest as selftest_module  # noqa: E402
 from fake_site import reply  # noqa: E402
 
 
@@ -190,6 +191,48 @@ class SelftestEndToEndTests(unittest.TestCase):
         self.assertEqual((st["ok"], st.get("reason")), (False, "network"), st)
         self.assertIn("超时", g.selftest_failure_tip(st))
 
+    def body_kinds(self, accepts, save=None):
+        """接口只收 accepts 这种请求体。返回（自检结果, 每次请求时 config.json 里的 bodyKind, 最后的 bodyKind）。"""
+        during = []
+
+        def kind(config):
+            return json.loads(config.read_text("utf-8")).get("bodyKind")
+
+        with tempfile.TemporaryDirectory(prefix="local-kinds-") as tmp:
+            project = generate_small_project(tmp)
+            config = project / "运行代码" / "config.json"
+
+            def request(session, method, url, **kwargs):
+                if not url.endswith("/api/list"):
+                    return reply(200, "<html><body>列表页</body></html>", "text/html")
+                during.append(kind(config))
+                sent = kwargs["data"].decode() if isinstance(kwargs["data"], bytes) else kwargs["data"]
+                if ("form" if sent.startswith("pageNo=") else "json") != accepts:
+                    return reply(500, "bad body")
+                page = int(sent.split("pageNo=")[1].split("&")[0])
+                rows = [{"id": page * 100 + i, "title": f"第 {page} 页第 {i} 条"} for i in range(10)]
+                return reply(200, json.dumps({"total": 30, "rows": rows}))
+
+            write = patch.object(selftest_module, "_write_text_atomic", save or selftest_module._write_text_atomic)
+            with patch.object(requests.Session, "request", request), patch("time.sleep"), write:
+                return g.selftest_with_variants(project), during, kind(config)
+
+    def test_body_kind_is_saved_only_after_it_passed(self):
+        # 取消、超时是直接结束自检进程的，试的时候写进 config.json 就会一直留在那里
+        st, during, final = self.body_kinds("form")
+        self.assertEqual((st["ok"], st["changed"], final), (True, "form", "form"), st)
+        self.assertEqual(set(during), {None}, "试的时候不能改 config.json")
+        st, during, final = self.body_kinds("都不收")
+        self.assertEqual((st["ok"], [t["kind"] for t in st["tried"]], final), (False, ["form", "multipart"], None), st)
+
+    def test_passing_body_kind_that_cannot_be_saved_is_a_failure(self):
+        def denied(path, text):
+            raise PermissionError("占用")
+
+        st, _during, final = self.body_kinds("form", save=denied)
+        self.assertEqual((st["ok"], final), (False, None))
+        self.assertIn("写不进 config.json", st["detail"])
+
 
 class SelftestStatusTests(unittest.TestCase):
     """自检按运行代码给的状态决定要不要重试、给什么提示，日志里写什么字都不影响。"""
@@ -205,7 +248,8 @@ class SelftestStatusTests(unittest.TestCase):
             "RUN_REPORT = {}\ndef error_code(exc):\n    return getattr(exc, 'code', '')\n"
             "def main():\n    here = pathlib.Path(__file__).parent\n"
             "    with open(here / 'seen.txt', 'a') as seen:\n"
-            "        seen.write(json.loads((here / 'config.json').read_text())['bodyKind'] + ' ')\n"
+            "        seen.write(BODY_KIND + ' ')\n"
+            "    assert json.loads((here / 'config.json').read_text())['bodyKind'] == 'json', '试的时候改了项目设置'\n"
             + main_body, encoding="utf-8")
         config = code / "config.json"
         config.write_text(json.dumps({"bodyKind": "json", "paging": {}}), encoding="utf-8")
@@ -225,7 +269,7 @@ class SelftestStatusTests(unittest.TestCase):
         self.assertEqual((seen, st["reason"]), (["json"], "no_challenge_script"))
         self.assertIn("保护脚本", g.selftest_failure_tip(st))
 
-    def test_transient_failure_tries_other_body_kinds_through_config_only(self):
+    def test_transient_failure_tries_other_body_kinds_without_touching_settings(self):
         st, seen = self.run_selftest("    print('接口状态码： 400')\n"
                                      "    RUN_REPORT['reason'] = 'network'\n    return 4\n")
         self.assertEqual(seen, ["json", "json", "form", "multipart"])
